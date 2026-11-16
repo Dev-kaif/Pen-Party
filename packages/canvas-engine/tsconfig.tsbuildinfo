@@ -1,0 +1,1 @@
+{"root":["./src/camera.ts","./src/elements.ts","./src/engine.ts","./src/eraser.ts","./src/geometry.ts","./src/index.ts","./src/input.ts","./src/manipulation.ts","./src/math.ts","./src/renderer.ts","./src/resources.ts","./src/scene.ts","./src/svg.ts","./src/tools.ts"],"version":"6.0.3"}

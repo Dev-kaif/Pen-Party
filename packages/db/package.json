@@ -1,0 +1,33 @@
+{
+  "name": "@repo/db",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "type": "module",
+  "scripts": {
+    "build": "prisma generate && tsc -b",
+    "prisma:generate": "prisma generate",
+    "prisma:validate": "prisma validate",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "backfill:legacy-canvas": "node scripts/backfill-legacy-canvas.mjs",
+    "test:integration": "node --test test/*.integration.test.mjs"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@repo/typescript-config": "workspace:*",
+    "pg": "^8.16.3",
+    "prisma": "7.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
+  },
+  "exports": {
+    "./client": "./dist/index.js",
+    "./access": "./dist/index.js",
+    "./canvas": "./dist/canvas.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

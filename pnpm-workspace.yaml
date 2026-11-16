@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+verifyDepsBeforeRun: false
+overrides:
+  electron-to-chromium: 1.5.485
+allowBuilds:
+  "@prisma/engines": true
+  bcrypt: true
+  esbuild: true
+  onnxruntime-node: true
+  prisma: true
+  protobufjs: true
+  sharp: true
