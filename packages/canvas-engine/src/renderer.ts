@@ -3,15 +3,42 @@ import { Camera } from "./camera.js";
 import { Scene } from "./scene.js";
 import { ImageResources } from "./resources.js";
 import { traceFreehand } from "./tools.js";
-import { selectionBounds, selectionHandles } from "./manipulation.js";
-import { boundsOf } from "./geometry.js";
+import { FRAME_GAP, frameHandles, selectionFrame } from "./manipulation.js";
+import {
+  boundsOf,
+  centerOf,
+  geometryBoundsOf,
+  unionBounds,
+} from "./geometry.js";
+import { fontOf, measureText } from "./text.js";
 import { mathematicalSegments } from "./math.js";
+import { arrowHead } from "./arrow.js";
+import { controlOf } from "./curve.js";
+import {
+  plotTraceProgress,
+  splitPlotTrace,
+  type PlotTraceFrame,
+} from "./plotTrace.js";
 import { simulationPosition, type MathDefinition } from "@repo/math-engine";
+
+export type RenderOptions = {
+  /** Elements about to be erased, drawn faded. */
+  dimmed?: ReadonlySet<string>;
+  /** Hide the resize handles, for example while a drag is in progress. */
+  handles?: boolean;
+  grid?: boolean;
+  /** Plots being drawn live. Pass their ids in `hidden` as well. */
+  traces?: ReadonlyMap<string, PlotTraceFrame>;
+};
+
+const ACCENT = "#818cf8";
+const GRID_COLOR = "rgba(255, 255, 255, 0.11)";
 
 export class CanvasRenderer {
   private sceneCanvas = document.createElement("canvas");
   private overlayCanvas = document.createElement("canvas");
   private sceneDirty = true;
+  private liftedKey = "";
   private resources: ImageResources;
   private paths = new Map<string, { element: CanvasElement; path: Path2D }>();
   constructor(
@@ -24,7 +51,6 @@ export class CanvasRenderer {
   invalidateScene() {
     this.sceneDirty = true;
   }
-  invalidateOverlay() {}
   render(
     scene: Scene,
     camera: Camera,
@@ -32,6 +58,7 @@ export class CanvasRenderer {
     previews: ReadonlyMap<string, CanvasElement>,
     hidden: ReadonlySet<string> = new Set(),
     simulationTimes: ReadonlyMap<string, number> = new Map(),
+    options: RenderOptions = {},
   ) {
     const rect = this.canvas.getBoundingClientRect();
     const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -46,6 +73,21 @@ export class CanvasRenderer {
         surface.height = height;
         this.sceneDirty = true;
       }
+    }
+    const moving = [...previews.values()].sort((a, b) =>
+      scene.compareLayers(a, b),
+    );
+    const lifted = this.liftedAbove(
+      moving,
+      visibleElements.filter(
+        ({ id }) => !hidden.has(id) && !simulationTimes.has(id),
+      ),
+      scene,
+    );
+    const liftedKey = [...lifted].map(({ id }) => id).join();
+    if (liftedKey !== this.liftedKey) {
+      this.liftedKey = liftedKey;
+      this.sceneDirty = true;
     }
     const sceneContext = this.sceneCanvas.getContext("2d")!;
     if (this.sceneDirty) {
@@ -64,8 +106,17 @@ export class CanvasRenderer {
           element.type === "mathematical" &&
           element.definition.animation?.dynamicGeometry &&
           simulationTimes.has(element.id);
-        if (!hidden.has(element.id) && !dynamicSimulation)
-          this.drawElement(sceneContext, element);
+        if (
+          !hidden.has(element.id) &&
+          !dynamicSimulation &&
+          !lifted.has(element)
+        )
+          this.drawElement(
+            sceneContext,
+            element,
+            0,
+            options.dimmed?.has(element.id) ? 0.25 : 1,
+          );
       }
       this.sceneDirty = false;
     }
@@ -83,7 +134,7 @@ export class CanvasRenderer {
     );
     for (const element of visibleElements) {
       const time = simulationTimes.get(element.id);
-      if (time === undefined) continue;
+      if (time === undefined || hidden.has(element.id)) continue;
       if (
         element.type === "mathematical" &&
         element.definition.animation?.dynamicGeometry
@@ -91,67 +142,230 @@ export class CanvasRenderer {
         this.drawElement(overlay, element, time);
       this.drawSimulationMarker(overlay, element, time, dpr);
     }
-    for (const element of previews.values()) {
+    const layers = lifted.size
+      ? [...moving, ...lifted].sort((a, b) => scene.compareLayers(a, b))
+      : moving;
+    for (const element of layers) {
       const time = simulationTimes.get(element.id) ?? 0;
-      this.drawElement(overlay, element, time);
+      this.drawElement(
+        overlay,
+        element,
+        time,
+        options.dimmed?.has(element.id) ? 0.25 : 1,
+      );
       this.drawSimulationMarker(overlay, element, time, dpr);
     }
-    overlay.setLineDash([5, 4]);
-    overlay.lineWidth = 1 / camera.zoom;
-    overlay.strokeStyle = "#00aaff";
+    for (const [id, frame] of options.traces ?? []) {
+      const element = scene.get(id);
+      if (element?.type === "mathematical")
+        this.drawPlotTrace(overlay, element, frame, dpr);
+    }
     const selected = [...selection]
       .map((id) => previews.get(id) ?? scene.get(id))
       .filter((e): e is CanvasElement => !!e);
-    const bounds = selectionBounds(selected);
-    if (bounds) {
-      overlay.strokeRect(
-        bounds.minX,
-        bounds.minY,
-        bounds.maxX - bounds.minX,
-        bounds.maxY - bounds.minY,
-      );
-      const handles = selectionHandles(bounds, camera.zoom);
-      overlay.beginPath();
-      overlay.moveTo(handles[1].x, handles[1].y);
-      overlay.lineTo(handles[8].x, handles[8].y);
-      overlay.strokeStyle = "#00aaff";
-      overlay.lineWidth = 1 / camera.zoom;
-      overlay.stroke();
-      for (const { x, y } of handles) {
-        const size = 8 / camera.zoom;
-        overlay.fillStyle = "#ffffff";
-        overlay.strokeStyle = "#0088dd";
-        overlay.lineWidth = 1 / camera.zoom;
-        overlay.fillRect(x - size / 2, y - size / 2, size, size);
-        overlay.strokeRect(x - size / 2, y - size / 2, size, size);
-      }
-    }
+    this.drawSelection(overlay, selected, camera, dpr, options.handles ?? true);
     const output = this.context;
     output.setTransform(1, 0, 0, 1, 0, 0);
     output.clearRect(0, 0, width, height);
+    if (options.grid) this.drawGrid(output, camera, width, height, dpr);
     output.drawImage(this.sceneCanvas, 0, 0);
     output.drawImage(this.overlayCanvas, 0, 0);
   }
+
+  /**
+   * Moving elements are drawn over the rest of the scene. Whatever belongs in
+   * front of them, and touches them, has to be drawn over them again.
+   */
+  private liftedAbove(
+    moving: readonly CanvasElement[],
+    others: readonly CanvasElement[],
+    scene: Scene,
+  ) {
+    const lifted = new Set<CanvasElement>();
+    if (!moving.length) return lifted;
+    const below = moving.map((element) => ({
+      element,
+      bounds: boundsOf(element),
+    }));
+    for (const element of others) {
+      // Old eraser strokes only work on the layer they are part of.
+      if (element.type === "eraser") continue;
+      const bounds = scene.getBounds(element.id) ?? boundsOf(element);
+      const covered = below.some(
+        (item) =>
+          item.bounds.minX <= bounds.maxX &&
+          item.bounds.maxX >= bounds.minX &&
+          item.bounds.minY <= bounds.maxY &&
+          item.bounds.maxY >= bounds.minY &&
+          scene.compareLayers(item.element, element) < 0,
+      );
+      if (!covered) continue;
+      lifted.add(element);
+      below.push({ element, bounds });
+    }
+    return lifted;
+  }
+
+  /** Draws elements alone, without the grid or selection, for export and AI input. */
+  rasterize(
+    elements: readonly CanvasElement[],
+    {
+      padding = 24,
+      scale = 2,
+      background,
+      maxSize = 4096,
+    }: {
+      padding?: number;
+      scale?: number;
+      background?: string;
+      maxSize?: number;
+    } = {},
+  ): HTMLCanvasElement | null {
+    const bounds = unionBounds(elements.map(boundsOf));
+    if (!bounds) return null;
+    const width = bounds.maxX - bounds.minX + padding * 2;
+    const height = bounds.maxY - bounds.minY + padding * 2;
+    const ratio = Math.min(scale, maxSize / Math.max(width, height));
+    const createSurface = () => {
+      const surface = document.createElement("canvas");
+      surface.width = Math.max(1, Math.round(width * ratio));
+      surface.height = Math.max(1, Math.round(height * ratio));
+      return surface;
+    };
+    // Old eraser strokes punch holes, so the background goes on afterwards.
+    const layer = createSurface();
+    const context = layer.getContext("2d");
+    if (!context) return null;
+    context.setTransform(
+      ratio,
+      0,
+      0,
+      ratio,
+      (padding - bounds.minX) * ratio,
+      (padding - bounds.minY) * ratio,
+    );
+    for (const element of elements) this.drawElement(context, element);
+    if (!background) return layer;
+    const output = createSurface();
+    const outputContext = output.getContext("2d");
+    if (!outputContext) return null;
+    outputContext.fillStyle = background;
+    outputContext.fillRect(0, 0, output.width, output.height);
+    outputContext.drawImage(layer, 0, 0);
+    return output;
+  }
+
+  private drawGrid(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    width: number,
+    height: number,
+    dpr: number,
+  ) {
+    let step = 24 * camera.zoom;
+    while (step < 18) step *= 2;
+    while (step > 48) step /= 2;
+    step *= dpr;
+    const offset = (value: number) => (((value * dpr) % step) + step) % step;
+    const size = Math.max(1, Math.round(1.25 * dpr));
+    ctx.fillStyle = GRID_COLOR;
+    for (let x = offset(camera.x); x < width; x += step)
+      for (let y = offset(camera.y); y < height; y += step)
+        ctx.fillRect(Math.round(x), Math.round(y), size, size);
+  }
+
+  private drawSelection(
+    ctx: CanvasRenderingContext2D,
+    selected: CanvasElement[],
+    camera: Camera,
+    dpr: number,
+    showHandles: boolean,
+  ) {
+    const frame = selectionFrame(selected);
+    if (!frame) return;
+    ctx.save();
+    // Screen pixels keep the box crisp at every zoom level.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1.25;
+    const box = (bounds: ReturnType<typeof boundsOf>, gap: number) => {
+      const a = camera.worldToScreen(bounds.minX, bounds.minY);
+      const b = camera.worldToScreen(bounds.maxX, bounds.maxY);
+      ctx.strokeRect(
+        a.x - gap,
+        a.y - gap,
+        b.x - a.x + gap * 2,
+        b.y - a.y + gap * 2,
+      );
+    };
+    if (selected.length > 1 && selected.length <= 200) {
+      ctx.globalAlpha = 0.45;
+      for (const element of selected) box(boundsOf(element), 1);
+      ctx.globalAlpha = 1;
+    }
+    if (!frame.endpoints) {
+      const center = camera.worldToScreen(frame.center.x, frame.center.y);
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.rotate(frame.rotation);
+      ctx.translate(-center.x, -center.y);
+      box(frame.bounds, FRAME_GAP);
+      ctx.restore();
+    }
+    if (showHandles) {
+      ctx.fillStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      for (const { handle, x, y } of frameHandles(frame, camera.zoom)) {
+        const point = camera.worldToScreen(x, y);
+        ctx.save();
+        ctx.translate(point.x, point.y);
+        ctx.rotate(frame.rotation);
+        ctx.beginPath();
+        if (handle === "middle") {
+          // Smaller and tinted, to tell bending from moving an end.
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fillStyle = ACCENT;
+          ctx.strokeStyle = "#ffffff";
+        } else if (
+          handle === "rotate" ||
+          handle === "start" ||
+          handle === "end"
+        )
+          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        else ctx.roundRect(-4, -4, 8, 8, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   private drawElement(
     ctx: CanvasRenderingContext2D,
     e: CanvasElement,
     time = 0,
+    fade = 1,
   ) {
     ctx.save();
     if (e.rotation) {
-      const b = boundsOf(e),
-        cx = (b.minX + b.maxX) / 2,
-        cy = (b.minY + b.maxY) / 2;
-      ctx.translate(cx, cy);
+      const { x, y } = centerOf(geometryBoundsOf(e));
+      ctx.translate(x, y);
       ctx.rotate(e.rotation);
-      ctx.translate(-cx, -cy);
+      ctx.translate(-x, -y);
     }
-    ctx.globalAlpha = e.opacity ?? 1;
+    const opacity = (e.opacity ?? 1) * fade;
+    ctx.globalAlpha = opacity;
     ctx.strokeStyle = e.strokeColor ?? "#fff";
     ctx.fillStyle = e.fillColor ?? "transparent";
     ctx.lineWidth = e.strokeWidth ?? 1;
     ctx.lineJoin = e.lineJoin ?? "round";
     ctx.lineCap = e.lineCap ?? "round";
+    if (e.strokeStyle === "dashed")
+      ctx.setLineDash([ctx.lineWidth * 3 + 4, ctx.lineWidth * 2 + 4]);
+    else if (e.strokeStyle === "dotted")
+      ctx.setLineDash([0.01, ctx.lineWidth * 2 + 2]);
     if (e.type === "eraser") ctx.globalCompositeOperation = "destination-out";
     switch (e.type) {
       case "rectangle": {
@@ -169,48 +383,17 @@ export class CanvasRenderer {
       case "vectorPath": {
         const path = this.pathFor(e);
         if (e.fillColor) {
-          ctx.globalAlpha = (e.opacity ?? 1) * (e.fillOpacity ?? 1);
+          ctx.globalAlpha = opacity * (e.fillOpacity ?? 1);
           ctx.fill(path, e.fillRule ?? "nonzero");
         }
         if (e.strokeColor) {
-          ctx.globalAlpha = (e.opacity ?? 1) * (e.strokeOpacity ?? 1);
+          ctx.globalAlpha = opacity * (e.strokeOpacity ?? 1);
           ctx.stroke(path);
         }
         break;
       }
       case "mathematical": {
-        const unit = e.definition.settings.scale ?? 30;
-        const extent =
-          Math.min(
-            100,
-            Math.max(5, (e.definition.domain[1] - e.definition.domain[0]) / 2),
-          ) * unit;
-        if (e.definition.settings.grid || e.definition.settings.axes) {
-          ctx.save();
-          ctx.lineWidth = 0.5 / Math.max(0.01, ctx.getTransform().a);
-          ctx.strokeStyle = "rgba(180, 190, 210, 0.18)";
-          if (e.definition.settings.grid) {
-            ctx.beginPath();
-            for (let i = -10; i <= 10; i++) {
-              const p = i * unit;
-              ctx.moveTo(e.x + p, e.y - extent);
-              ctx.lineTo(e.x + p, e.y + extent);
-              ctx.moveTo(e.x - extent, e.y + p);
-              ctx.lineTo(e.x + extent, e.y + p);
-            }
-            ctx.stroke();
-          }
-          if (e.definition.settings.axes) {
-            ctx.strokeStyle = "rgba(210, 220, 240, 0.55)";
-            ctx.beginPath();
-            ctx.moveTo(e.x - extent, e.y);
-            ctx.lineTo(e.x + extent, e.y);
-            ctx.moveTo(e.x, e.y - extent);
-            ctx.lineTo(e.x, e.y + extent);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
+        this.drawPlotFrame(ctx, e);
         if (e.definition.animation?.dynamicGeometry) {
           const path = new Path2D();
           for (const segment of mathematicalSegments(e, time)) {
@@ -232,27 +415,7 @@ export class CanvasRenderer {
       }
       case "line":
       case "arrow":
-        ctx.beginPath();
-        ctx.moveTo(e.x1, e.y1);
-        ctx.lineTo(e.x2, e.y2);
-        ctx.stroke();
-        if (e.type === "arrow") {
-          const a = Math.atan2(e.y2 - e.y1, e.x2 - e.x1),
-            l = Math.max(10, ctx.lineWidth * 5);
-          ctx.beginPath();
-          ctx.moveTo(e.x2, e.y2);
-          ctx.lineTo(
-            e.x2 - l * Math.cos(a - Math.PI / 7),
-            e.y2 - l * Math.sin(a - Math.PI / 7),
-          );
-          ctx.lineTo(
-            e.x2 - l * Math.cos(a + Math.PI / 7),
-            e.y2 - l * Math.sin(a + Math.PI / 7),
-          );
-          ctx.closePath();
-          ctx.fillStyle = e.strokeColor ?? "#fff";
-          ctx.fill();
-        }
+        this.drawLine(ctx, e);
         break;
       case "triangle":
         ctx.beginPath();
@@ -277,26 +440,35 @@ export class CanvasRenderer {
           ctx.stroke();
         }
         break;
-      case "text":
-        ctx.font = `${e.fontWeight ?? "normal"} ${e.fontSize ?? (e.strokeWidth ?? 3) * 10}px ${e.fontFamily ?? "sans-serif"}`;
+      case "text": {
+        const { lines, lineHeight } = measureText(e);
+        ctx.font = fontOf(e);
         ctx.textAlign = e.textAlign ?? "start";
-        if (e.fillColor ?? e.strokeColor) {
-          ctx.globalAlpha = (e.opacity ?? 1) * (e.fillOpacity ?? 1);
-          ctx.fillStyle = e.fillColor ?? e.strokeColor ?? "#fff";
-          ctx.fillText(e.content, e.x, e.y);
-        }
-        if (e.strokeColor) {
-          ctx.globalAlpha = (e.opacity ?? 1) * (e.strokeOpacity ?? 1);
-          ctx.strokeStyle = e.strokeColor;
-          ctx.strokeText(e.content, e.x, e.y);
-        }
+        ctx.setLineDash([]);
+        // Text drawn here only has a stroke color, and that is its ink color.
+        // An outline is drawn only when imported text sets both.
+        const outlined = !!e.fillColor && !!e.strokeColor;
+        ctx.fillStyle = e.fillColor ?? e.strokeColor ?? "#fff";
+        lines.forEach((line, index) => {
+          const y = e.y + index * lineHeight;
+          ctx.globalAlpha = opacity * (e.fillOpacity ?? 1);
+          ctx.fillText(line, e.x, y);
+          if (!outlined) return;
+          ctx.globalAlpha = opacity * (e.strokeOpacity ?? 1);
+          ctx.strokeText(line, e.x, y);
+        });
         break;
+      }
       case "image": {
         const src = e.src;
         if (src) {
           const image = this.resources.get(src);
           if (image.complete && image.naturalWidth)
             ctx.drawImage(image, e.x, e.y, e.width, e.height);
+          else {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+            ctx.fillRect(e.x, e.y, e.width, e.height);
+          }
         }
         break;
       }
@@ -306,6 +478,119 @@ export class CanvasRenderer {
     }
     ctx.restore();
   }
+  /** The axes and grid of a plot, growing out from the origin. */
+  private drawPlotFrame(
+    ctx: CanvasRenderingContext2D,
+    e: Extract<CanvasElement, { type: "mathematical" }>,
+    progress = 1,
+  ) {
+    const { grid, axes, scale: unit = 30 } = e.definition.settings;
+    if ((!grid && !axes) || progress <= 0) return;
+    const [low, high] = e.definition.domain;
+    const extent =
+      Math.min(100, Math.max(5, (high - low) / 2)) * unit * progress;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 0.5 / Math.max(0.01, ctx.getTransform().a);
+    if (grid) {
+      ctx.strokeStyle = "rgba(180, 190, 210, 0.18)";
+      ctx.beginPath();
+      for (let i = -10; i <= 10; i++) {
+        const p = i * unit * progress;
+        ctx.moveTo(e.x + p, e.y - extent);
+        ctx.lineTo(e.x + p, e.y + extent);
+        ctx.moveTo(e.x - extent, e.y + p);
+        ctx.lineTo(e.x + extent, e.y + p);
+      }
+      ctx.stroke();
+    }
+    if (axes) {
+      ctx.strokeStyle = "rgba(210, 220, 240, 0.55)";
+      ctx.beginPath();
+      ctx.moveTo(e.x - extent, e.y);
+      ctx.lineTo(e.x + extent, e.y);
+      ctx.moveTo(e.x, e.y - extent);
+      ctx.lineTo(e.x, e.y + extent);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** A plot part-way through being drawn, with the pen and what is to come. */
+  private drawPlotTrace(
+    ctx: CanvasRenderingContext2D,
+    e: Extract<CanvasElement, { type: "mathematical" }>,
+    traceFrame: PlotTraceFrame,
+    dpr: number,
+  ) {
+    const progress = plotTraceProgress(traceFrame);
+    const { drawn, ahead, tip } = splitPlotTrace(
+      traceFrame.trace,
+      progress.curve,
+    );
+    const opacity = e.opacity ?? 1;
+    const color = e.strokeColor ?? "#fff";
+    const width = e.strokeWidth ?? 1;
+    const stroke = (segments: typeof drawn) => {
+      ctx.beginPath();
+      for (const segment of segments)
+        segment.forEach(({ x, y }, index) =>
+          index ? ctx.lineTo(x, y) : ctx.moveTo(x, y),
+        );
+      ctx.stroke();
+    };
+    ctx.save();
+    if (e.rotation) {
+      const { x, y } = centerOf(geometryBoundsOf(e));
+      ctx.translate(x, y);
+      ctx.rotate(e.rotation);
+      ctx.translate(-x, -y);
+    }
+    ctx.globalAlpha = opacity;
+    this.drawPlotFrame(ctx, e, progress.frame);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = ctx.lineCap = "round";
+    ctx.setLineDash([0.01, width * 2 + 2]);
+    ctx.globalAlpha = opacity * 0.4;
+    stroke(ahead);
+    if (e.strokeStyle === "dashed")
+      ctx.setLineDash([width * 3 + 4, width * 2 + 4]);
+    else if (e.strokeStyle !== "dotted") ctx.setLineDash([]);
+    ctx.globalAlpha = opacity;
+    stroke(drawn);
+    if (tip && progress.curve < 1) {
+      const pen = ctx.getTransform().transformPoint(tip);
+      const scale = e.definition.settings.scale ?? 30;
+      // Screen pixels, so the pen and its label read the same at every zoom.
+      ctx.setTransform(dpr, 0, 0, dpr, pen.x, pen.y);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 18);
+      glow.addColorStop(0, "rgba(165, 180, 252, 0.85)");
+      glow.addColorStop(1, "rgba(129, 140, 248, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      const label = `${((tip.x - e.x) / scale).toFixed(1)}, ${((e.y - tip.y) / scale).toFixed(1)}`;
+      ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "rgba(23, 23, 31, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(14, -28, ctx.measureText(label).width + 12, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = "#e4e4e7";
+      ctx.fillText(label, 20, -17.5);
+    }
+    ctx.restore();
+  }
+
   private drawSimulationMarker(
     ctx: CanvasRenderingContext2D,
     element: CanvasElement,
@@ -361,6 +646,29 @@ export class CanvasRenderer {
     } catch {
       // Invalid imported simulation formulas render their static path only.
     }
+  }
+  private drawLine(
+    ctx: CanvasRenderingContext2D,
+    e: Extract<CanvasElement, { type: "line" | "arrow" }>,
+  ) {
+    const head = e.type === "arrow" ? arrowHead(e) : null;
+    ctx.beginPath();
+    ctx.moveTo(e.x1, e.y1);
+    // The shaft stops inside the head so its round cap never pokes past the tip.
+    const end = head?.base ?? { x: e.x2, y: e.y2 };
+    const control = controlOf(e);
+    if (control) ctx.quadraticCurveTo(control.x, control.y, end.x, end.y);
+    else ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    if (!head) return;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(e.x2, e.y2);
+    ctx.lineTo(head.left.x, head.left.y);
+    ctx.lineTo(head.right.x, head.right.y);
+    ctx.closePath();
+    ctx.fillStyle = e.strokeColor ?? "#fff";
+    ctx.fill();
   }
   private paint(ctx: CanvasRenderingContext2D, e: CanvasElement) {
     if (e.fillColor) ctx.fill();

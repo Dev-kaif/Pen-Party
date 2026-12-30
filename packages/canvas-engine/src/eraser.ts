@@ -1,15 +1,19 @@
 import type { CanvasElement, Point } from "./elements.js";
-import { boundsOf, type Bounds } from "./geometry.js";
+import {
+  boundsOf,
+  centerOf,
+  distanceToSegment as pointSegment,
+  geometryBoundsOf,
+  isSolid,
+  outlineContains,
+  outlineOf,
+  rotatePoint,
+  type Bounds,
+} from "./geometry.js";
+import { simplify } from "./tools.js";
+import { bendThrough, controlOf, curveAt, withBend } from "./curve.js";
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-function pointSegment(p: Point, a: Point, b: Point) {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    l = dx * dx + dy * dy;
-  if (!l) return distance(p, a);
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l));
-  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-}
 function segmentDistance(a: Point, b: Point, c: Point, d: Point) {
   if (segmentsCross(a, b, c, d)) return 0;
   return Math.min(
@@ -39,133 +43,136 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point) {
 function edges(points: Point[]) {
   return points.slice(1).map((p, i) => [points[i]!, p] as const);
 }
-function polygonContains(p: Point, poly: Point[]) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!,
-      b = poly[j]!;
-    if (
-      a.y > p.y !== b.y > p.y &&
-      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
-    )
-      inside = !inside;
-  }
-  return inside;
-}
-function geometry(element: CanvasElement): {
-  edges: readonly (readonly [Point, Point])[];
-  polygon?: Point[];
-  contains?: (p: Point) => boolean;
-} {
-  switch (element.type) {
-    case "rectangle":
-    case "image": {
-      const p = [
-        { x: element.x, y: element.y },
-        { x: element.x + element.width, y: element.y },
-        { x: element.x + element.width, y: element.y + element.height },
-        { x: element.x, y: element.y + element.height },
-      ];
-      return { edges: [...edges([...p, p[0]!])], polygon: p };
-    }
-    case "line":
-    case "arrow":
-      return {
-        edges: [
-          [
-            { x: element.x1, y: element.y1 },
-            { x: element.x2, y: element.y2 },
-          ],
-        ],
-      };
-    case "triangle": {
-      const p = [
-        { x: element.x1, y: element.y1 },
-        { x: element.x2, y: element.y2 },
-        { x: element.x3, y: element.y3 },
-      ];
-      return { edges: edges([...p, p[0]!]), polygon: p };
-    }
-    case "circle": {
-      const radiusX = Math.max(Math.abs(element.radiusX), 0.001);
-      const radiusY = Math.max(Math.abs(element.radiusY), 0.001);
-      const p = Array.from({ length: 33 }, (_, i) => ({
-        x: element.x + radiusX * Math.cos((i * Math.PI * 2) / 32),
-        y: element.y + radiusY * Math.sin((i * Math.PI * 2) / 32),
-      }));
-      return {
-        edges: edges(p),
-        contains: (q) =>
-          ((q.x - element.x) / radiusX) ** 2 +
-            ((q.y - element.y) / radiusY) ** 2 <=
-          1,
-      };
-    }
-    case "freehand":
-    case "eraser":
-      return {
-        edges: edges(element.points),
-        contains: (q) =>
-          element.points.length === 1 &&
-          distance(q, element.points[0]!) <=
-            (element.strokeWidth ??
-              ("size" in element ? element.size : undefined) ??
-              1) /
-              2,
-      };
-    case "text": {
-      const b = boundsOf(element);
-      const p = [
-        { x: b.minX, y: b.minY },
-        { x: b.maxX, y: b.minY },
-        { x: b.maxX, y: b.maxY },
-        { x: b.minX, y: b.maxY },
-      ];
-      return { edges: edges([...p, p[0]!]), polygon: p };
-    }
-    default: {
-      const b = boundsOf(element);
-      const p = [
-        { x: b.minX, y: b.minY },
-        { x: b.maxX, y: b.minY },
-        { x: b.maxX, y: b.maxY },
-        { x: b.minX, y: b.maxY },
-      ];
-      return { edges: edges([...p, p[0]!]), polygon: p };
-    }
-  }
-}
-
 export function sweptIntersects(
   element: CanvasElement,
   trajectory: Point[],
   radius: number,
 ): boolean {
   if (!trajectory.length) return false;
-  const b = boundsOf(element),
-    tb = pathBounds(trajectory, radius + (element.strokeWidth ?? 0) / 2);
-  if (!overlap(b, tb)) return false;
-  const shape = geometry(element),
-    sweeps =
-      trajectory.length === 1
-        ? [[trajectory[0]!, trajectory[0]!] as const]
-        : edges(trajectory);
-  for (const p of trajectory)
-    if (
-      shape.contains?.(p) ||
-      (shape.polygon && polygonContains(p, shape.polygon))
-    )
-      return true;
+  if (!overlap(boundsOf(element), pathBounds(trajectory, radius))) return false;
+  const local = toLocal(element, trajectory);
+  const outline = outlineOf(element);
+  // Only filled content is touched from the inside. Erasing within an empty
+  // frame must not remove the frame.
+  if (
+    isSolid(element) &&
+    local.some((point) => outlineContains(outline, point))
+  )
+    return true;
   const reach =
     radius +
     (element.strokeWidth ??
       ("size" in element ? element.size : undefined) ??
       0) /
       2;
-  for (const [a, z] of sweeps)
-    for (const [c, d] of shape.edges)
-      if (segmentDistance(a, z, c, d) <= reach) return true;
+  const sweeps =
+    local.length === 1 ? [[local[0]!, local[0]!] as const] : edges(local);
+  for (const path of outline) {
+    const segments =
+      path.length === 1 ? [[path[0]!, path[0]!] as const] : edges(path);
+    for (const [a, z] of sweeps)
+      for (const [c, d] of segments)
+        if (segmentDistance(a, z, c, d) <= reach) return true;
+  }
   return false;
+}
+
+function toLocal(element: CanvasElement, points: Point[]) {
+  if (!element.rotation) return points;
+  const center = centerOf(geometryBoundsOf(element));
+  return points.map((point) => rotatePoint(point, center, -element.rotation!));
+}
+
+/**
+ * Removes the part of an outline under the eraser and returns what remains.
+ * Returns null for content that has no outline to cut (text, images, fills).
+ * Pieces keep the source id; the caller assigns new ones.
+ */
+export function cutElement(
+  element: CanvasElement,
+  trajectory: Point[],
+  radius: number,
+): CanvasElement[] | null {
+  if (
+    isSolid(element) ||
+    element.type === "mathematical" ||
+    element.type === "eraser"
+  )
+    return null;
+  const width = element.strokeWidth ?? 1;
+  const center = centerOf(geometryBoundsOf(element));
+  const angle = element.rotation ?? 0;
+  const pieces = outlineOf(element).flatMap((path) =>
+    splitFreehand(
+      path.map((point) => rotatePoint(point, center, angle)),
+      trajectory,
+      radius,
+      width,
+    ),
+  );
+  const { id, opacity, strokeColor, strokeOpacity, strokeStyle, groupId } =
+    element;
+  const style = {
+    id,
+    strokeWidth: width,
+    ...(opacity === undefined ? {} : { opacity }),
+    ...(strokeColor === undefined ? {} : { strokeColor }),
+    ...(strokeOpacity === undefined ? {} : { strokeOpacity }),
+    ...(strokeStyle === undefined ? {} : { strokeStyle }),
+    ...(groupId === undefined ? {} : { groupId }),
+  };
+  return pieces.map((points): CanvasElement => {
+    if (element.type === "freehand")
+      return { ...style, type: "freehand", points };
+    const first = points[0]!,
+      last = points.at(-1)!;
+    if (element.type === "line" || element.type === "arrow") {
+      const tip = rotatePoint({ x: element.x2, y: element.y2 }, center, angle);
+      const piece: CanvasElement = {
+        ...style,
+        type:
+          element.type === "arrow" && distance(last, tip) < 0.1
+            ? "arrow"
+            : "line",
+        x1: first.x,
+        y1: first.y,
+        x2: last.x,
+        y2: last.y,
+      };
+      const control = controlOf(element);
+      if (!control) return piece;
+      const start = rotatePoint(
+        { x: element.x1, y: element.y1 },
+        center,
+        angle,
+      );
+      const bent = rotatePoint(control, center, angle);
+      const along = (point: Point) => {
+        let nearest = 0;
+        let best = Infinity;
+        for (let i = 0; i <= 400; i++) {
+          const away = distance(curveAt(start, bent, tip, i / 400), point);
+          if (away < best) [best, nearest] = [away, i / 400];
+        }
+        return nearest;
+      };
+      const middle = (along(first) + along(last)) / 2;
+      return withBend(
+        piece,
+        bendThrough(first, last, curveAt(start, bent, tip, middle)),
+      );
+    }
+    return {
+      ...style,
+      type: "polyline",
+      x: 0,
+      y: 0,
+      points: simplify(
+        points.map(({ x, y }) => ({ x, y })),
+        0.05,
+      ),
+    };
+  });
 }
 
 function pathBounds(points: Point[], pad: number): Bounds {

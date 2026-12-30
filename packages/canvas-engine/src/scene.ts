@@ -1,6 +1,6 @@
 import RBush from "rbush";
 import type { CanvasElement } from "./elements.js";
-import { boundsOf, hitTest, type Bounds } from "./geometry.js";
+import { boundsOf, hitTest, unionBounds, type Bounds } from "./geometry.js";
 
 type Entry = Bounds & { id: string };
 
@@ -13,6 +13,9 @@ export class Scene {
   private bounds = new Map<string, Bounds>();
   private dirty = true;
   private sorted: CanvasElement[] = [];
+  private content: { version: number; bounds: Bounds | null } | null = null;
+  /** Increases on every change so callers can cache derived values. */
+  version = 0;
   private compareOrder = (a: CanvasElement, b: CanvasElement) => {
     const byOrder =
       (a.order ?? this.insertionOrder.get(a.id)!) -
@@ -46,6 +49,7 @@ export class Scene {
     this.bounds.set(element.id, entry);
     this.index.insert(entry);
     this.dirty = true;
+    this.version++;
   }
   delete(id: string) {
     const entry = this.entries.get(id);
@@ -56,6 +60,7 @@ export class Scene {
     this.elements.delete(id);
     this.insertionOrder.delete(id);
     this.dirty = true;
+    this.version++;
     return true;
   }
   clear() {
@@ -65,6 +70,7 @@ export class Scene {
     this.bounds.clear();
     this.index.clear();
     this.dirty = true;
+    this.version++;
   }
   query(area: Bounds) {
     return this.index
@@ -87,5 +93,27 @@ export class Scene {
   }
   getBounds(id: string) {
     return this.bounds.get(id);
+  }
+  contentBounds() {
+    if (this.content?.version !== this.version)
+      this.content = {
+        version: this.version,
+        bounds: unionBounds(this.bounds.values()),
+      };
+    return this.content!.bounds;
+  }
+  /** The layer position actually used for drawing, including older elements without one. */
+  orderOf(id: string) {
+    return this.elements.get(id)?.order ?? this.insertionOrder.get(id) ?? 0;
+  }
+  /** Drawing order of any two elements. Ones not in the scene yet go on top. */
+  compareLayers(a: CanvasElement, b: CanvasElement) {
+    const added = (e: CanvasElement) =>
+      this.insertionOrder.get(e.id) ?? this.nextOrder;
+    return (a.order ?? added(a)) - (b.order ?? added(b)) || added(a) - added(b);
+  }
+  nextTopOrder() {
+    const top = this.all().at(-1);
+    return top ? Math.floor(this.orderOf(top.id)) + 1 : 0;
   }
 }

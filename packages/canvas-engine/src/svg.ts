@@ -1,6 +1,15 @@
+import { controlOf, type Line } from "./curve.js";
 import type { CanvasElement, PathCommand, Point } from "./elements.js";
-import { boundsOf } from "./geometry.js";
+import { arrowHead } from "./arrow.js";
+import {
+  boundsOf,
+  centerOf,
+  geometryBoundsOf,
+  unionBounds,
+} from "./geometry.js";
 import { mathematicalAsPath } from "./math.js";
+import { DEFAULT_FONT_FAMILY, measureText } from "./text.js";
+import { freehandPathData } from "./tools.js";
 import { SaxesParser } from "saxes";
 
 const MAX_SVG_BYTES = 5 * 1024 * 1024;
@@ -17,6 +26,7 @@ const PRESENTATION = [
   "fill-rule",
   "stroke-linecap",
   "stroke-linejoin",
+  "stroke-dasharray",
 ] as const;
 const STYLE_PROPERTIES = new Set([
   ...PRESENTATION,
@@ -133,6 +143,8 @@ function validateStyleValue(key: string, value: string) {
     throw new Error("Invalid SVG fill-rule");
   if (key === "stroke-linecap" && !["butt", "round", "square"].includes(value))
     throw new Error("Invalid SVG stroke-linecap");
+  if (key === "stroke-dasharray" && !/^(none|[\d.\s,]{1,200})$/.test(value))
+    throw new Error("Invalid SVG stroke-dasharray");
   if (key === "stroke-linejoin" && !["bevel", "round", "miter"].includes(value))
     throw new Error("Invalid SVG stroke-linejoin");
   if (key === "font-family" && !/^[\w ,"'-]{1,100}$/.test(value))
@@ -466,6 +478,14 @@ function pointsAttribute(value: string): Point[] {
   }));
 }
 
+/** Maps any dash pattern to the closest of the two styles the canvas has. */
+function dashStyle(value: string | undefined) {
+  const first = Number.parseFloat(value ?? "");
+  if (!Number.isFinite(first)) return {};
+  return {
+    strokeStyle: first < 0.5 ? ("dotted" as const) : ("dashed" as const),
+  };
+}
 function elementStyle(node: SvgNode, inherited: Record<string, string>) {
   const style = { ...inherited };
   for (const key of STYLE_PROPERTIES) {
@@ -857,7 +877,7 @@ export function compileSvg(
     }
     if (tag === "tspan") return;
     let commands: PathCommand[] = [];
-    const n = (key: string, fallback = 0) => {
+    const n = (key: string) => {
       const value = Number(node.getAttribute(key));
       if (!Number.isFinite(value) || Math.abs(value) > 100_000)
         throw new Error(`Invalid or excessive SVG coordinate in "${key}"`);
@@ -1143,6 +1163,7 @@ export function compileSvg(
       fillOpacity,
       strokeOpacity,
       fillRule: style["fill-rule"] === "evenodd" ? "evenodd" : "nonzero",
+      ...dashStyle(style["stroke-dasharray"]),
       lineCap: (style["stroke-linecap"] as CanvasLineCap) || "butt",
       lineJoin: (style["stroke-linejoin"] as CanvasLineJoin) || "miter",
     });
@@ -1157,24 +1178,16 @@ export function compileSvg(
   return { elements, warnings };
 }
 
-/** Backwards-compatible element-only convenience wrapper. */
-export function importSvg(
-  source: string,
-  createId?: () => string,
-): CanvasElement[] {
-  return compileSvg(source, createId).elements;
-}
-
-function pathData(commands: PathCommand[]) {
+function pathData(commands: PathCommand[], dx = 0, dy = 0) {
   return commands
     .map((c) =>
       c.command === "Z"
         ? "Z"
         : c.command === "M" || c.command === "L"
-          ? `${c.command}${c.x} ${c.y}`
+          ? `${c.command}${c.x + dx} ${c.y + dy}`
           : c.command === "Q"
-            ? `Q${c.x1} ${c.y1} ${c.x} ${c.y}`
-            : `C${c.x1} ${c.y1} ${c.x2} ${c.y2} ${c.x} ${c.y}`,
+            ? `Q${c.x1 + dx} ${c.y1 + dy} ${c.x + dx} ${c.y + dy}`
+            : `C${c.x1 + dx} ${c.y1 + dy} ${c.x2 + dx} ${c.y2 + dy} ${c.x + dx} ${c.y + dy}`,
     )
     .join(" ");
 }
@@ -1184,60 +1197,108 @@ const esc = (value: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("<", "&lt;");
 /** Exports editable vector elements; unsupported historical types are reported, never modified. */
-export function exportSvg(elements: readonly CanvasElement[]): string {
-  const unsupported = elements.filter(
-    (e) =>
-      ![
-        "mathematical",
-        "vectorPath",
-        "polygon",
-        "polyline",
-        "rectangle",
-        "circle",
-        "line",
-        "arrow",
-        "triangle",
-      ].includes(e.type),
-  );
-  if (unsupported.length)
-    throw new Error(
-      `SVG export does not support: ${[...new Set(unsupported.map((e) => e.type))].join(", ")}`,
+export function exportSvg(
+  elements: readonly CanvasElement[],
+  options: { background?: string; padding?: number } = {},
+): string {
+  // Strokes left by the removed pixel eraser have no SVG equivalent.
+  const visible = elements.filter((e) => e.type !== "eraser");
+  const bounds = unionBounds(visible.map(boundsOf)) ?? {
+    minX: 0,
+    minY: 0,
+    maxX: 1,
+    maxY: 1,
+  };
+  const padding = options.padding ?? 16;
+  const x = bounds.minX - padding;
+  const y = bounds.minY - padding;
+  const width = bounds.maxX - bounds.minX + padding * 2;
+  const height = bounds.maxY - bounds.minY + padding * 2;
+  const background = options.background
+    ? `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${esc(options.background)}"/>`
+    : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${background}${visible.map(elementToSvg).join("")}</svg>`;
+}
+
+function elementToSvg(e: CanvasElement): string {
+  const attributes: string[] = [];
+  if (e.rotation) {
+    const center = centerOf(geometryBoundsOf(e));
+    attributes.push(
+      `transform="rotate(${(e.rotation * 180) / Math.PI} ${center.x} ${center.y})"`,
     );
-  const bounds = elements.map((element) => boundsOf(element));
-  const minX = Math.min(0, ...bounds.map((b) => b.minX));
-  const minY = Math.min(0, ...bounds.map((b) => b.minY));
-  const maxX = Math.max(1, ...bounds.map((b) => b.maxX));
-  const maxY = Math.max(1, ...bounds.map((b) => b.maxY));
-  const body = elements
-    .map((e) => {
-      let d = "";
-      if (e.type === "mathematical")
-        d = pathData(mathematicalAsPath(e).commands);
-      else if (e.type === "vectorPath") d = pathData(e.commands);
-      else if (e.type === "rectangle")
-        d = `M${e.x} ${e.y}h${e.width}v${e.height}h${-e.width}Z`;
-      else if (e.type === "circle")
-        d = `M${e.x + e.radiusX} ${e.y} A${e.radiusX} ${e.radiusY} 0 1 1 ${e.x - e.radiusX} ${e.y} A${e.radiusX} ${e.radiusY} 0 1 1 ${e.x + e.radiusX} ${e.y}Z`;
-      else if (e.type === "line" || e.type === "arrow")
-        d = `M${e.x1} ${e.y1}L${e.x2} ${e.y2}`;
-      else if (e.type === "triangle")
-        d = `M${e.x1} ${e.y1}L${e.x2} ${e.y2}L${e.x3} ${e.y3}Z`;
-      else if (e.type === "polygon" || e.type === "polyline")
-        d =
-          e.points
-            .map((p, i) => `${i ? "L" : "M"}${p.x + e.x} ${p.y + e.y}`)
-            .join(" ") + (e.type === "polygon" ? "Z" : "");
-      else throw new Error(`SVG export does not support: ${e.type}`);
-      const unrotated = e.rotation
-        ? boundsOf({ ...e, rotation: 0 } as CanvasElement)
-        : null;
-      const cx = unrotated ? (unrotated.minX + unrotated.maxX) / 2 : 0;
-      const cy = unrotated ? (unrotated.minY + unrotated.maxY) / 2 : 0;
-      const transform = e.rotation
-        ? ` transform="rotate(${(e.rotation * 180) / Math.PI} ${cx} ${cy})"`
-        : "";
-      return `<path d="${d}" fill="${esc(e.fillColor ?? "none")}" stroke="${esc(e.strokeColor ?? "none")}" stroke-width="${e.strokeWidth ?? 1}" opacity="${e.opacity ?? 1}" fill-opacity="${e.fillOpacity ?? 1}" stroke-opacity="${e.strokeOpacity ?? 1}" fill-rule="${e.fillRule ?? "nonzero"}" stroke-linecap="${e.lineCap ?? "round"}" stroke-linejoin="${e.lineJoin ?? "round"}"${transform}/>`;
-    })
-    .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${body}</svg>`;
+  }
+  if ((e.opacity ?? 1) !== 1) attributes.push(`opacity="${e.opacity}"`);
+  if (e.type === "text") {
+    const { lines, fontSize, lineHeight } = measureText(e);
+    const anchor =
+      e.textAlign === "center"
+        ? "middle"
+        : e.textAlign === "end" || e.textAlign === "right"
+          ? "end"
+          : "start";
+    attributes.push(
+      `font-size="${fontSize}"`,
+      `font-family="${esc(e.fontFamily ?? DEFAULT_FONT_FAMILY)}"`,
+      `font-weight="${esc(e.fontWeight ?? "normal")}"`,
+      `text-anchor="${anchor}"`,
+      `fill="${esc(e.fillColor ?? e.strokeColor ?? "#fff")}"`,
+      `fill-opacity="${e.fillOpacity ?? 1}"`,
+    );
+    if (e.fillColor && e.strokeColor)
+      attributes.push(
+        `stroke="${esc(e.strokeColor)}"`,
+        `stroke-width="${e.strokeWidth ?? 1}"`,
+        `stroke-opacity="${e.strokeOpacity ?? 1}"`,
+      );
+    // One <text> per line keeps the file importable here again.
+    return lines
+      .map((line, index) =>
+        line
+          ? `<text x="${e.x}" y="${e.y + index * lineHeight}" ${attributes.join(" ")}>${esc(line)}</text>`
+          : "",
+      )
+      .join("");
+  }
+  if (e.type === "image")
+    return e.src
+      ? `<image x="${e.x}" y="${e.y}" width="${e.width}" height="${e.height}" href="${esc(e.src)}" preserveAspectRatio="none" ${attributes.join(" ")}/>`
+      : "";
+  if (e.type === "freehand")
+    return `<path d="${freehandPathData(e.points, e.strokeWidth ?? 1)}" fill="${esc(e.strokeColor ?? "#fff")}" ${attributes.join(" ")}/>`;
+  let d = "";
+  let extra = "";
+  if (e.type === "mathematical") d = pathData(mathematicalAsPath(e).commands);
+  else if (e.type === "vectorPath") d = pathData(e.commands, e.x, e.y);
+  else if (e.type === "rectangle")
+    d = `M${e.x} ${e.y}h${e.width}v${e.height}h${-e.width}Z`;
+  else if (e.type === "circle")
+    d = `M${e.x + e.radiusX} ${e.y} A${e.radiusX} ${e.radiusY} 0 1 1 ${e.x - e.radiusX} ${e.y} A${e.radiusX} ${e.radiusY} 0 1 1 ${e.x + e.radiusX} ${e.y}Z`;
+  else if (e.type === "line") d = lineData(e, { x: e.x2, y: e.y2 });
+  else if (e.type === "arrow") {
+    const { base, left, right } = arrowHead(e);
+    d = lineData(e, base);
+    extra = `<path d="M${e.x2} ${e.y2}L${left.x} ${left.y}L${right.x} ${right.y}Z" fill="${esc(e.strokeColor ?? "#fff")}" ${attributes.join(" ")}/>`;
+  } else if (e.type === "triangle")
+    d = `M${e.x1} ${e.y1}L${e.x2} ${e.y2}L${e.x3} ${e.y3}Z`;
+  else if (e.type === "polygon" || e.type === "polyline")
+    d =
+      e.points
+        .map((p, i) => `${i ? "L" : "M"}${p.x + e.x} ${p.y + e.y}`)
+        .join(" ") + (e.type === "polygon" ? "Z" : "");
+  else return "";
+  const width = e.strokeWidth ?? 1;
+  if (e.strokeStyle === "dashed")
+    attributes.push(`stroke-dasharray="${width * 3 + 4} ${width * 2 + 4}"`);
+  else if (e.strokeStyle === "dotted")
+    attributes.push(`stroke-dasharray="0.01 ${width * 2 + 2}"`);
+  const fill =
+    e.type === "line" || e.type === "arrow" ? undefined : e.fillColor;
+  return `<path d="${d}" fill="${esc(fill ?? "none")}" stroke="${esc(e.strokeColor ?? "none")}" stroke-width="${width}" fill-opacity="${e.fillOpacity ?? 1}" stroke-opacity="${e.strokeOpacity ?? 1}" fill-rule="${e.fillRule ?? "nonzero"}" stroke-linecap="${e.lineCap ?? "round"}" stroke-linejoin="${e.lineJoin ?? "round"}" ${attributes.join(" ")}/>${extra}`;
+}
+
+/** A line up to a given end, which for arrows is inside the head. */
+function lineData(e: Line, end: { x: number; y: number }) {
+  const control = controlOf(e);
+  return `M${e.x1} ${e.y1}${control ? `Q${control.x} ${control.y} ` : "L"}${end.x} ${end.y}`;
 }

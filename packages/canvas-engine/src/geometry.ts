@@ -1,9 +1,13 @@
 import type { CanvasElement } from "./elements.js";
+import type { Point } from "./elements.js";
 import { mathematicalSegments } from "./math.js";
+import { measureText } from "./text.js";
+import { linePoints } from "./curve.js";
 
 export type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
-function baseBoundsOf(element: CanvasElement): Bounds {
+/** Bounds of the geometry itself: no rotation and no stroke padding. */
+export function geometryBoundsOf(element: CanvasElement): Bounds {
   let xs: number[];
   let ys: number[];
   switch (element.type) {
@@ -17,10 +21,12 @@ function baseBoundsOf(element: CanvasElement): Bounds {
       ys = [element.y - element.radiusY, element.y + element.radiusY];
       break;
     case "line":
-    case "arrow":
-      xs = [element.x1, element.x2];
-      ys = [element.y1, element.y2];
+    case "arrow": {
+      const points = linePoints(element);
+      xs = points.map((point) => point.x);
+      ys = points.map((point) => point.y);
       break;
+    }
     case "triangle":
       xs = [element.x1, element.x2, element.x3];
       ys = [element.y1, element.y2, element.y3];
@@ -73,32 +79,43 @@ function baseBoundsOf(element: CanvasElement): Bounds {
       if (!xs.length) xs = [0];
       if (!ys.length) ys = [0];
       break;
-    case "text":
-      {
-        const width = Math.max(
-          1,
-          element.content.length *
-            (element.fontSize ?? (element.strokeWidth ?? 3) * 10) *
-            0.5,
-        );
-        xs =
-          element.textAlign === "center"
-            ? [element.x - width / 2, element.x + width / 2]
-            : element.textAlign === "end" || element.textAlign === "right"
-              ? [element.x - width, element.x]
-              : [element.x, element.x + width];
-      }
-      ys = [
-        element.y - (element.fontSize ?? (element.strokeWidth ?? 3) * 10),
-        element.y,
-      ];
+    case "text": {
+      const { width, height, fontSize } = measureText(element);
+      xs =
+        element.textAlign === "center"
+          ? [element.x - width / 2, element.x + width / 2]
+          : element.textAlign === "end" || element.textAlign === "right"
+            ? [element.x - width, element.x]
+            : [element.x, element.x + width];
+      ys = [element.y - fontSize, element.y - fontSize + height];
       break;
+    }
     default: {
       const legacy = element as CanvasElement & { x?: number; y?: number };
       xs = [legacy.x ?? 0];
       ys = [legacy.y ?? 0];
     }
   }
+  // Loops instead of Math.min(...xs): long strokes would overflow the call stack.
+  const bounds = {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+  };
+  for (const x of xs) {
+    if (x < bounds.minX) bounds.minX = x;
+    if (x > bounds.maxX) bounds.maxX = x;
+  }
+  for (const y of ys) {
+    if (y < bounds.minY) bounds.minY = y;
+    if (y > bounds.maxY) bounds.maxY = y;
+  }
+  return bounds;
+}
+
+function baseBoundsOf(element: CanvasElement): Bounds {
+  const bounds = geometryBoundsOf(element);
   const pad =
     Math.max(
       element.strokeWidth ??
@@ -107,10 +124,54 @@ function baseBoundsOf(element: CanvasElement): Bounds {
       1,
     ) / 2;
   return {
-    minX: Math.min(...xs) - pad,
-    minY: Math.min(...ys) - pad,
-    maxX: Math.max(...xs) + pad,
-    maxY: Math.max(...ys) + pad,
+    minX: bounds.minX - pad,
+    minY: bounds.minY - pad,
+    maxX: bounds.maxX + pad,
+    maxY: bounds.maxY + pad,
+  };
+}
+
+export function centerOf(bounds: Bounds): Point {
+  return {
+    x: (bounds.minX + bounds.maxX) / 2,
+    y: (bounds.minY + bounds.maxY) / 2,
+  };
+}
+
+export function unionBounds(items: Iterable<Bounds>): Bounds | null {
+  let result: Bounds | null = null;
+  for (const item of items) {
+    if (!result)
+      result = {
+        minX: item.minX,
+        minY: item.minY,
+        maxX: item.maxX,
+        maxY: item.maxY,
+      };
+    else {
+      result.minX = Math.min(result.minX, item.minX);
+      result.minY = Math.min(result.minY, item.minY);
+      result.maxX = Math.max(result.maxX, item.maxX);
+      result.maxY = Math.max(result.maxY, item.maxY);
+    }
+  }
+  return result;
+}
+
+export function rotatePoint<T extends Point>(
+  point: T,
+  center: Point,
+  angle: number,
+): T {
+  if (!angle) return point;
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle);
+  const dx = point.x - center.x,
+    dy = point.y - center.y;
+  return {
+    ...point,
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
   };
 }
 
@@ -144,180 +205,185 @@ export function intersects(a: Bounds, b: Bounds) {
   );
 }
 
-export function hitTest(
-  element: CanvasElement,
-  x: number,
-  y: number,
-  tolerance = 6,
-) {
-  const original = baseBoundsOf(element);
-  const rotation = element.rotation ?? 0;
-  if (rotation) {
-    const center = {
-      x: (original.minX + original.maxX) / 2,
-      y: (original.minY + original.maxY) / 2,
-    };
-    const dx = x - center.x,
-      dy = y - center.y;
-    const cos = Math.cos(-rotation),
-      sin = Math.sin(-rotation);
-    x = center.x + dx * cos - dy * sin;
-    y = center.y + dx * sin + dy * cos;
-  }
-  if (
-    x < original.minX - tolerance ||
-    x > original.maxX + tolerance ||
-    y < original.minY - tolerance ||
-    y > original.maxY + tolerance
-  )
-    return false;
-  const nearSegment = (
-    a: { x: number; y: number },
-    b: { x: number; y: number },
-  ) => {
-    const dx = b.x - a.x,
-      dy = b.y - a.y,
-      len = dx * dx + dy * dy;
-    const t = len
-      ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len))
-      : 0;
-    return (
-      Math.hypot(x - a.x - t * dx, y - a.y - t * dy) <=
-      tolerance + (element.strokeWidth ?? 1) / 2
-    );
+const CURVE_STEPS = 16;
+
+function vectorPathOutline(
+  element: Extract<CanvasElement, { type: "vectorPath" }>,
+): Point[][] {
+  const paths: Point[][] = [];
+  let path: Point[] = [];
+  let start: Point = { x: element.x, y: element.y };
+  let current = start;
+  const at = (x: number, y: number) => ({ x: element.x + x, y: element.y + y });
+  const extend = (point: Point) => {
+    if (!path.length) {
+      path = [current];
+      paths.push(path);
+    }
+    path.push(point);
   };
+  for (const command of element.commands) {
+    if (command.command === "M") {
+      start = current = at(command.x, command.y);
+      path = [];
+      continue;
+    }
+    if (command.command === "Z") {
+      extend(start);
+      current = start;
+      path = [];
+      continue;
+    }
+    const end = at(command.x, command.y);
+    if (command.command === "L") extend(end);
+    else {
+      const from = current;
+      const c1 = at(command.x1, command.y1);
+      const c2 = command.command === "C" ? at(command.x2, command.y2) : c1;
+      for (let step = 1; step <= CURVE_STEPS; step++) {
+        const t = step / CURVE_STEPS,
+          u = 1 - t;
+        const mix = (a: number, b: number, c: number, d: number) =>
+          command.command === "Q"
+            ? u * u * a + 2 * u * t * b + t * t * d
+            : u * u * u * a +
+              3 * u * u * t * b +
+              3 * u * t * t * c +
+              t * t * t * d;
+        extend({
+          x: mix(from.x, c1.x, c2.x, end.x),
+          y: mix(from.y, c1.y, c2.y, end.y),
+        });
+      }
+    }
+    current = end;
+  }
+  return paths;
+}
+
+/** Flattens an element to polylines in its own unrotated coordinates. */
+export function outlineOf(element: CanvasElement): Point[][] {
   switch (element.type) {
-    case "rectangle":
-    case "image": {
-      if (element.fillColor || element.type === "image") return true;
-      const x1 = element.x,
-        x2 = element.x + element.width,
-        y1 = element.y,
-        y2 = element.y + element.height;
-      return (
-        nearSegment({ x: x1, y: y1 }, { x: x2, y: y1 }) ||
-        nearSegment({ x: x2, y: y1 }, { x: x2, y: y2 }) ||
-        nearSegment({ x: x2, y: y2 }, { x: x1, y: y2 }) ||
-        nearSegment({ x: x1, y: y2 }, { x: x1, y: y1 })
-      );
-    }
-    case "circle": {
-      const rx = Math.max(0.001, element.radiusX),
-        ry = Math.max(0.001, element.radiusY);
-      return (
-        Math.abs(Math.hypot((x - element.x) / rx, (y - element.y) / ry) - 1) *
-          Math.min(rx, ry) <=
-        tolerance + (element.strokeWidth ?? 1) / 2
-      );
-    }
     case "line":
     case "arrow":
-      return nearSegment(
-        { x: element.x1, y: element.y1 },
-        { x: element.x2, y: element.y2 },
-      );
+      return [linePoints(element)];
     case "triangle":
-      return (
-        nearSegment(
+      return [
+        [
           { x: element.x1, y: element.y1 },
           { x: element.x2, y: element.y2 },
-        ) ||
-        nearSegment(
-          { x: element.x2, y: element.y2 },
-          { x: element.x3, y: element.y3 },
-        ) ||
-        nearSegment(
           { x: element.x3, y: element.y3 },
           { x: element.x1, y: element.y1 },
-        )
-      );
+        ],
+      ];
+    case "circle":
+      return [
+        Array.from({ length: 65 }, (_, i) => ({
+          x: element.x + element.radiusX * Math.cos((i * Math.PI) / 32),
+          y: element.y + element.radiusY * Math.sin((i * Math.PI) / 32),
+        })),
+      ];
     case "polygon":
     case "polyline": {
       const points = element.points.map((point) => ({
         x: point.x + element.x,
         y: point.y + element.y,
       }));
-      const edges = points
-        .slice(1)
-        .map((point, index) => [points[index]!, point] as const);
       if (element.type === "polygon" && points.length > 2)
-        edges.push([points.at(-1)!, points[0]!]);
-      return edges.some(([a, b]) => nearSegment(a, b));
+        points.push(points[0]!);
+      return [points];
     }
-    case "vectorPath": {
-      let current = { x: element.x, y: element.y };
-      let start = current;
-      const edges: Array<[{ x: number; y: number }, { x: number; y: number }]> =
-        [];
-      for (const command of element.commands) {
-        if (command.command === "M") {
-          current = { x: element.x + command.x, y: element.y + command.y };
-          start = current;
-        } else if (command.command === "L") {
-          const next = { x: element.x + command.x, y: element.y + command.y };
-          edges.push([current, next]);
-          current = next;
-        } else if (command.command === "Q" || command.command === "C") {
-          const end = { x: element.x + command.x, y: element.y + command.y };
-          let previous = current;
-          for (let step = 1; step <= 16; step++) {
-            const t = step / 16,
-              u = 1 - t;
-            const point =
-              command.command === "Q"
-                ? {
-                    x:
-                      u * u * current.x +
-                      2 * u * t * (element.x + command.x1) +
-                      t * t * end.x,
-                    y:
-                      u * u * current.y +
-                      2 * u * t * (element.y + command.y1) +
-                      t * t * end.y,
-                  }
-                : {
-                    x:
-                      u * u * u * current.x +
-                      3 * u * u * t * (element.x + command.x1) +
-                      3 * u * t * t * (element.x + command.x2) +
-                      t * t * t * end.x,
-                    y:
-                      u * u * u * current.y +
-                      3 * u * u * t * (element.y + command.y1) +
-                      3 * u * t * t * (element.y + command.y2) +
-                      t * t * t * end.y,
-                  };
-            edges.push([previous, point]);
-            previous = point;
-          }
-          current = end;
-        } else {
-          edges.push([current, start]);
-          current = start;
-        }
-      }
-      return edges.some(([a, b]) => nearSegment(a, b));
-    }
+    case "vectorPath":
+      return vectorPathOutline(element);
     case "mathematical":
-      return mathematicalSegments(element).some((segment) =>
-        segment
-          .slice(1)
-          .some((point, index) => nearSegment(segment[index]!, point)),
-      );
+      return mathematicalSegments(element);
     case "freehand":
     case "eraser":
-      return element.points.length === 1
-        ? Math.hypot(x - element.points[0]!.x, y - element.points[0]!.y) <=
-            tolerance +
-              (element.strokeWidth ??
-                ("size" in element ? (element.size ?? 1) : 1)) /
-                2
-        : element.points
-            .slice(1)
-            .some((p, i) => nearSegment(element.points[i]!, p));
-    case "text":
-      return true;
-    default:
-      return true;
+      return [element.points];
+    default: {
+      const b = geometryBoundsOf(element);
+      return [
+        [
+          { x: b.minX, y: b.minY },
+          { x: b.maxX, y: b.minY },
+          { x: b.maxX, y: b.maxY },
+          { x: b.minX, y: b.maxY },
+          { x: b.minX, y: b.minY },
+        ],
+      ];
+    }
   }
+}
+
+/** Whether pointing at the inside of an element counts as touching it. */
+export function isSolid(element: CanvasElement) {
+  if (element.type === "text" || element.type === "image") return true;
+  return (
+    !!element.fillColor &&
+    ["rectangle", "circle", "triangle", "polygon", "vectorPath"].includes(
+      element.type,
+    )
+  );
+}
+
+export function outlineContains(outline: Point[][], point: Point) {
+  let inside = false;
+  for (const path of outline)
+    for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+      const a = path[i]!,
+        b = path[j]!;
+      if (
+        a.y > point.y !== b.y > point.y &&
+        point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x
+      )
+        inside = !inside;
+    }
+  return inside;
+}
+
+export function distanceToSegment(p: Point, a: Point, b: Point) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    length = dx * dx + dy * dy;
+  const t = length
+    ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
+    : 0;
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+export function hitTest(
+  element: CanvasElement,
+  x: number,
+  y: number,
+  tolerance = 6,
+) {
+  const bounds = baseBoundsOf(element);
+  const point = rotatePoint(
+    { x, y },
+    centerOf(bounds),
+    -(element.rotation ?? 0),
+  );
+  if (
+    point.x < bounds.minX - tolerance ||
+    point.x > bounds.maxX + tolerance ||
+    point.y < bounds.minY - tolerance ||
+    point.y > bounds.maxY + tolerance
+  )
+    return false;
+  const outline = outlineOf(element);
+  if (isSolid(element) && outlineContains(outline, point)) return true;
+  const reach =
+    tolerance +
+    (element.strokeWidth ??
+      ("size" in element ? element.size : undefined) ??
+      1) /
+      2;
+  return outline.some((path) =>
+    path.length === 1
+      ? Math.hypot(point.x - path[0]!.x, point.y - path[0]!.y) <= reach
+      : path.some(
+          (end, i) =>
+            i > 0 && distanceToSegment(point, path[i - 1]!, end) <= reach,
+        ),
+  );
 }

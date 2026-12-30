@@ -7,85 +7,6 @@ export type ToolPoint = {
   time: number;
 };
 
-export class PointerToolLifecycle {
-  private pointerId: number | null = null;
-  constructor(
-    private canvas: HTMLCanvasElement,
-    private handlers: {
-      enabled?: () => boolean;
-      down: (event: PointerEvent, point: ToolPoint) => void;
-      move: (event: PointerEvent, point: ToolPoint) => void;
-      up: (event: PointerEvent, point: ToolPoint) => void;
-      cancel: () => void;
-    },
-    private toWorld: (x: number, y: number) => { x: number; y: number },
-  ) {
-    canvas.addEventListener("pointerdown", this.onDown);
-    canvas.addEventListener("pointermove", this.onMove);
-    canvas.addEventListener("pointerup", this.onUp);
-    canvas.addEventListener("pointercancel", this.onCancel);
-    canvas.addEventListener("lostpointercapture", this.onCancel);
-  }
-  dispose() {
-    this.cancel();
-    this.canvas.removeEventListener("pointerdown", this.onDown);
-    this.canvas.removeEventListener("pointermove", this.onMove);
-    this.canvas.removeEventListener("pointerup", this.onUp);
-    this.canvas.removeEventListener("pointercancel", this.onCancel);
-    this.canvas.removeEventListener("lostpointercapture", this.onCancel);
-  }
-  private point(event: PointerEvent): ToolPoint {
-    const p = this.toWorld(event.clientX, event.clientY);
-    return {
-      ...p,
-      pressure:
-        event.pointerType === "mouse"
-          ? 0.5
-          : Math.max(0.05, event.pressure || 0.5),
-      time: event.timeStamp,
-    };
-  }
-  private onDown = (event: PointerEvent) => {
-    if (
-      !event.isPrimary ||
-      event.button !== 0 ||
-      this.pointerId !== null ||
-      this.handlers.enabled?.() === false
-    )
-      return;
-    this.pointerId = event.pointerId;
-    this.canvas.setPointerCapture(event.pointerId);
-    this.handlers.down(event, this.point(event));
-  };
-  private onMove = (event: PointerEvent) => {
-    if (event.pointerId !== this.pointerId) return;
-    const samples = event.getCoalescedEvents?.() ?? [event];
-    for (const sample of samples)
-      this.handlers.move(sample, this.point(sample));
-  };
-  private onUp = (event: PointerEvent) => {
-    if (event.pointerId !== this.pointerId) return;
-    this.handlers.up(event, this.point(event));
-    this.release();
-  };
-  private onCancel = (event: Event) => {
-    const pointerId =
-      "pointerId" in event ? (event as PointerEvent).pointerId : this.pointerId;
-    if (pointerId === this.pointerId) this.cancel();
-  };
-  private cancel() {
-    if (this.pointerId === null) return;
-    this.handlers.cancel();
-    this.release();
-  }
-  private release() {
-    const id = this.pointerId;
-    this.pointerId = null;
-    if (id !== null && this.canvas.hasPointerCapture(id))
-      this.canvas.releasePointerCapture(id);
-  }
-}
-
 export class FreehandBuilder {
   private points: ToolPoint[] = [];
   private previousAt = 0;
@@ -102,20 +23,34 @@ export class FreehandBuilder {
         Math.max(1, point.time - this.previousAt);
       pressure = Math.max(0.18, Math.min(0.72, 0.68 - speed * 0.08));
     }
-    this.previousAt = point.time;
+    // Raw speed and pen pressure are noisy, which makes the outline lumpy.
+    if (last) pressure = last.pressure + (pressure - last.pressure) * 0.35;
     if (
       last &&
       Math.hypot(point.x - last.x, point.y - last.y) <
         Math.max(0.25, 0.7 / this.zoom())
     )
       return;
+    this.previousAt = point.time;
     if (this.points.length >= this.maxPoints) return;
-    this.points.push({ ...point, pressure });
+    // Trailing slightly behind the pointer removes hand jitter; finish() closes the gap.
+    const follow = last ? 0.6 : 1;
+    this.points.push({
+      ...point,
+      x: last ? last.x + (point.x - last.x) * follow : point.x,
+      y: last ? last.y + (point.y - last.y) * follow : point.y,
+      pressure,
+    });
+  }
+  finish(point: ToolPoint) {
+    const last = this.points.at(-1);
+    if (last && Math.hypot(point.x - last.x, point.y - last.y) > 0.01)
+      this.points.push({ ...point, pressure: last.pressure });
   }
   getPoints(): Point[] {
     return simplify(
       this.points.map(({ x, y, pressure }) => ({ x, y, pressure })),
-      Math.max(0.15, 0.35 / this.zoom()),
+      Math.min(0.5, 0.2 / this.zoom()),
     );
   }
   getRawPoints(): Point[] {
@@ -190,20 +125,24 @@ const freehandPaths = new WeakMap<
   { length: number; width: number; path: Path2D }
 >();
 
-function buildFreehandPath(points: Point[], width: number) {
-  const path = new Path2D();
+type PathSink = {
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  quadraticCurveTo(x1: number, y1: number, x: number, y: number): void;
+  closePath(): void;
+  circle(x: number, y: number, radius: number): void;
+};
+
+function traceFreehandOutline(points: Point[], width: number, sink: PathSink) {
+  const radiusAt = (p: Point) =>
+    (width * (0.35 + (p.pressure ?? 0.5) * 0.65)) / 2;
   if (points.length === 1) {
-    path.arc(
-      points[0]!.x,
-      points[0]!.y,
-      (width * (0.35 + (points[0]!.pressure ?? 0.5) * 0.65)) / 2,
-      0,
-      Math.PI * 2,
-    );
-    return path;
+    sink.circle(points[0]!.x, points[0]!.y, radiusAt(points[0]!));
+    return;
   }
   const left: Point[] = [],
     right: Point[] = [];
+  const joins: Point[] = [points[0]!, points.at(-1)!];
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!,
       before = points[Math.max(0, i - 1)]!,
@@ -211,27 +150,89 @@ function buildFreehandPath(points: Point[], width: number) {
       dx = after.x - before.x,
       dy = after.y - before.y,
       len = Math.hypot(dx, dy) || 1,
-      r = (width * (0.35 + (p.pressure ?? 0.5) * 0.65)) / 2;
+      r = radiusAt(p);
     left.push({ x: p.x - (dy / len) * r, y: p.y + (dx / len) * r });
     right.push({ x: p.x + (dy / len) * r, y: p.y - (dx / len) * r });
+    // Offsetting thins the stroke at sharp turns, so those get a round join.
+    if (straightness(before, p, after) < 0.7) joins.push(p);
   }
   const outline = [...left, ...right.reverse()];
-  path.moveTo(outline[0]!.x, outline[0]!.y);
-  for (let i = 1; i < outline.length; i++) {
-    const p = outline[i]!,
-      next = outline[(i + 1) % outline.length]!;
-    path.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2);
+  const count = outline.length;
+  const start = towards(outline, 0, 1, width);
+  sink.moveTo(start.x, start.y);
+  for (let i = 1; i <= count; i++) {
+    const index = i % count;
+    const enter = towards(outline, index, index - 1, width);
+    const exit = towards(outline, index, index + 1, width);
+    sink.lineTo(enter.x, enter.y);
+    sink.quadraticCurveTo(outline[index]!.x, outline[index]!.y, exit.x, exit.y);
   }
-  path.closePath();
-  for (const p of [points[0]!, points.at(-1)!]) {
-    path.moveTo(p.x + (width * (0.35 + (p.pressure ?? 0.5) * 0.65)) / 2, p.y);
-    path.arc(
-      p.x,
-      p.y,
-      (width * (0.35 + (p.pressure ?? 0.5) * 0.65)) / 2,
-      0,
-      Math.PI * 2,
-    );
-  }
+  sink.closePath();
+  for (const p of joins) sink.circle(p.x, p.y, radiusAt(p));
+}
+
+/** Cosine of the turn at b: 1 when a, b and c are in line. */
+function straightness(a: Point, b: Point, c: Point) {
+  const x1 = b.x - a.x,
+    y1 = b.y - a.y,
+    x2 = c.x - b.x,
+    y2 = c.y - b.y;
+  const length = Math.hypot(x1, y1) * Math.hypot(x2, y2);
+  return length ? (x1 * x2 + y1 * y2) / length : 1;
+}
+
+/**
+ * Where the curve around one outline point begins or ends. Gentle bends are
+ * smoothed across the whole segment; corners only near the corner itself.
+ */
+function towards(
+  outline: Point[],
+  index: number,
+  neighbor: number,
+  width: number,
+) {
+  const at = (i: number) => outline[(i + outline.length) % outline.length]!;
+  const p = at(index),
+    q = at(neighbor);
+  const half = Math.hypot(q.x - p.x, q.y - p.y) / 2;
+  if (!half) return p;
+  const gentle = straightness(at(index - 1), p, at(index + 1)) > 0.85;
+  const t = (gentle ? half : Math.min(half, width / 4)) / (half * 2);
+  return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+}
+
+function buildFreehandPath(points: Point[], width: number) {
+  const path = new Path2D();
+  traceFreehandOutline(points, width, {
+    moveTo: (x, y) => path.moveTo(x, y),
+    lineTo: (x, y) => path.lineTo(x, y),
+    quadraticCurveTo: (x1, y1, x, y) => path.quadraticCurveTo(x1, y1, x, y),
+    closePath: () => path.closePath(),
+    circle: (x, y, radius) => {
+      path.moveTo(x + radius, y);
+      // Same direction as the outline; the opposite one would cut a hole.
+      path.arc(x, y, radius, 0, Math.PI * 2, true);
+    },
+  });
   return path;
+}
+
+export function freehandPathData(points: Point[], width: number) {
+  const parts: string[] = [];
+  const n = (value: number) => Math.round(value * 100) / 100;
+  if (points.length)
+    traceFreehandOutline(points, width, {
+      moveTo: (x, y) => parts.push(`M${n(x)} ${n(y)}`),
+      lineTo: (x, y) => parts.push(`L${n(x)} ${n(y)}`),
+      quadraticCurveTo: (x1, y1, x, y) =>
+        parts.push(`Q${n(x1)} ${n(y1)} ${n(x)} ${n(y)}`),
+      closePath: () => parts.push("Z"),
+      circle: (x, y, radius) => {
+        const r = n(radius);
+        parts.push(
+          `M${n(x + radius)} ${n(y)}A${r} ${r} 0 1 0 ${n(x - radius)} ${n(y)}A${r} ${r} 0 1 0 ${n(x + radius)} ${n(y)}Z`,
+        );
+      },
+    });
+  return parts.join("");
 }

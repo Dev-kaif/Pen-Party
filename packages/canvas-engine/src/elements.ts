@@ -15,6 +15,9 @@ export type PathCommand =
     }
   | { command: "Z" };
 
+/** Ties one end of an arrow to a place in a shape: 0 to 1 across its box. */
+export type ElementBinding = { id: string; x: number; y: number };
+
 export type ElementStyle = {
   id: string;
   x?: number;
@@ -31,12 +34,18 @@ export type ElementStyle = {
   textAlign?: CanvasTextAlign;
   strokeColor?: string;
   strokeWidth?: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
   fillColor?: string;
   order?: number;
   groupId?: string;
   lineCap?: CanvasLineCap;
   lineJoin?: CanvasLineJoin;
   fillRule?: CanvasFillRule;
+  /** Arrows and connector paths: the shapes their ends stay attached to. */
+  startBinding?: ElementBinding;
+  endBinding?: ElementBinding;
+  /** Labels: the connector path they move with. */
+  connectorId?: string;
 };
 
 export type CanvasElement =
@@ -60,6 +69,11 @@ export type CanvasElement =
       y1: number;
       x2: number;
       y2: number;
+      /**
+       * Where a bent line passes halfway, seen from the middle between its
+       * ends: along the line and across it, as parts of its length.
+       */
+      bend?: { x: number; y: number };
     })
   | (ElementStyle & {
       type: "triangle";
@@ -126,18 +140,3 @@ export type CanvasElement =
       src?: string;
       assetId?: string;
     });
-
-export type VersionedElement = { schemaVersion: 1; element: CanvasElement };
-
-/** Preserves legacy geometry as-is; normalization only adds the version envelope. */
-export function fromLegacyElement(value: unknown): VersionedElement | null {
-  if (!value || typeof value !== "object") return null;
-  const element = value as Record<string, unknown>;
-  if (typeof element.id !== "string" || typeof element.type !== "string")
-    return null;
-  // Preserve unknown historical types for a later compatibility renderer.
-  return {
-    schemaVersion: 1,
-    element: structuredClone(element) as CanvasElement,
-  };
-}

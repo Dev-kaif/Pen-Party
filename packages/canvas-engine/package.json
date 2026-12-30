@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "tsc -b",
+    "test": "node --test test/*.test.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

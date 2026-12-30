@@ -1,0 +1,262 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  Scene,
+  boundsOf,
+  centerOf,
+  compileSvg,
+  createPlotTrace,
+  cutElement,
+  exportSvg,
+  geometryBoundsOf,
+  hitFrameHandle,
+  hitTest,
+  moveEndpoint,
+  resizeFrame,
+  resizeInFrame,
+  rotatePoint,
+  selectionFrame,
+  splitPlotTrace,
+  sweptIntersects,
+} from "../dist/index.js";
+
+const near = (actual, expected, message) =>
+  assert.ok(
+    Math.abs(actual - expected) < 1e-6,
+    `${message ?? "value"}: ${actual} is not ${expected}`,
+  );
+const rect = (extra = {}) => ({
+  id: "r",
+  type: "rectangle",
+  x: 0,
+  y: 0,
+  width: 200,
+  height: 100,
+  strokeColor: "#ffffff",
+  strokeWidth: 2,
+  ...extra,
+});
+
+test("erasing inside an empty frame leaves the frame alone", () => {
+  const inside = [
+    { x: 80, y: 50 },
+    { x: 120, y: 50 },
+  ];
+  assert.equal(sweptIntersects(rect(), inside, 5), false);
+  assert.equal(
+    sweptIntersects(rect({ fillColor: "#ff0000" }), inside, 5),
+    true,
+  );
+  assert.equal(sweptIntersects(rect(), [{ x: 0, y: 50 }], 5), true);
+});
+
+test("the eraser and pointer follow rotated elements", () => {
+  const upright = rect({ rotation: Math.PI / 2 });
+  // Rotated about (100, 50), the right edge is now the bottom edge at y = 150.
+  assert.equal(sweptIntersects(upright, [{ x: 100, y: 150 }], 3), true);
+  assert.equal(sweptIntersects(upright, [{ x: 200, y: 50 }], 3), false);
+  assert.equal(hitTest(upright, 100, 150, 3), true);
+  assert.equal(hitTest(upright, 200, 50, 3), false);
+});
+
+test("filled shapes are selectable from the inside, hollow ones are not", () => {
+  const circle = {
+    id: "c",
+    type: "circle",
+    x: 0,
+    y: 0,
+    radiusX: 50,
+    radiusY: 50,
+  };
+  assert.equal(hitTest(circle, 0, 0), false);
+  assert.equal(hitTest({ ...circle, fillColor: "#123456" }, 0, 0), true);
+});
+
+test("precise erasing cuts outlines and leaves solid content alone", () => {
+  const line = {
+    id: "l",
+    type: "arrow",
+    x1: 0,
+    y1: 0,
+    x2: 100,
+    y2: 0,
+    strokeWidth: 2,
+  };
+  const pieces = cutElement(line, [{ x: 50, y: 0 }], 5);
+  assert.deepEqual(
+    pieces.map((piece) => piece.type),
+    ["line", "arrow"],
+  );
+  assert.ok(pieces[0].x2 < 46 && pieces[1].x1 > 54);
+  assert.equal(
+    cutElement(
+      { id: "t", type: "text", x: 0, y: 0, content: "hi" },
+      [{ x: 0, y: 0 }],
+      5,
+    ),
+    null,
+  );
+});
+
+test("resizing keeps polygons and rotated elements anchored", () => {
+  const polygon = {
+    id: "p",
+    type: "polygon",
+    x: 100,
+    y: 100,
+    points: [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 0, y: 50 },
+    ],
+  };
+  const frame = selectionFrame([polygon]);
+  const target = resizeFrame(
+    frame,
+    "se",
+    { x: 150, y: 150 },
+    { x: 200, y: 200 },
+  );
+  const bounds = geometryBoundsOf(resizeInFrame(polygon, frame, target));
+  near(bounds.minX, 100);
+  near(bounds.maxX, 200);
+  near(bounds.maxY, 200);
+
+  const tilted = rect({ rotation: 0.7 });
+  const tiltedFrame = selectionFrame([tilted]);
+  const corner = (element) => {
+    const box = geometryBoundsOf(element);
+    return rotatePoint(
+      { x: box.minX, y: box.minY },
+      centerOf(box),
+      element.rotation,
+    );
+  };
+  const resized = resizeInFrame(
+    tilted,
+    tiltedFrame,
+    resizeFrame(tiltedFrame, "se", { x: 0, y: 0 }, { x: 40, y: 25 }),
+  );
+  near(corner(resized).x, corner(tilted).x, "opposite corner x");
+  near(corner(resized).y, corner(tilted).y, "opposite corner y");
+});
+
+test("lines expose their endpoints", () => {
+  const line = { id: "l", type: "line", x1: 0, y1: 0, x2: 100, y2: 0 };
+  const frame = selectionFrame([line]);
+  assert.equal(hitFrameHandle(frame, { x: 100, y: 0 }), "end");
+  const moved = moveEndpoint(line, "end", { x: 60, y: 80 });
+  assert.deepEqual([moved.x1, moved.y1, moved.x2, moved.y2], [0, 0, 60, 80]);
+});
+
+test("multi-line text has multi-line bounds", () => {
+  const text = (content) =>
+    boundsOf({ id: "t", type: "text", x: 0, y: 0, content, fontSize: 20 });
+  const one = text("a");
+  const three = text("a\nb\nc");
+  near(three.maxY - one.maxY, 48);
+});
+
+test("exports pen strokes, text and offset paths, and can import them again", () => {
+  const svg = exportSvg([
+    {
+      id: "f",
+      type: "freehand",
+      points: [
+        { x: 0, y: 0 },
+        { x: 10, y: 10 },
+        { x: 20, y: 0 },
+      ],
+      strokeColor: "#ffffff",
+      strokeWidth: 4,
+    },
+    {
+      id: "t",
+      type: "text",
+      x: 5,
+      y: 40,
+      content: "a < b\nsecond",
+      strokeColor: "#ffffff",
+      fontSize: 20,
+    },
+    {
+      id: "v",
+      type: "vectorPath",
+      x: 300,
+      y: 0,
+      commands: [
+        { command: "M", x: 0, y: 0 },
+        { command: "L", x: 10, y: 10 },
+      ],
+      strokeColor: "#ffffff",
+    },
+    rect({ strokeStyle: "dashed" }),
+  ]);
+  assert.match(svg, /M300 0 L310 10/);
+  assert.match(svg, /a &lt; b/);
+  const { elements } = compileSvg(svg);
+  assert.equal(elements.length, 5);
+  assert.equal(elements.at(-1).strokeStyle, "dashed");
+});
+
+test("scene bounds and layer order stay current", () => {
+  const scene = new Scene();
+  assert.equal(scene.contentBounds(), null);
+  scene.set(rect());
+  scene.set(rect({ id: "top", x: 500, order: 7 }));
+  assert.equal(scene.contentBounds().maxX, 701);
+  assert.equal(scene.nextTopOrder(), 8);
+  scene.delete("top");
+  assert.equal(scene.contentBounds().maxX, 201);
+});
+
+function plot(mode, expressions, domain = [-10, 10]) {
+  return {
+    id: "plot",
+    type: "mathematical",
+    x: 0,
+    y: 0,
+    definition: {
+      schemaVersion: 1,
+      mode,
+      expressions,
+      variables: {},
+      domain,
+      settings: { scale: 30 },
+    },
+  };
+}
+
+test("a plot is traced in order, from nothing to the whole curve", () => {
+  const trace = createPlotTrace(plot("cartesian", ["sin(x)"]));
+  assert.equal(splitPlotTrace(trace, 0).drawn.length, 0);
+  let last = -Infinity;
+  for (const progress of [0.1, 0.4, 0.7, 0.99]) {
+    const { tip, drawn, ahead } = splitPlotTrace(trace, progress);
+    assert.ok(tip.x > last);
+    last = tip.x;
+    assert.deepEqual(drawn.at(-1).at(-1), ahead[0][0]);
+  }
+  const end = splitPlotTrace(trace, 1);
+  assert.deepEqual(end.drawn, trace.segments);
+  assert.equal(end.ahead.length, 0);
+});
+
+test("tracing does not linger on asymptotes", () => {
+  const trace = createPlotTrace(plot("cartesian", ["tan(x)"]));
+  let visible = 0;
+  for (let i = 1; i <= 200; i++)
+    if (Math.abs(splitPlotTrace(trace, i / 200).tip.y) < 600) visible++;
+  assert.ok(visible > 140, `on screen for ${visible} of 200 frames`);
+});
+
+test("implicit curves are joined into continuous lines", () => {
+  const circle = createPlotTrace(plot("implicit", ["x^2 + y^2 - 9"]));
+  assert.equal(circle.segments.length, 1);
+  const [path] = circle.segments;
+  assert.ok(
+    Math.hypot(path[0].x - path.at(-1).x, path[0].y - path.at(-1).y) < 1,
+  );
+  const hyperbola = createPlotTrace(plot("implicit", ["x*y - 1"]));
+  assert.equal(hyperbola.segments.length, 2);
+});
