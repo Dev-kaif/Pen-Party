@@ -1,394 +1,577 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable no-case-declarations */
 import axios from "../axios/index";
 import { BACKEND_URL } from "../Config";
 import {
   Camera,
   CanvasRenderer,
-  FreehandBuilder,
-  PointerToolLifecycle,
-  Scene,
   CommandHistory,
+  FreehandBuilder,
+  Scene,
+  attachArrow,
+  attachedTo,
+  attachmentTarget,
+  boundsOf,
+  convertMathElement,
+  createPlotTrace,
+  cutElement,
+  detach,
+  exportSvg,
+  compileSvg,
+  frameContains,
+  geometryBoundsOf,
+  hitFrameHandle,
+  intersects,
+  moveEndpoint,
+  bendLine,
+  plotTraceDone,
+  resizeFrame,
+  resizeInFrame,
+  rotateElement,
+  selectionFrame,
+  sweptIntersects,
+  translateElement,
+  unionBounds,
+  fontSizeOf,
+  withConnections,
+  withNewIds,
+  worldOutline,
+  type Bounds,
+  type CanvasElement,
   type ElementChange,
   type HistoryEntry,
-  hitSelectionHandle,
-  selectionBounds,
-  translateElement,
-  resizeElement,
-  rotateElement,
-  splitFreehand,
-  sweptIntersects,
-  traceFreehand,
-  boundsOf,
-  importSvg,
-  exportSvg,
-  convertMathElement,
-  type CanvasElement,
+  type PlotTrace,
+  type SelectionFrame,
+  type SelectionHandle,
   type ToolPoint,
 } from "@repo/canvas-engine";
-import { CanvasCollaborationAdapter } from "./collaboration";
 import {
   sampleMath,
   simulationTimeAt,
   type MathDefinition,
   type SimulationConfig,
 } from "@repo/math-engine";
+import { CanvasCollaborationAdapter } from "./collaboration";
+import { emitCanvasEvent, type SelectionInfo } from "./events";
+import { TOOL_KEYS, isOverlayOpen, isTypingTarget } from "./keyboard";
+import { TextEditor } from "./textEditor";
+import {
+  DEFAULT_STYLE,
+  DRAW_SPEEDS,
+  type CanvasCommand,
+  type CanvasStyle,
+  type DrawingMode,
+  type RoomRole,
+  type Shape,
+  type ToolSettings,
+} from "./types";
 
-type Point = { x: number; y: number; pressure?: number };
-const MIN_CANVAS_ZOOM = 0.1;
-const MAX_CANVAS_ZOOM = 4;
+export type { Shape } from "./types";
 
-type ShapeStyle = {
-  strokeColor?: string;
-  strokeWidth?: number;
-  rotation?: number;
-  opacity?: number;
-  fillColor?: string;
-  order?: number;
-  groupId?: string;
-  lineCap?: CanvasElement["lineCap"];
-  lineJoin?: CanvasElement["lineJoin"];
-  fillRule?: CanvasElement["fillRule"];
+type Point = { x: number; y: number };
+type MathElement = Extract<CanvasElement, { type: "mathematical" }>;
+type TextElement = Extract<CanvasElement, { type: "text" }>;
+type ShapeMode = "rect" | "circle" | "triangle" | "line" | "arrow";
+
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+const BACKGROUND = "#0d0d12";
+/** The server accepts at most this many operations per message. */
+const MAX_BATCH = 100;
+const PREVIEW_INTERVAL_MS = 50;
+const CLIPBOARD_TYPE = "sketchwiz/elements";
+const MATH_PREVIEW_ID = "math-preview";
+const SHAPE_MODES: readonly DrawingMode[] = [
+  "rect",
+  "circle",
+  "triangle",
+  "line",
+  "arrow",
+];
+
+type Transform = {
+  kind: "transform";
+  action: "move" | "resize" | "rotate" | "endpoint" | "bend";
+  handle: SelectionHandle | null;
+  start: Point;
+  frame: SelectionFrame;
+  originals: Map<string, CanvasElement>;
+  /** Moving with Alt held leaves the originals and drops copies. */
+  duplicate: boolean;
+  moved: boolean;
+  /** Selection to apply if this turns out to be a click rather than a drag. */
+  clickSelection: string[] | null;
 };
 
-export type Shape = ShapeStyle &
-  (
-    | Extract<
-        CanvasElement,
-        { type: "vectorPath" | "polygon" | "polyline" | "mathematical" }
-      >
-    | {
-        id: string;
-        type: "rectangle";
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "circle";
-        x: number;
-        y: number;
-        radiusX: number;
-        radiusY: number;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "line";
-        x1: number;
-        y1: number;
-        x2: number;
-        y2: number;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "triangle";
-        x1: number;
-        y1: number;
-        x2: number;
-        y2: number;
-        x3: number;
-        y3: number;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "freehand";
-        points: Point[];
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "text";
-        x: number;
-        y: number;
-        content: string;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | { id: string; type: "eraser"; points: Point[]; size: number }
-    | {
-        id: string;
-        type: "arrow";
-        x1: number;
-        y1: number;
-        x2: number;
-        y2: number;
-        strokeColor: string;
-        strokeWidth: number;
-      }
-    | {
-        id: string;
-        type: "image";
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        src: string;
-      }
-  );
+type SaveOperation = { operationId: string } & (
+  | { kind: "create" | "update"; element: CanvasElement }
+  | { kind: "delete"; elementId: string }
+);
 
-interface DrawState {
-  shapes: Shape[];
-  offsetX: number;
-  offsetY: number;
-  scale: number;
-  isDrawing: boolean;
-  isPanning: boolean;
-  isFreehandDrawing: boolean;
-  isErasing: boolean;
-  startX: number;
-  startY: number;
-  panStartX: number;
-  panStartY: number;
-  freehandPoints: Point[];
-  eraserPoints: Point[];
-  currentX?: number;
-  currentY?: number;
-  textPreview?: {
-    x: number;
-    y: number;
-    text: string;
-    showCursor: boolean;
-  };
-  selectedShapeIds: string[];
-  isMarqueeSelecting: boolean; // NEW
-  marqueeStartX: number; // NEW
-  marqueeStartY: number; // NEW
-  marqueeCurrentX: number; // NEW
-  marqueeCurrentY: number;
+type Gesture =
+  | { kind: "pan"; last: Point; origin: Point; moved: boolean; button: number }
+  | { kind: "pinch" }
+  | { kind: "draw"; mode: ShapeMode; start: Point; current: Point }
+  | { kind: "freehand" }
+  | { kind: "erase"; path: Point[]; hits: Set<string>; precise: boolean }
+  | { kind: "marquee"; start: Point; current: Point; base: string[] }
+  | { kind: "text" }
+  | { kind: "place-plot"; last: Point }
+  | Transform;
+
+export type InitDrawOptions = {
+  modeRef: React.RefObject<DrawingMode>;
+  styleRef: React.RefObject<CanvasStyle>;
+  settingsRef: React.RefObject<ToolSettings>;
+  socket: WebSocket | null;
+  room: { id: number; role: RoomRole };
+  onAiMessage: (message: unknown) => void;
+};
+
+export type CanvasControls = Awaited<ReturnType<typeof initDraw>>;
+
+/** Rejects shapes the renderer could not measure, from old rows or other clients. */
+function isRenderable(value: unknown): value is CanvasElement {
+  if (!value || typeof value !== "object") return false;
+  const element = value as CanvasElement;
+  if (typeof element.id !== "string" || typeof element.type !== "string")
+    return false;
+  try {
+    return Object.values(boundsOf(element)).every(Number.isFinite);
+  } catch {
+    return false;
+  }
 }
 
-// A module-level variable to hold the cleanup function for text input.
-let activeTextCleanup: (() => void) | null = null;
-
-interface InitDrawControls {
-  cleanup: () => void;
-  setSocket: (socket: WebSocket | null) => void;
-  addShapeLocally: (shape: Shape) => void;
-  isCanvasEmpty: () => boolean;
-  getSelectedShapesInfo: () => Array<{
-    shape: Shape;
-    index: number;
-    bounds: { x: number; y: number; width: number; height: number };
-  }>;
-  deleteShapeById: (id: string) => void;
-  editSelectionStyle: (
-    style: Partial<
-      Pick<Shape, "strokeColor" | "strokeWidth" | "fillColor" | "opacity">
-    >,
-  ) => void;
-  runCanvasCommand: (
-    command:
-      | "undo"
-      | "redo"
-      | "group"
-      | "ungroup"
-      | "front"
-      | "back"
-      | "forward"
-      | "backward"
-      | "delete",
-  ) => void;
-  setZoom: (zoom: number) => void;
-  zoomBy: (factor: number) => void;
-  setViewportCenter: (x: number, y: number) => void;
-  clearCanvas: () => boolean;
-  resetView: (fallback?: Point) => void;
-  captureSelectedAreaBlob: () => Promise<Blob | null>;
-  prepareGeneratedElements: (elements: CanvasElement[]) => CanvasElement[];
-  previewGeneratedElements: (elements: CanvasElement[] | null) => void;
-  insertGeneratedElements: (elements: CanvasElement[]) => boolean;
-  importSvgElements: (elements: CanvasElement[]) => boolean;
-  exportSvgSelection: () => string;
-  addMathematicalElement: (
-    definition: import("@repo/math-engine").MathDefinition,
-  ) => boolean;
-  previewMathematicalElement: (
-    definition: import("@repo/math-engine").MathDefinition | null,
-    time?: number,
-  ) => void;
-  controlSelectedSimulation: (
-    action: "play" | "pause" | "restart" | "seek",
-    value?: number,
-  ) => boolean;
-  updateSelectedSimulation: (definition: MathDefinition) => boolean;
-  convertSelectedMath: () => boolean;
+function snapAngle(origin: Point, point: Point, step = Math.PI / 12) {
+  const length = Math.hypot(point.x - origin.x, point.y - origin.y);
+  const angle =
+    Math.round(Math.atan2(point.y - origin.y, point.x - origin.x) / step) *
+    step;
+  return {
+    x: origin.x + Math.cos(angle) * length,
+    y: origin.y + Math.sin(angle) * length,
+  };
 }
 
 export default async function initDraw(
   canvas: HTMLCanvasElement,
-  modeRef: React.RefObject<
-    | "rect"
-    | "circle"
-    | "line"
-    | "triangle"
-    | "freehand"
-    | "text"
-    | "eraser"
-    | "precision-eraser"
-    | "arrow"
-    | "select"
-    | null
-  >,
-  strokeColorRef: React.RefObject<string>,
-  strokeWidthRef: React.RefObject<number>,
-  socket: WebSocket,
-  params: Promise<{ slug: string }>,
-  setAiResponse: (a: string) => void,
-): Promise<InitDrawControls> {
-  const defaultState: DrawState = {
-    shapes: [],
-    offsetX: 0,
-    offsetY: 0,
-    scale: 1,
-    isDrawing: false,
-    isPanning: false,
-    isFreehandDrawing: false,
-    isErasing: false,
-    startX: 0,
-    startY: 0,
-    panStartX: 0,
-    panStartY: 0,
-    freehandPoints: [],
-    eraserPoints: [],
-    currentX: undefined,
-    currentY: undefined,
-    textPreview: undefined,
-    selectedShapeIds: [],
-    isMarqueeSelecting: false, // NEW
-    marqueeStartX: 0, // NEW
-    marqueeStartY: 0, // NEW
-    marqueeCurrentX: 0, // NEW
-    marqueeCurrentY: 0,
-  };
-  const ctx = canvas.getContext("2d");
+  options: InitDrawOptions,
+) {
+  const { modeRef, styleRef, settingsRef, room, onAiMessage } = options;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser does not support canvas drawing");
+  const ctx = context;
+  const roomId = room.id;
+  const readOnly = room.role === "VIEWER";
+  const viewKey = `sketchwiz:view:${roomId}`;
 
-  // ADDED: Handle case where canvas context might not be available
-  if (!ctx) {
-    console.error("Canvas context is not available.");
-    // Return a dummy object with no-op functions if context is null
+  const scene = new Scene();
+  const camera = new Camera(MIN_ZOOM, MAX_ZOOM);
+  const renderer = new CanvasRenderer(canvas, ctx, () => {
+    renderer.invalidateScene();
+    scheduleRender();
+  });
+  const history = new CommandHistory(100);
+  const freehand = new FreehandBuilder(() => camera.zoom);
+
+  let disposed = false;
+  let selectedIds: string[] = [];
+  let gesture: Gesture | null = null;
+  let plotClicked = false;
+  let clipboard: CanvasElement[] = [];
+  let spaceDown = false;
+  let penSeen = false;
+  let lastPointer: Point | null = null;
+  const touches = new Map<number, Point>();
+  /** Holding Command or Control keeps arrows from attaching to shapes. */
+  const modifiers = { shift: false, alt: false, command: false };
+  /** The shape an arrow would attach to if it were started here. */
+  let hoveredTarget: string | null = null;
+
+  /** Unsaved local geometry drawn above the scene during a transform. */
+  const transformPreviews = new Map<string, CanvasElement>();
+  let generatedPreview: CanvasElement[] = [];
+  let mathPreview: MathElement | null = null;
+  let mathPreviewTime = 0;
+  /** Where the preview sits on the canvas, and so where it will be plotted. */
+  let mathPreviewAt: Point | null = null;
+  /** Plots being drawn live. They are already saved; only the drawing plays. */
+  const plotTraces = new Map<
+    string,
+    {
+      trace: PlotTrace;
+      element: MathElement;
+      startedAt: number;
+      speed: number;
+      own: boolean;
+    }
+  >();
+  /** Plots that someone else is about to add and wants drawn live. */
+  const expectedTraces = new Map<
+    string,
+    { speed: number; timer: ReturnType<typeof setTimeout> }
+  >();
+  const remotePreviews = new Map<
+    number,
+    { elements: CanvasElement[]; expires: ReturnType<typeof setTimeout> }
+  >();
+
+  // --------------------------------------------------
+  // Rendering
+  // --------------------------------------------------
+  let renderFrame = 0;
+  let renderedCamera = "";
+  let renderedVisibility = "";
+  let emittedViewport = "";
+  let emittedSelection = "";
+  let emittedHistory = "";
+  let minimapItems: { version: number; items: Bounds[] } = {
+    version: -1,
+    items: [],
+  };
+
+  function scheduleRender() {
+    if (renderFrame || disposed) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      render();
+    });
+  }
+
+  function render() {
+    const cameraKey = `${camera.x},${camera.y},${camera.zoom}`;
+    if (cameraKey !== renderedCamera) {
+      renderedCamera = cameraKey;
+      renderer.invalidateScene();
+      textEditor.layout();
+    }
+
+    const previews = new Map<string, CanvasElement>();
+    const hidden = new Set<string>();
+    for (const [userId, preview] of remotePreviews)
+      for (const element of preview.elements) {
+        if (scene.get(element.id)) hidden.add(element.id);
+        previews.set(`${userId}:${element.id}`, element);
+      }
+    const drawn = currentDrawing();
+    if (drawn) previews.set(drawn.id, drawn);
+    for (const [id, element] of transformPreviews) {
+      previews.set(id, element);
+      hidden.add(id);
+    }
+    if (mathPreview) previews.set(MATH_PREVIEW_ID, mathPreview);
+    for (const element of generatedPreview) previews.set(element.id, element);
+    if (textEditor.editingId) hidden.add(textEditor.editingId);
+    const traces = currentTraces();
+    for (const id of traces.keys()) hidden.add(id);
+    const dimmed: ReadonlySet<string> =
+      gesture?.kind === "erase" && !gesture.precise ? gesture.hits : new Set();
+
+    const visibilityKey = `${[...hidden].join()}|${[...dimmed].join()}`;
+    if (visibilityKey !== renderedVisibility) {
+      renderedVisibility = visibilityKey;
+      renderer.invalidateScene();
+    }
+
+    const times = new Map(simulationTimes);
+    times.set(MATH_PREVIEW_ID, mathPreviewTime);
+    renderer.render(
+      scene,
+      camera,
+      new Set(
+        textEditor.editingId ? [] : selectedIds.filter((id) => !traces.has(id)),
+      ),
+      previews,
+      hidden,
+      times,
+      {
+        dimmed,
+        traces,
+        grid: true,
+        handles:
+          !readOnly &&
+          modeRef.current === "select" &&
+          !(gesture?.kind === "transform" && gesture.moved),
+      },
+    );
+    drawGestureOverlay();
+    emitState();
+    if (traces.size) scheduleRender();
+  }
+
+  /** Elapsed time of every live drawing, ending those that are finished. */
+  function currentTraces() {
+    const frames = new Map<string, { trace: PlotTrace; elapsed: number }>();
+    for (const [id, item] of plotTraces) {
+      const element = scene.get(id);
+      const frame = {
+        trace: item.trace,
+        elapsed: (performance.now() - item.startedAt) * item.speed,
+      };
+      // Any change to the plot, by anyone, ends the drawing.
+      const changed =
+        element !== item.element &&
+        JSON.stringify(element) !== JSON.stringify(item.element);
+      if (changed || transformPreviews.has(id) || plotTraceDone(frame))
+        finishTrace(id);
+      else frames.set(id, frame);
+    }
+    return frames;
+  }
+
+  function startTrace(id: string, speed: number, own: boolean) {
+    const element = scene.get(id);
+    if (element?.type !== "mathematical") return;
+    if (playbacks.has(id)) controlSimulations([id], "pause");
+    plotTraces.set(id, {
+      trace: createPlotTrace(element),
+      element,
+      startedAt: performance.now(),
+      speed,
+      own,
+    });
+    if (reducedMotion.matches) finishTrace(id);
+    scheduleRender();
+  }
+
+  function finishTrace(id: string) {
+    plotTraces.delete(id);
+    if (playbacks.has(id)) controlSimulations([id], "restart");
+    scheduleRender();
+  }
+
+  /** Shows this person's live drawings complete. False if there were none. */
+  function skipTraces() {
+    const own = [...plotTraces].filter(([, item]) => item.own);
+    for (const [id] of own) finishTrace(id);
+    return own.length > 0;
+  }
+
+  /** Lets everyone in the room watch; each browser animates on its own. */
+  function announceTrace(id: string) {
+    collaboration.sendEphemeral({
+      type: "canvas:preview",
+      roomId,
+      preview: {
+        active: false,
+        elements: [],
+        draw: id,
+        speed: settingsRef.current.drawSpeed,
+      },
+    });
+  }
+
+  function expectTrace(id: string, requested: unknown) {
+    const speed = DRAW_SPEEDS.find((value) => value === requested) ?? 1;
+    if (scene.get(id)) {
+      startTrace(id, speed, false);
+      return;
+    }
+    clearTimeout(expectedTraces.get(id)?.timer);
+    expectedTraces.set(id, {
+      speed,
+      timer: setTimeout(() => expectedTraces.delete(id), 5000),
+    });
+  }
+
+  function currentDrawing(): CanvasElement | null {
+    if (gesture?.kind === "freehand")
+      return {
+        ...newStyle("freehand"),
+        id: "local-drawing",
+        type: "freehand",
+        points: freehand.getRawPoints(),
+      };
+    if (gesture?.kind === "draw") {
+      const shape = buildShape(gesture);
+      return shape && { ...shape, id: "local-drawing" };
+    }
+    return null;
+  }
+
+  /** Shapes the arrow in hand is attached to, or would be. */
+  function attachmentTargets() {
+    if (gesture?.kind === "draw") {
+      const arrow = currentDrawing();
+      return arrow ? attachedTo(arrow) : [];
+    }
+    if (gesture?.kind === "transform") {
+      const [only, ...others] = gesture.originals.keys();
+      const arrow = others.length ? null : transformPreviews.get(only!);
+      return arrow?.type === "arrow" ? attachedTo(arrow) : [];
+    }
+    return hoveredTarget && !gesture ? [hoveredTarget] : [];
+  }
+
+  function drawGestureOverlay() {
+    const dpr = canvas.width / Math.max(1, canvas.clientWidth);
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const id of attachmentTargets()) {
+      const target = scene.get(id);
+      if (!target) continue;
+      ctx.beginPath();
+      for (const path of worldOutline(target)) {
+        path.forEach((point, index) => {
+          const { x, y } = camera.worldToScreen(point.x, point.y);
+          if (index) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+      }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(129, 140, 248, 0.55)";
+      ctx.lineWidth = (target.strokeWidth ?? 1) * camera.zoom + 8;
+      ctx.stroke();
+    }
+    if (gesture?.kind === "marquee") {
+      const a = camera.worldToScreen(gesture.start.x, gesture.start.y);
+      const b = camera.worldToScreen(gesture.current.x, gesture.current.y);
+      ctx.fillStyle = "rgba(129, 140, 248, 0.12)";
+      ctx.strokeStyle = "#818cf8";
+      ctx.lineWidth = 1;
+      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    } else if (gesture?.kind === "erase" && gesture.precise) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.lineWidth = settingsRef.current.eraserSize;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.beginPath();
+      gesture.path.forEach((point, index) => {
+        const { x, y } = camera.worldToScreen(point.x, point.y);
+        if (index) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Tells the interface what changed, and only when it did. */
+  function emitState() {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const viewport = `${renderedCamera},${width},${height},${scene.version}`;
+    if (viewport !== emittedViewport) {
+      emittedViewport = viewport;
+      if (minimapItems.version !== scene.version) {
+        const elements = scene.all();
+        const stride = Math.max(1, Math.ceil(elements.length / 300));
+        minimapItems = {
+          version: scene.version,
+          items: elements
+            .filter((_, index) => index % stride === 0)
+            .map((element) => scene.getBounds(element.id)!),
+        };
+      }
+      emitCanvasEvent("viewport", {
+        zoom: camera.zoom,
+        offsetX: camera.x,
+        offsetY: camera.y,
+        width,
+        height,
+        content: scene.contentBounds(),
+        items: minimapItems.items,
+      });
+      saveViewSoon();
+    }
+    const selection = `${selectedIds.join()}|${selectedIds.length ? scene.version : ""}`;
+    if (selection !== emittedSelection) {
+      emittedSelection = selection;
+      emitCanvasEvent("selection", describeSelection());
+    }
+    const canUndo =
+      history.canUndo ||
+      !!liveEdit ||
+      [...pendingHistory.values()].some((item) => item.action === "push");
+    const historyKey = `${canUndo}|${history.canRedo}`;
+    if (historyKey !== emittedHistory) {
+      emittedHistory = historyKey;
+      emitCanvasEvent("history", { canUndo, canRedo: history.canRedo });
+    }
+    // After the selection above, so listeners already know which plot it is.
+    if (plotClicked) {
+      plotClicked = false;
+      emitCanvasEvent("plot-click", null);
+    }
+  }
+
+  function describeSelection(): SelectionInfo {
+    const elements = selectedElements();
+    const shared = <T,>(read: (element: CanvasElement) => T): T | undefined => {
+      const values = new Set(elements.map(read));
+      return values.size === 1 ? [...values][0] : undefined;
+    };
+    const texts = elements.filter((e): e is TextElement => e.type === "text");
+    const sizes = new Set(texts.map((e) => Math.round(fontSizeOf(e))));
+    const only = elements.length === 1 ? elements[0]! : null;
     return {
-      cleanup: () => {},
-      setSocket: () => {},
-      addShapeLocally: () => {},
-      isCanvasEmpty: () => true,
-      getSelectedShapesInfo: () => [],
-      deleteShapeById: () => {},
-      editSelectionStyle: () => {},
-      runCanvasCommand: () => {},
-      setZoom: () => {},
-      zoomBy: () => {},
-      setViewportCenter: () => {},
-      clearCanvas: () => false,
-      resetView: () => {},
-      captureSelectedAreaBlob: () => Promise.resolve(null),
-      prepareGeneratedElements: () => [],
-      previewGeneratedElements: () => {},
-      insertGeneratedElements: () => false,
-      importSvgElements: () => false,
-      exportSvgSelection: () => "",
-      addMathematicalElement: () => false,
-      previewMathematicalElement: () => {},
-      controlSelectedSimulation: () => false,
-      updateSelectedSimulation: () => false,
-      convertSelectedMath: () => false,
+      count: elements.length,
+      types: [...new Set(elements.map((element) => element.type))],
+      grouped: elements.some((element) => element.groupId),
+      math:
+        only?.type === "mathematical"
+          ? (only.definition as MathDefinition)
+          : null,
+      style: {
+        strokeColor: shared((e) =>
+          e.type === "text" ? (e.fillColor ?? e.strokeColor) : e.strokeColor,
+        ),
+        strokeWidth: shared((e) => e.strokeWidth ?? 1),
+        strokeStyle: shared((e) => e.strokeStyle ?? "solid"),
+        fillColor: shared((e) => e.fillColor ?? null),
+        opacity: shared((e) => e.opacity ?? 1),
+        fontSize: sizes.size === 1 ? [...sizes][0] : undefined,
+      },
     };
   }
 
-  // Consolidate all drawing variables in state.
-  const state: DrawState = { ...defaultState };
-  const scene = new Scene();
-  const camera = new Camera();
-  const renderer = new CanvasRenderer(canvas, ctx, () => scheduleRender());
-  let renderedCamera = { x: Number.NaN, y: Number.NaN, zoom: Number.NaN };
-  const setSceneElement = (shape: Shape) => {
-    scene.set(shape as unknown as CanvasElement);
-    renderer.invalidateScene();
+  // --------------------------------------------------
+  // Simulations
+  // --------------------------------------------------
+  type Playback = {
+    elapsed: number;
+    time: number;
+    lastFrame: number;
+    playing: boolean;
+    config: SimulationConfig;
   };
-  let roomIdForSync: number | null = null;
-  let canvasRevision = 0;
-  let requestedSyncRevision: number | null = null;
-  let pointerToolActive = false;
-  let activePointerTool: "freehand" | "eraser" | "precision-eraser" | null =
-    null;
-  let panKeyDown = false;
-  let safariGestureStartScale: number | null = null;
-  let zoomAnimationFrame = 0;
-  let zoomAnimationTarget = state.scale;
-  const history = new CommandHistory(100);
-  const transformPreviews = new Map<string, CanvasElement>();
-  const aiPreviewElements = new Map<string, CanvasElement>();
   const simulationTimes = new Map<string, number>();
-  const simulationPlayback = new Map<
-    string,
-    {
-      elapsed: number;
-      time: number;
-      lastFrame: number;
-      playing: boolean;
-      config: SimulationConfig;
-    }
-  >();
+  const playbacks = new Map<string, Playback>();
   let simulationFrame = 0;
   let simulationRenderAt = 0;
   let simulationUiAt = 0;
-  let mathPreviewTime = 0;
-  const hiddenTransformIds = new Set<string>();
-  const localOperationIds = new Set<string>();
-  const pendingHistoryByOperation = new Map<
-    string,
-    {
-      entry: HistoryEntry;
-      action: "push" | "undo" | "redo";
-      remaining: Set<string>;
-    }
-  >();
-  const remotePreviews = new Map<string, CanvasElement>();
-  let collaboration: CanvasCollaborationAdapter;
-  let lastPresenceSentAt = 0;
-  let lastPreviewSentAt = 0;
-  let historyBusy = false;
-  let activeTransform: {
-    kind: "move" | "resize" | "rotate";
-    handle: NonNullable<ReturnType<typeof hitSelectionHandle>> | null;
-    start: Point;
-    bounds: NonNullable<ReturnType<typeof selectionBounds>>;
-    center: Point;
-    startAngle: number;
-    originals: Map<string, Shape>;
-  } | null = null;
-  let elementClipboard: Shape[] = [];
 
-  // Schedule rendering with requestAnimationFrame.
-  let renderRequested = false;
-  let renderFrame = 0;
-  function scheduleRender() {
-    if (!renderRequested) {
-      renderRequested = true;
-      renderFrame = requestAnimationFrame(() => {
-        renderRequested = false;
-        renderFrame = 0;
-        renderAll();
-      });
+  function registerSimulation(element: CanvasElement) {
+    const config =
+      element.type === "mathematical" ? element.definition.animation : null;
+    if (!config) {
+      forgetSimulation(element.id);
+      return;
     }
+    const playback = playbacks.get(element.id);
+    if (playback) playback.config = config;
+    else {
+      playbacks.set(element.id, {
+        elapsed: 0,
+        time: 0,
+        lastFrame: 0,
+        playing: false,
+        config,
+      });
+      simulationTimes.set(element.id, 0);
+    }
+  }
+
+  function forgetSimulation(id: string) {
+    playbacks.delete(id);
+    simulationTimes.delete(id);
   }
 
   function runSimulationFrame(timestamp: number) {
     simulationFrame = 0;
-    let active = false;
-    for (const [id, playback] of simulationPlayback) {
+    let shown: [string, Playback] | null = null;
+    for (const [id, playback] of playbacks) {
       if (!playback.playing) continue;
-      active = true;
       const previous = playback.lastFrame || timestamp;
       playback.elapsed += Math.min(
         0.1,
@@ -402,320 +585,226 @@ export default async function initDraw(
         playback.elapsed * playback.config.speed >= playback.config.duration
       )
         playback.playing = false;
+      if (!shown || selectedIds.includes(id)) shown = [id, playback];
     }
-    if (active && timestamp - simulationUiAt >= 100) {
+    if (!shown) return;
+    const [id, { time, playing }] = shown;
+    // The final frame always reports, so the panel does not stay on "playing".
+    if (!playing || timestamp - simulationUiAt >= 100) {
       simulationUiAt = timestamp;
-      const current =
-        [...simulationPlayback].find(([, playback]) => playback.playing) ??
-        [...simulationPlayback].at(-1);
-      if (current)
-        window.dispatchEvent(
-          new CustomEvent("canvas:simulation-time", {
-            detail: {
-              id: current[0],
-              time: current[1].time,
-              playing: current[1].playing,
-            },
-          }),
-        );
+      emitCanvasEvent("simulation-time", { id, time, playing });
     }
-    if (active && timestamp - simulationRenderAt >= 33) {
+    if (timestamp - simulationRenderAt >= 33) {
       simulationRenderAt = timestamp;
-      const rect = canvas.getBoundingClientRect();
-      const visible = new Set(
-        scene
-          .query(camera.viewport(rect.width, rect.height))
-          .map((element) => element.id),
-      );
-      if ([...simulationTimes.keys()].some((id) => visible.has(id))) {
-        scheduleRender();
+      const viewport = camera.viewport(canvas.clientWidth, canvas.clientHeight);
+      for (const playingId of simulationTimes.keys()) {
+        const bounds = scene.getBounds(playingId);
+        if (bounds && intersects(bounds, viewport)) {
+          scheduleRender();
+          break;
+        }
       }
     }
-    if ([...simulationPlayback.values()].some((playback) => playback.playing))
+    if ([...playbacks.values()].some((playback) => playback.playing))
       simulationFrame = requestAnimationFrame(runSimulationFrame);
   }
 
-  function ensureSimulationFrame() {
-    if (!simulationFrame)
-      simulationFrame = requestAnimationFrame(runSimulationFrame);
-  }
-
-  // Add this new helper function inside initDraw, after `state` is defined
-  function addShapeLocally(shape: Shape) {
-    state.shapes.push(shape);
-    setSceneElement(shape);
-    scheduleRender(); // Request a re-render to display the new shape
-  }
-
-  function importSvgElements(elements: CanvasElement[]) {
-    if (!elements.length || elements.length > 100 || roomIdForSync === null)
-      throw new Error("Import between 1 and 100 SVG elements at a time");
-    const changes: ElementChange[] = elements.map((element) => ({
-      id: element.id,
-      before: null,
-      after: element,
-    }));
-    for (const element of elements) setLocalElement(element.id, element);
-    scheduleRender();
-    return persistHistory({ label: "Import SVG", changes }, "push");
-  }
-
-  function prepareGeneratedElements(elements: CanvasElement[]) {
-    if (!elements.length || elements.length > 100)
-      throw new Error(
-        "Generated content must contain between 1 and 100 elements",
-      );
-    const bounds = elements.map(boundsOf);
-    const minX = Math.min(...bounds.map((item) => item.minX));
-    const minY = Math.min(...bounds.map((item) => item.minY));
-    const maxX = Math.max(...bounds.map((item) => item.maxX));
-    const maxY = Math.max(...bounds.map((item) => item.maxY));
-    if (![minX, minY, maxX, maxY].every(Number.isFinite))
-      throw new Error("Generated content has invalid geometry");
-    const centerX = (canvas.clientWidth / 2 - state.offsetX) / state.scale;
-    const centerY = (canvas.clientHeight / 2 - state.offsetY) / state.scale;
-    const dx = centerX - (minX + maxX) / 2;
-    const dy = centerY - (minY + maxY) / 2;
-    return elements.map((element) => ({
-      ...translateElement(element, dx, dy),
-      id: crypto.randomUUID(),
-    }));
-  }
-
-  function previewGeneratedElements(elements: CanvasElement[] | null) {
-    aiPreviewElements.clear();
-    for (const element of elements ?? [])
-      aiPreviewElements.set(element.id, element);
-    renderer.invalidateOverlay();
-    scheduleRender();
-  }
-
-  function insertGeneratedElements(elements: CanvasElement[]) {
-    if (!elements.length || elements.length > 100 || roomIdForSync === null)
-      return false;
-    const groupId = elements.length > 1 ? crypto.randomUUID() : undefined;
-    const changes: ElementChange[] = elements.map((element) => ({
-      id: element.id,
-      before: null,
-      after: { ...element, ...(groupId ? { groupId } : {}) },
-    }));
-    if (
-      new Set(changes.map((change) => change.id)).size !== changes.length ||
-      changes.some((change) =>
-        state.shapes.some((shape) => shape.id === change.id),
-      )
-    )
-      return false;
-    const previousSelection = [...state.selectedShapeIds];
-    for (const change of changes) setLocalElement(change.id, change.after!);
-    state.selectedShapeIds = changes.map((change) => change.id);
-    renderer.invalidateOverlay();
-    scheduleRender();
-    const persisted = persistHistory(
-      { label: "Insert AI generated content", changes },
-      "push",
-    );
-    if (!persisted) {
-      state.selectedShapeIds = previousSelection;
-      scheduleRender();
-      return false;
-    }
-    aiPreviewElements.clear();
-    renderer.invalidateOverlay();
-    scheduleRender();
-    return true;
-  }
-
-  function exportSvgSelection() {
-    const selected = new Set(state.selectedShapeIds);
-    const elements = selected.size
-      ? state.shapes.filter((shape) => selected.has(shape.id))
-      : state.shapes;
-    return exportSvg(elements as unknown as CanvasElement[]);
-  }
-
-  function addMathematicalElement(definition: MathDefinition) {
-    sampleMath(definition);
-    // The editor preview is transient. Remove it before promoting the accepted
-    // definition to scene state so it can never look like a second saved plot.
-    transformPreviews.delete("math-preview");
-    const element: CanvasElement = {
-      id: crypto.randomUUID(),
-      type: "mathematical",
-      x: (canvas.clientWidth / 2 - state.offsetX) / state.scale,
-      y: (canvas.clientHeight / 2 - state.offsetY) / state.scale,
-      definition: structuredClone(definition),
-      strokeColor: strokeColorRef.current,
-      strokeWidth: strokeWidthRef.current,
-    };
-    setLocalElement(element.id, element);
-    state.selectedShapeIds = [element.id];
-    if (element.definition.animation) {
-      const config = element.definition.animation;
-      simulationPlayback.set(element.id, {
-        elapsed: 0,
-        time: 0,
-        lastFrame: 0,
-        playing: false,
-        config,
-      });
-      simulationTimes.set(element.id, 0);
-    }
-    scheduleRender();
-    return persistHistory(
-      {
-        label: "Add mathematical plot",
-        changes: [{ id: element.id, before: null, after: element }],
-      },
-      "push",
-    );
-  }
-
-  function previewMathematicalElement(
-    definition: MathDefinition | null,
-    time = 0,
-  ) {
-    if (definition) sampleMath(definition);
-    mathPreviewTime = time;
-    transformPreviews.delete("math-preview");
-    if (definition)
-      transformPreviews.set("math-preview", {
-        id: "math-preview",
-        type: "mathematical",
-        x: (canvas.clientWidth / 2 - state.offsetX) / state.scale,
-        y: (canvas.clientHeight / 2 - state.offsetY) / state.scale,
-        definition,
-        strokeColor: strokeColorRef.current,
-        strokeWidth: strokeWidthRef.current,
-      });
-    renderer.invalidateOverlay();
-    scheduleRender();
-  }
-
-  function controlSelectedSimulation(
+  function controlSimulations(
+    ids: readonly string[],
     action: "play" | "pause" | "restart" | "seek",
     value = 0,
   ) {
-    const selected = state.shapes.filter(
-      (shape) =>
-        state.selectedShapeIds.includes(shape.id) &&
-        shape.type === "mathematical" &&
-        shape.definition.animation,
-    ) as Extract<CanvasElement, { type: "mathematical" }>[];
-    if (!selected.length) return false;
-    const timestamp = performance.now();
-    for (const element of selected) {
-      const config = element.definition.animation!;
-      const playback = simulationPlayback.get(element.id) ?? {
-        elapsed: 0,
-        time: 0,
-        lastFrame: timestamp,
-        playing: false,
-        config,
-      };
-      playback.config = config;
-      if (action === "play") {
-        playback.lastFrame = timestamp;
-        playback.playing = true;
-      } else if (action === "pause") {
-        playback.playing = false;
-      } else if (action === "restart") {
-        playback.elapsed = 0;
-        playback.time = 0;
-        playback.lastFrame = timestamp;
-        playback.playing = true;
-      } else {
+    const now = performance.now();
+    let found = false;
+    for (const id of ids) {
+      const playback = playbacks.get(id);
+      if (!playback) continue;
+      found = true;
+      const { config } = playback;
+      playback.lastFrame = now;
+      playback.playing = action === "play" || action === "restart";
+      if (
+        action === "restart" ||
+        // Playing again after a one-shot run has finished starts it over.
+        (action === "play" &&
+          !config.loop &&
+          playback.elapsed * config.speed >= config.duration)
+      )
+        playback.elapsed = playback.time = 0;
+      else if (action === "seek") {
         playback.time = Math.max(0, Math.min(config.duration, value));
         playback.elapsed = playback.time / Math.max(0.01, config.speed);
-        playback.lastFrame = timestamp;
-        playback.playing = false;
       }
-      simulationPlayback.set(element.id, playback);
-      simulationTimes.set(element.id, playback.time);
+      simulationTimes.set(id, playback.time);
     }
+    if (!found) return false;
     renderer.invalidateScene();
     scheduleRender();
-    if (action === "play" || action === "restart") ensureSimulationFrame();
+    if (!simulationFrame && action !== "pause" && action !== "seek")
+      simulationFrame = requestAnimationFrame(runSimulationFrame);
     return true;
   }
 
-  function updateSelectedSimulation(definition: MathDefinition) {
-    sampleMath(definition);
-    const changes: ElementChange[] = state.shapes
-      .filter(
-        (shape) =>
-          state.selectedShapeIds.includes(shape.id) &&
-          shape.type === "mathematical",
-      )
-      .map((shape) => {
-        const before = shape as unknown as Extract<
-          CanvasElement,
-          { type: "mathematical" }
-        >;
-        return {
-          id: before.id,
-          before,
-          after: { ...before, definition: structuredClone(definition) },
-        };
-      });
-    if (!changes.length) return false;
-    for (const change of changes) setLocalElement(change.id, change.after!);
-    scheduleRender();
-    return persistHistory({ label: "Update simulation", changes }, "push");
-  }
+  // --------------------------------------------------
+  // Changes, history and saving
+  // --------------------------------------------------
+  type PendingHistory = {
+    entry: HistoryEntry;
+    action: "push" | "undo" | "redo";
+    remaining: Set<string>;
+    batches: number;
+  };
+  const pendingHistory = new Map<string, PendingHistory>();
+  const localOperationIds = new Set<string>();
+  const queuedHistory: Array<"undo" | "redo"> = [];
+  let revision = 0;
+  let requestedSyncRevision: number | null = null;
+  /** Rapid edits (slider drags, held arrow keys) saved as a single change. */
+  let liveEdit: {
+    label: string;
+    ids: readonly string[];
+    before: Map<string, CanvasElement>;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
 
-  function convertSelectedMath() {
-    const changes: ElementChange[] = state.shapes
-      .filter(
-        (shape) =>
-          state.selectedShapeIds.includes(shape.id) &&
-          shape.type === "mathematical",
-      )
-      .map((shape) => ({
-        id: shape.id,
-        before: shape as unknown as CanvasElement,
-        after: convertMathElement(
-          shape as unknown as Extract<CanvasElement, { type: "mathematical" }>,
-        ),
-      }));
-    if (!changes.length) return false;
-    for (const change of changes) setLocalElement(change.id, change.after!);
-    scheduleRender();
-    return persistHistory(
-      { label: "Convert math to vector path", changes },
-      "push",
-    );
-  }
+  const collaboration = new CanvasCollaborationAdapter(handleServerMessage);
 
-  function isCanvasEmpty(): boolean {
-    return state.shapes.length === 0;
-  }
-
-  function clearCanvas() {
-    const existing = [...state.shapes];
-    if (!existing.length) return true;
-    state.shapes = [];
-    state.selectedShapeIds = [];
-    simulationPlayback.clear();
-    simulationTimes.clear();
-    if (simulationFrame) cancelAnimationFrame(simulationFrame);
-    simulationFrame = 0;
-    scene.clear();
+  function setLocalElement(id: string, element: CanvasElement | null) {
+    if (element) {
+      scene.set(element);
+      registerSimulation(element);
+    } else {
+      scene.delete(id);
+      forgetSimulation(id);
+      if (selectedIds.includes(id))
+        selectedIds = selectedIds.filter((selected) => selected !== id);
+    }
     renderer.invalidateScene();
-    for (let start = 0; start < existing.length; start += 100) {
-      const changes: ElementChange[] = existing
-        .slice(start, start + 100)
-        .map((shape) => ({
-          id: shape.id,
-          before: shape as unknown as CanvasElement,
-          after: null,
-        }));
-      if (
-        !persistHistory({ label: "Clear canvas", changes }, "push", {
-          clear: true,
-        })
-      ) {
-        scheduleRender();
+    scheduleRender();
+  }
+
+  /** Applies changes locally at once and queues them for saving. */
+  function commit(
+    label: string,
+    changes: ElementChange[],
+    options: { clear?: boolean } = {},
+  ) {
+    if (readOnly || !changes.length) return false;
+    flushLiveEdit();
+    const direct = new Map(changes.map((change) => [change.id, change]));
+    const all = [
+      ...withConnections(
+        scene,
+        new Map(changes.map(({ id, after }) => [id, after])),
+      ),
+    ].map(([id, after]): ElementChange => ({
+      id,
+      before: direct.get(id)?.before ?? scene.get(id) ?? null,
+      after,
+    }));
+    for (const change of all) setLocalElement(change.id, change.after);
+    return persist({ label, changes: all }, "push", options);
+  }
+
+  function commitLive(
+    label: string,
+    ids: string[],
+    update: (element: CanvasElement) => CanvasElement,
+  ) {
+    if (readOnly) return;
+    if (
+      liveEdit &&
+      (liveEdit.label !== label ||
+        ids.length !== liveEdit.ids.length ||
+        ids.some((id) => !liveEdit!.ids.includes(id)))
+    )
+      flushLiveEdit();
+    const elements = ids
+      .map((id) => scene.get(id))
+      .filter((element): element is CanvasElement => !!element);
+    if (!elements.length) return;
+    if (liveEdit) clearTimeout(liveEdit.timer);
+    const before = liveEdit?.before ?? new Map<string, CanvasElement>();
+    const changed = withConnections(
+      scene,
+      new Map(elements.map((element) => [element.id, update(element)])),
+    );
+    // Attached arrows can join in later, as they come within reach.
+    for (const id of changed.keys())
+      if (!before.has(id)) before.set(id, scene.get(id)!);
+    liveEdit = {
+      label,
+      ids: [...ids],
+      before,
+      timer: setTimeout(flushLiveEdit, 350),
+    };
+    for (const [id, element] of changed) setLocalElement(id, element);
+  }
+
+  function flushLiveEdit() {
+    if (!liveEdit) return;
+    const { label, before, timer } = liveEdit;
+    clearTimeout(timer);
+    liveEdit = null;
+    const changes: ElementChange[] = [];
+    for (const [id, original] of before) {
+      const after = scene.get(id);
+      if (after && after !== original)
+        changes.push({ id, before: original, after });
+    }
+    if (changes.length) persist({ label, changes }, "push");
+  }
+
+  function persist(
+    entry: HistoryEntry,
+    action: PendingHistory["action"],
+    { clear = false }: { clear?: boolean } = {},
+  ) {
+    const operations = entry.changes.flatMap((change): SaveOperation[] => {
+      const source = action === "undo" ? change.after : change.before;
+      const target = action === "undo" ? change.before : change.after;
+      const operationId = crypto.randomUUID();
+      if (target)
+        return [
+          { kind: source ? "update" : "create", operationId, element: target },
+        ];
+      return source
+        ? [{ kind: "delete", operationId, elementId: change.id }]
+        : [];
+    });
+    if (action !== "push")
+      for (const change of entry.changes)
+        setLocalElement(
+          change.id,
+          action === "undo" ? change.before : change.after,
+        );
+    if (!operations.length) return true;
+    const batches: Array<typeof operations> = [];
+    for (let start = 0; start < operations.length; start += MAX_BATCH)
+      batches.push(operations.slice(start, start + MAX_BATCH));
+    const pending: PendingHistory = {
+      entry,
+      action,
+      remaining: new Set(operations.map((item) => item.operationId)),
+      batches: batches.length,
+    };
+    for (const { operationId } of operations) {
+      localOperationIds.add(operationId);
+      pendingHistory.set(operationId, pending);
+    }
+    for (const batch of batches) {
+      const sent = collaboration.sendPersistent({
+        type: "canvas:batch",
+        roomId,
+        operations: batch,
+        ...(clear ? { clear: true } : {}),
+        // Later batches would conflict with the revision the first one creates.
+        ...(action !== "push" && batches.length === 1
+          ? { expectedRevision: revision }
+          : {}),
+      });
+      if (!sent) {
+        rollBack(pending);
         return false;
       }
     }
@@ -723,2453 +812,2083 @@ export default async function initDraw(
     return true;
   }
 
-  const imageCache = new Map<string, HTMLImageElement>();
-
-  function getShapeBounds(
-    ctx: CanvasRenderingContext2D,
-    shape: Shape,
-  ): { x: number; y: number; width: number; height: number } | null {
-    // Note: Text and Freehand bounds are approximations.
-    // For precise text bounds, you might need to render to a temp canvas and measure.
-    switch (shape.type) {
-      case "rectangle":
-        return {
-          x: shape.x,
-          y: shape.y,
-          width: shape.width,
-          height: shape.height,
-        };
-      case "circle":
-        return {
-          x: shape.x - shape.radiusX,
-          y: shape.y - shape.radiusY,
-          width: shape.radiusX * 2,
-          height: shape.radiusY * 2,
-        };
-      case "line":
-      case "arrow":
-        const minX = Math.min(shape.x1, shape.x2);
-        const maxX = Math.max(shape.x1, shape.x2);
-        const minY = Math.min(shape.y1, shape.y2);
-        const maxY = Math.max(shape.y1, shape.y2);
-        return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-      case "triangle":
-        const triMinX = Math.min(shape.x1, shape.x2, shape.x3);
-        const triMaxX = Math.max(shape.x1, shape.x2, shape.x3);
-        const triMinY = Math.min(shape.y1, shape.y2, shape.y3);
-        const triMaxY = Math.max(shape.y1, shape.y2, shape.y3);
-        return {
-          x: triMinX,
-          y: triMinY,
-          width: triMaxX - triMinX,
-          height: triMaxY - triMinY,
-        };
-      case "freehand":
-      case "eraser":
-        if (shape.points.length === 0) return null;
-        let minFreeX = Infinity,
-          maxFreeX = -Infinity,
-          minFreeY = Infinity,
-          maxFreeY = -Infinity;
-        shape.points.forEach((p) => {
-          minFreeX = Math.min(minFreeX, p.x);
-          maxFreeX = Math.max(maxFreeX, p.x);
-          minFreeY = Math.min(minFreeY, p.y);
-          maxFreeY = Math.max(maxFreeY, p.y);
-        });
-        // Add padding for line width/eraser size
-        const padding =
-          (shape.type === "freehand" ? shape.strokeWidth : shape.size) / 2 + 2; // +2 for extra buffer
-        return {
-          x: minFreeX - padding,
-          y: minFreeY - padding,
-          width: maxFreeX - minFreeX + padding * 2,
-          height: maxFreeY - minFreeY + padding * 2,
-        };
-      case "text":
-        const fontSize = shape.strokeWidth * 10;
-        const lines = shape.content.split("\n");
-        // Rough estimate for text width - get max width of lines
-        let maxTextWidth = 0;
-        // ctx is guaranteed to be non-null here
-        lines.forEach((line) => {
-          maxTextWidth = Math.max(maxTextWidth, ctx.measureText(line).width);
-        });
-        const textHeight = lines.length * fontSize * 1.2; // 1.2 for line spacing
-        return {
-          x: shape.x,
-          y: shape.y - fontSize * 0.8,
-          width: maxTextWidth,
-          height: textHeight,
-        }; // Adjust y to be closer to top of text
-      case "image":
-        return {
-          x: shape.x,
-          y: shape.y,
-          width: shape.width,
-          height: shape.height,
-        };
-      default:
-        // ADDED: Default case to ensure all Shape types are handled
-        // If a new shape type is added and not handled, this prevents a potential error
-        return null;
-    }
-  }
-
-  function getSelectedShapesInfo(): Array<{
-    shape: Shape;
-    index: number;
-    bounds: { x: number; y: number; width: number; height: number };
-  }> {
-    const infos: Array<{
-      shape: Shape;
-      index: number;
-      bounds: { x: number; y: number; width: number; height: number };
-    }> = [];
-    state.selectedShapeIds.forEach((id) => {
-      const index = state.shapes.findIndex((s) => s.id === id);
-      if (index !== -1) {
-        const selectedShape = state.shapes[index];
-        if (ctx && selectedShape) {
-          const bounds = getShapeBounds(ctx, selectedShape);
-          if (bounds) {
-            infos.push({ shape: selectedShape, index: index, bounds: bounds });
-          }
-        }
-      }
-    });
-    return infos;
-  }
-
-  function deleteShapeById(id: string) {
-    const before = state.shapes.find((shape) => shape.id === id);
-    if (!before) return;
-    state.selectedShapeIds = state.selectedShapeIds.filter(
-      (selectedId) => selectedId !== id,
-    );
-    setLocalElement(id, null);
-    persistHistory(
-      {
-        label: "Delete",
-        changes: [
-          { id, before: before as unknown as CanvasElement, after: null },
-        ],
-      },
-      "push",
-    );
-    scheduleRender();
-  }
-
-  function editSelectionStyle(
-    style: Partial<
-      Pick<Shape, "strokeColor" | "strokeWidth" | "fillColor" | "opacity">
-    >,
-  ) {
-    const changes: ElementChange[] = [];
-    for (const id of state.selectedShapeIds) {
-      const before = state.shapes.find((shape) => shape.id === id);
-      if (!before || before.type === "eraser") continue;
-      const after = { ...before, ...style } as Shape;
-      changes.push({
-        id,
-        before: before as unknown as CanvasElement,
-        after: after as unknown as CanvasElement,
-      });
-    }
-    if (!changes.length) return;
-    for (const change of changes) setLocalElement(change.id, change.after);
-    persistHistory({ label: "Style", changes }, "push");
-    scheduleRender();
-  }
-
-  // Add this function inside initDraw, near getSelectedShapesInfo
-  function captureSelectedAreaBlob(): Promise<Blob | null> {
-    return new Promise((resolve) => {
-      if (!ctx || state.selectedShapeIds.length === 0) {
-        resolve(null);
-        return;
-      }
-
-      // 1. Calculate combined bounding box of all selected shapes
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      const selectedShapes: Shape[] = [];
-
-      state.selectedShapeIds.forEach((id) => {
-        const shape = state.shapes.find((s) => s.id === id);
-        if (shape) {
-          const bounds = getShapeBounds(ctx, shape);
-          if (bounds) {
-            minX = Math.min(minX, bounds.x);
-            minY = Math.min(minY, bounds.y);
-            maxX = Math.max(maxX, bounds.x + bounds.width);
-            maxY = Math.max(maxY, bounds.y + bounds.height);
-            selectedShapes.push(shape); // Collect selected shapes for drawing
-          }
-        }
-      });
-
-      if (selectedShapes.length === 0) {
-        // No valid selected shapes found
-        resolve(null);
-        return;
-      }
-
-      const combinedBounds = {
-        x: minX,
-        y: minY,
-        width: maxX - minX,
-        height: maxY - minY,
-      };
-
-      const tempCanvas = document.createElement("canvas");
-      const tempCtx = tempCanvas.getContext("2d");
-
-      if (!tempCtx) {
-        resolve(null);
-        return;
-      }
-
-      const padding = 10; // Add some padding around the captured area
-      tempCanvas.width = combinedBounds.width + 2 * padding;
-      tempCanvas.height = combinedBounds.height + 2 * padding;
-
-      tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
-      tempCtx.save();
-
-      // Translate the temporary context so that the combinedBounds's top-left
-      // corner is at (padding, padding) on the tempCanvas.
-      tempCtx.translate(
-        -combinedBounds.x + padding,
-        -combinedBounds.y + padding,
+  function rollBack(pending: PendingHistory) {
+    const { entry, action, remaining, batches } = pending;
+    for (const change of entry.changes)
+      setLocalElement(
+        change.id,
+        action === "undo" ? change.after : change.before,
       );
-
-      // 2. Draw ONLY the selected shapes onto the temporary canvas
-      selectedShapes.forEach((shape) => {
-        const drawFn = (drawShape as any)[shape.type];
-        if (drawFn) {
-          // Ensure temporary canvas uses the same scaling logic if any within drawShape
-          tempCtx.save();
-          tempCtx.lineJoin = "round";
-          tempCtx.lineCap = "round";
-          tempCtx.shadowBlur = 0;
-          drawFn(tempCtx, shape);
-          tempCtx.restore();
-        }
-      });
-
-      tempCtx.restore();
-
-      tempCanvas.toBlob((blob) => {
-        resolve(blob);
-        tempCanvas.remove(); // Clean up temp canvas
-      }, "image/png");
-    });
+    collaboration.reject([...remaining]);
+    for (const id of remaining) {
+      pendingHistory.delete(id);
+      localOperationIds.delete(id);
+    }
+    if (action === "undo") history.restoreUndo(entry);
+    else if (action === "redo") history.restoreRedo(entry);
+    // Some batches may already be saved, so only the server knows the result.
+    if (batches > 1) collaboration.requestSnapshot(roomId);
   }
 
-  // --------------------------------------------------
-  // Drawing Helper Functions for Permanent Shapes
-  // --------------------------------------------------
-  const drawShape = {
-    rectangle: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "rectangle" }>,
-    ) => {
-      ctx.shadowColor = shape.strokeColor;
-      ctx.strokeStyle = shape.strokeColor;
-      ctx.lineWidth = shape.strokeWidth;
-      ctx.strokeRect(shape.x, shape.y, shape.width, shape.height);
-    },
-    circle: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "circle" }>,
-    ) => {
-      ctx.shadowColor = shape.strokeColor;
-      ctx.strokeStyle = shape.strokeColor;
-      ctx.lineWidth = shape.strokeWidth;
-      ctx.beginPath();
-      ctx.ellipse(
-        shape.x,
-        shape.y,
-        shape.radiusX,
-        shape.radiusY,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.stroke();
-    },
-    line: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "line" }>,
-    ) => {
-      ctx.shadowColor = shape.strokeColor;
-      ctx.strokeStyle = shape.strokeColor;
-      ctx.lineWidth = shape.strokeWidth;
-      ctx.beginPath();
-      ctx.moveTo(shape.x1, shape.y1);
-      ctx.lineTo(shape.x2, shape.y2);
-      ctx.stroke();
-    },
-    triangle: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "triangle" }>,
-    ) => {
-      ctx.shadowColor = shape.strokeColor;
-      ctx.strokeStyle = shape.strokeColor;
-      ctx.lineWidth = shape.strokeWidth;
-      ctx.beginPath();
-      ctx.moveTo(shape.x1, shape.y1);
-      ctx.lineTo(shape.x2, shape.y2);
-      ctx.lineTo(shape.x3, shape.y3);
-      ctx.closePath();
-      ctx.stroke();
-    },
-    freehand: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "freehand" }>,
-    ) => {
-      ctx.strokeStyle = shape.strokeColor;
-      traceFreehand(ctx, shape.points, shape.strokeWidth);
-    },
-    // For text, split on "\n" and draw each line.
-    text: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "text" }>,
-    ) => {
-      const lines = shape.content.split("\n");
-      const fontSize = shape.strokeWidth * 10;
-      ctx.font = `${fontSize}px Arial`;
-      ctx.fillStyle = shape.strokeColor;
-      for (let i = 0; i < lines.length; i++) {
-        ctx.fillText(lines[i] as string, shape.x, shape.y + i * fontSize * 1.2);
-      }
-    },
-    eraser: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "eraser" }>,
-    ) => {
-      ctx.save();
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.lineWidth = shape.size;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      // ADDED: Nullish coalescing for safety if points array is unexpectedly empty
-      ctx.moveTo(shape.points[0]?.x ?? 0, shape.points[0]?.y ?? 0);
-      shape.points.forEach((p, i) => {
-        if (i > 0) ctx.lineTo(p.x, p.y);
-      });
-      ctx.stroke();
-      ctx.restore();
-    },
-    arrow: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "arrow" }>,
-    ) => {
-      ctx.shadowColor = shape.strokeColor;
-      ctx.strokeStyle = shape.strokeColor;
-      ctx.lineWidth = shape.strokeWidth;
-      ctx.beginPath();
-      ctx.moveTo(shape.x1, shape.y1);
-      ctx.lineTo(shape.x2, shape.y2);
-      ctx.stroke();
-
-      const dx = shape.x2 - shape.x1;
-      const dy = shape.y2 - shape.y1;
-      const angle = Math.atan2(dy, dx);
-      const headLength = Math.max(10, shape.strokeWidth * 5);
-      ctx.beginPath();
-      ctx.moveTo(shape.x2, shape.y2);
-      ctx.lineTo(
-        shape.x2 - headLength * Math.cos(angle - Math.PI / 7),
-        shape.y2 - headLength * Math.sin(angle - Math.PI / 7),
-      );
-      ctx.lineTo(
-        shape.x2 - headLength * Math.cos(angle + Math.PI / 7),
-        shape.y2 - headLength * Math.sin(angle + Math.PI / 7),
-      );
-      ctx.closePath();
-      ctx.fillStyle = shape.strokeColor;
-      ctx.fill();
-    },
-    image: (
-      ctx: CanvasRenderingContext2D,
-      shape: Extract<Shape, { type: "image" }>,
-    ) => {
-      let img = imageCache.get(shape.src);
-      if (!img) {
-        img = new Image();
-        img.crossOrigin = "anonymous"; // Important for CORS if images are from external sources
-        img.onload = () => {
-          // Re-render only after image is loaded to display it
-          scheduleRender();
-        };
-        img.onerror = (err) => {
-          console.error("Failed to load image for drawing:", shape.src, err);
-          // You might want to draw a placeholder or log an error
-        };
-        img.src = shape.src;
-        imageCache.set(shape.src, img);
-        if (imageCache.size > 128)
-          imageCache.delete(imageCache.keys().next().value!);
-      }
-
-      // Draw only if the image is loaded and ready
-      if (img.complete && img.naturalWidth !== 0) {
-        ctx.drawImage(img, shape.x, shape.y, shape.width, shape.height);
-      }
-    },
-  };
-
-  // --------------------------------------------------
-  // Render Function: Draw Permanent Shapes & Previews
-  // --------------------------------------------------
-  function renderAll() {
-    if (!ctx) return;
-    camera.x = state.offsetX;
-    camera.y = state.offsetY;
-    camera.zoom = state.scale;
-    if (
-      camera.x !== renderedCamera.x ||
-      camera.y !== renderedCamera.y ||
-      camera.zoom !== renderedCamera.zoom
-    ) {
-      renderer.invalidateScene();
-      renderedCamera = { x: camera.x, y: camera.y, zoom: camera.zoom };
-    }
-    const drawingPreview = new Map<string, CanvasElement>();
-    const baseStyle = {
-      id: "local-drawing-preview",
-      strokeColor: strokeColorRef.current,
-      strokeWidth: strokeWidthRef.current,
-    };
-    if (state.isFreehandDrawing && state.freehandPoints.length) {
-      drawingPreview.set("local-drawing-preview", {
-        ...baseStyle,
-        type: "freehand",
-        points: state.freehandPoints,
-      } as CanvasElement);
-    } else if (
-      state.isDrawing &&
-      state.currentX !== undefined &&
-      state.currentY !== undefined
-    ) {
-      const x1 = state.startX;
-      const y1 = state.startY;
-      const x2 = state.currentX;
-      const y2 = state.currentY;
-      let shape: Shape | null = null;
-      if (modeRef.current === "rect")
-        shape = {
-          ...baseStyle,
-          type: "rectangle",
-          x: Math.min(x1, x2),
-          y: Math.min(y1, y2),
-          width: Math.abs(x2 - x1),
-          height: Math.abs(y2 - y1),
-        };
-      else if (modeRef.current === "circle")
-        shape = {
-          ...baseStyle,
-          type: "circle",
-          x: (x1 + x2) / 2,
-          y: (y1 + y2) / 2,
-          radiusX: Math.abs(x2 - x1) / 2,
-          radiusY: Math.abs(y2 - y1) / 2,
-        };
-      else if (modeRef.current === "line" || modeRef.current === "arrow")
-        shape = { ...baseStyle, type: modeRef.current, x1, y1, x2, y2 };
-      else if (modeRef.current === "triangle") {
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        shape = {
-          ...baseStyle,
-          type: "triangle",
-          x1,
-          y1,
-          x2,
-          y2,
-          x3: (x1 + x2) / 2 - dy * (Math.sqrt(3) / 2),
-          y3: (y1 + y2) / 2 + dx * (Math.sqrt(3) / 2),
-        };
-      }
-      if (shape)
-        drawingPreview.set(
-          "local-drawing-preview",
-          shape as unknown as CanvasElement,
-        );
-    }
-    renderer.render(
-      scene,
-      camera,
-      new Set(state.selectedShapeIds),
-      new Map([
-        ...remotePreviews,
-        ...drawingPreview,
-        ...transformPreviews,
-        ...aiPreviewElements,
-      ]),
-      hiddenTransformIds,
-      new Map([...simulationTimes, ["math-preview", mathPreviewTime]]),
-    );
-    const rect = canvas.getBoundingClientRect();
-    const elements = scene.all();
-    const stride = Math.max(1, Math.ceil(elements.length / 300));
-    const itemBounds = elements
-      .filter((_, index) => index % stride === 0)
-      .map(boundsOf);
-    const bounds = itemBounds.length
-      ? {
-          minX: Math.min(...itemBounds.map((item) => item.minX)),
-          minY: Math.min(...itemBounds.map((item) => item.minY)),
-          maxX: Math.max(...itemBounds.map((item) => item.maxX)),
-          maxY: Math.max(...itemBounds.map((item) => item.maxY)),
-        }
-      : null;
-    window.dispatchEvent(
-      new CustomEvent("canvas:viewport", {
-        detail: {
-          zoom: state.scale,
-          offsetX: state.offsetX,
-          offsetY: state.offsetY,
-          width: rect.width,
-          height: rect.height,
-          content: bounds,
-          items: itemBounds,
-        },
-      }),
-    );
-    ctx.save();
-
-    const pixelRatio = canvas.width / Math.max(1, rect.width);
-    ctx.setTransform(
-      pixelRatio * state.scale,
-      0,
-      0,
-      pixelRatio * state.scale,
-      pixelRatio * state.offsetX,
-      pixelRatio * state.offsetY,
-    );
-
-    // NEW: Draw marquee selection rectangle
-    if (
-      state.isMarqueeSelecting &&
-      state.marqueeCurrentX !== undefined &&
-      state.marqueeCurrentY !== undefined
-    ) {
-      ctx.save();
-      ctx.strokeStyle = "#00aaff"; // Marquee color
-      ctx.lineWidth = 1 / state.scale; // Thin line
-      ctx.setLineDash([2, 2]); // Dashed line
-      const x = Math.min(state.marqueeStartX, state.marqueeCurrentX);
-      const y = Math.min(state.marqueeStartY, state.marqueeCurrentY);
-      const width = Math.abs(state.marqueeCurrentX - state.marqueeStartX);
-      const height = Math.abs(state.marqueeCurrentY - state.marqueeStartY);
-      ctx.strokeRect(x, y, width, height);
-      ctx.restore();
-    }
-
-    // The renderer draws active geometry on its cleared overlay layer.
-    // Keep only the eraser cursor here because it is a screen-space indicator.
-    if (state.isErasing && state.eraserPoints.length > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = "rgba(255,255,255,.8)";
-      ctx.lineWidth = 1 / state.scale;
-      ctx.beginPath();
-      const last = state.eraserPoints.at(-1)!;
-      ctx.arc(
-        last.x,
-        last.y,
-        (strokeWidthRef.current * 5) / state.scale,
-        0,
-        Math.PI * 2,
-      );
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 5. Preview for text (multiline).
-    if (state.textPreview) {
-      ctx.save();
-      const fontSize = strokeWidthRef.current * 10;
-      ctx.font = `${fontSize}px Arial`;
-      ctx.fillStyle = strokeColorRef.current;
-      const displayText = state.textPreview.showCursor
-        ? state.textPreview.text + "|"
-        : state.textPreview.text;
-      const lines = displayText.split("\n");
-      for (let i = 0; i < lines.length; i++) {
-        ctx.fillText(
-          lines[i] as string,
-          state.textPreview.x,
-          state.textPreview.y + i * fontSize * 1.2,
-        );
-      }
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  // --------------------------------------------------
-  // Load Previous Shapes and Setup Socket
-  // --------------------------------------------------
-  function upsertShape(shape: Shape) {
-    const index = state.shapes.findIndex((current) => current.id === shape.id);
-    if (index === -1) state.shapes.push(shape);
-    else state.shapes[index] = shape;
-    setSceneElement(shape);
-    registerSimulation(shape);
-  }
-
-  function registerSimulation(shape: Shape) {
-    const element = shape as unknown as CanvasElement;
-    if (element.type === "mathematical" && element.definition.animation) {
-      const playback = simulationPlayback.get(element.id);
-      if (playback) playback.config = element.definition.animation;
-      else {
-        simulationPlayback.set(element.id, {
-          elapsed: 0,
-          time: 0,
-          lastFrame: 0,
-          playing: false,
-          config: element.definition.animation,
-        });
-        simulationTimes.set(element.id, 0);
-      }
-    } else {
-      simulationPlayback.delete(element.id);
-      simulationTimes.delete(element.id);
-    }
-  }
-
-  function requestCanvasSync() {
-    if (roomIdForSync === null) return;
-    if (requestedSyncRevision === canvasRevision) return;
-    requestedSyncRevision = canvasRevision;
-    collaboration.sync(roomIdForSync, canvasRevision);
-  }
-
-  function applyRevisionedOperation(operation: any) {
-    const revision = Number(operation.revision);
-    if (!Number.isSafeInteger(revision) || revision <= canvasRevision) return;
-    if (revision !== canvasRevision + 1) {
-      requestCanvasSync();
-      return;
-    }
-    const type = operation.type ?? operation.kind;
-    const payload = operation.payload;
-    const elementId =
-      operation.elementId ??
-      payload?.id ??
-      operation.element?.id ??
-      payload?.element?.id;
-    if (
-      typeof elementId === "string" &&
-      !localOperationIds.delete(operation.operationId)
-    )
-      history.invalidate([elementId]);
-    if (type === "canvas:clear" || type === "clear") {
-      state.shapes = [];
-      scene.clear();
-      simulationPlayback.clear();
-      simulationTimes.clear();
-      if (simulationFrame) cancelAnimationFrame(simulationFrame);
-      simulationFrame = 0;
-      renderer.invalidateScene();
-    } else if (
-      ["canvas:delete", "canvas:delete_element", "delete_element"].includes(
-        type,
-      )
-    ) {
-      const id = operation.elementId ?? payload?.id;
-      if (typeof id === "string")
-        state.shapes = state.shapes.filter((shape) => shape.id !== id);
-      if (typeof id === "string") {
-        scene.delete(id);
-        simulationPlayback.delete(id);
-        simulationTimes.delete(id);
-        renderer.invalidateScene();
-      }
-    } else {
-      const element = operation.element ?? payload?.element ?? payload;
-      if (
-        element &&
-        typeof element.id === "string" &&
-        typeof element.type === "string"
-      )
-        upsertShape(element as Shape);
-    }
-    canvasRevision = revision;
-    scheduleRender();
-  }
-
-  function applyServerMessage(data: any) {
-    if (data.type === "canvas:ack") {
-      const ackIds = Array.isArray(data.operationIds) ? data.operationIds : [];
-      if (data.error) {
-        const rejectedIds = ackIds
-          .map((item: any) => item.operationId)
-          .filter(Boolean);
-        const affectedIds = rejectedIds.length
-          ? rejectedIds
-          : [...pendingHistoryByOperation.keys()];
-        const groups = new Set<
-          NonNullable<ReturnType<typeof pendingHistoryByOperation.get>>
-        >();
-        for (const id of affectedIds) {
-          const group = pendingHistoryByOperation.get(id);
-          if (group) groups.add(group);
-        }
-        for (const group of groups) {
-          for (const change of group.entry.changes) {
-            const rollback =
-              group.action === "push"
-                ? change.before
-                : group.action === "undo"
-                  ? change.after
-                  : change.before;
-            setLocalElement(change.id, rollback);
-          }
-          for (const id of group.remaining) {
-            pendingHistoryByOperation.delete(id);
-            localOperationIds.delete(id);
-          }
-          if (group.action === "undo") history.restoreUndo(group.entry);
-          else if (group.action === "redo") history.restoreRedo(group.entry);
-        }
-        collaboration.reject(affectedIds);
-        historyBusy = false;
-        window.dispatchEvent(
-          new CustomEvent("canvas:persistence-error", {
-            detail: "A canvas change was rejected; syncing saved state",
-          }),
-        );
-        requestCanvasSync();
-      } else {
-        collaboration.acknowledge(ackIds);
-        acknowledgeHistory(ackIds);
-        const revisions = ackIds
-          .map((item: any) => Number(item.revision))
-          .filter(
-            (revision: number) =>
-              Number.isSafeInteger(revision) && revision > canvasRevision,
-          )
-          .sort((a: number, b: number) => a - b);
-        let expected = canvasRevision + 1;
-        for (const revision of revisions) {
-          if (revision !== expected) break;
-          canvasRevision = revision;
-          expected += 1;
-        }
-        if (Number(data.revision) > canvasRevision) requestCanvasSync();
-      }
-      return;
-    }
-    if (data.type === "canvas:sync" && data.mode) {
-      requestedSyncRevision = null;
-      if (data.mode === "snapshot") {
-        const pendingGroups = [...new Set(pendingHistoryByOperation.values())];
-        history.invalidate([
-          ...state.shapes.map((shape) => shape.id),
-          ...(Array.isArray(data.elements)
-            ? data.elements.map((shape: Shape) => shape.id)
-            : []),
-        ]);
-        state.shapes = Array.isArray(data.elements)
-          ? (data.elements as Shape[])
-          : [];
-        scene.clear();
-        simulationPlayback.clear();
-        simulationTimes.clear();
-        renderer.invalidateScene();
-        for (const shape of state.shapes) {
-          setSceneElement(shape);
-          registerSimulation(shape);
-        }
-        canvasRevision = Number(data.revision) || 0;
-        for (const group of pendingGroups) {
-          for (const change of group.entry.changes) {
-            const optimistic =
-              group.action === "undo" ? change.before : change.after;
-            setLocalElement(change.id, optimistic);
-          }
-        }
-        scheduleRender();
-      } else if (data.mode === "operations" && Array.isArray(data.operations)) {
-        data.operations.forEach(applyRevisionedOperation);
-      }
-      if (data.hasMore) requestCanvasSync();
-      return;
-    }
-    if (data.type === "presence:update" || data.type === "presence:leave") {
-      if (data.type === "presence:leave" || data.presence?.active === false) {
-        for (const key of remotePreviews.keys())
-          if (key.startsWith(`${data.userId}:`)) remotePreviews.delete(key);
-        renderer.invalidateScene();
-        scheduleRender();
-      }
-      window.dispatchEvent(
-        new CustomEvent("canvas:remote-presence", { detail: data }),
-      );
-      return;
-    }
-    if (data.type === "canvas:preview") {
-      const userId = String(data.userId ?? "");
-      const elements = Array.isArray(data.preview?.elements)
-        ? data.preview.elements
-        : [];
-      for (const key of remotePreviews.keys())
-        if (key.startsWith(`${userId}:`)) remotePreviews.delete(key);
-      if (data.preview?.active !== false) {
-        for (const element of elements) {
-          if (
-            element &&
-            typeof element.id === "string" &&
-            typeof element.type === "string"
-          )
-            remotePreviews.set(
-              `${userId}:${element.id}`,
-              element as CanvasElement,
-            );
-        }
-      }
-      renderer.invalidateScene();
-      scheduleRender();
-      return;
-    }
-    if (data.type === "canvas:batch" && Array.isArray(data.operations)) {
-      data.operations.forEach((operation: any) =>
-        applyRevisionedOperation({
-          ...operation,
-          type: `canvas:${operation.kind}`,
-        }),
-      );
-      return;
-    }
-    if (
-      [
-        "canvas:create",
-        "canvas:update",
-        "canvas:delete",
-        "canvas:create_element",
-        "canvas:update_element",
-        "canvas:delete_element",
-      ].includes(data.type)
-    ) {
-      applyRevisionedOperation(data);
-      return;
-    }
-    if (data.type === "chat" && data.message) {
-      upsertShape(data.message as Shape);
-      scheduleRender();
-    }
-    if (data.type === "ai") setAiResponse(data.message);
-  }
-
-  collaboration = new CanvasCollaborationAdapter(applyServerMessage);
-  collaboration.attach(socket);
-
-  async function loadPreviousShapes() {
-    const slug = (await params).slug;
-    const roomIdRes = await axios.get(`${BACKEND_URL}/api/room/slug/${slug}`);
-    const roomId = roomIdRes.data.room.id;
-    roomIdForSync = roomId;
-    const res = await axios.get(`${BACKEND_URL}/api/room/${roomId}/canvas`);
-    state.shapes = Array.isArray(res.data.elements)
-      ? (res.data.elements as Shape[])
-      : [];
-    scene.clear();
-    renderer.invalidateScene();
-    for (const shape of state.shapes) setSceneElement(shape);
-    canvasRevision = Number(res.data.revision) || 0;
-    scheduleRender();
-    collaboration.joinRoom(roomId, () => canvasRevision);
-    return roomId;
-  }
-
-  const roomId = await loadPreviousShapes();
-
-  function sendShapeMessage(shape: Shape) {
-    persistHistory(
-      {
-        label: "Create element",
-        changes: [
-          {
-            id: shape.id,
-            before: null,
-            after: shape as unknown as CanvasElement,
-          },
-        ],
-      },
-      "push",
-    );
-  }
-
-  function sendPersistent(message: unknown) {
-    return collaboration.sendPersistent(message as Record<string, unknown>);
-  }
-
-  function setLocalElement(id: string, element: CanvasElement | null) {
-    const index = state.shapes.findIndex((shape) => shape.id === id);
-    if (element) {
-      const shape = element as unknown as Shape;
-      if (index < 0) state.shapes.push(shape);
-      else state.shapes[index] = shape;
-      scene.set(element);
-      registerSimulation(element as unknown as Shape);
-    } else {
-      if (index >= 0) state.shapes.splice(index, 1);
-      scene.delete(id);
-      simulationPlayback.delete(id);
-      simulationTimes.delete(id);
-    }
-    renderer.invalidateScene();
-  }
-
-  function persistHistory(
-    entry: HistoryEntry,
-    action: "push" | "undo" | "redo",
-    options: { clear?: boolean } = {},
-  ) {
-    if (roomIdForSync === null) return false;
-    const operations: Array<Record<string, unknown>> = [];
-    for (const change of entry.changes) {
-      const source = action === "undo" ? change.after : change.before;
-      const target = action === "undo" ? change.before : change.after;
-      if (!target) {
-        if (source)
-          operations.push({
-            kind: "delete",
-            operationId: crypto.randomUUID(),
-            elementId: change.id,
-          });
-      } else if (!source) {
-        operations.push({
-          kind: "create",
-          operationId: crypto.randomUUID(),
-          element: target,
-        });
-      } else {
-        operations.push({
-          kind: "update",
-          operationId: crypto.randomUUID(),
-          element: target,
-        });
-      }
-    }
-    if (!operations.length) {
-      if (action === "push") history.push(entry);
-      else if (action === "undo") history.commitUndo(entry);
-      else history.commitRedo(entry);
-      return true;
-    }
-    if (operations.length > 100) {
-      window.dispatchEvent(
-        new CustomEvent("canvas:persistence-error", {
-          detail: "Select fewer than 100 objects for one atomic change",
-        }),
-      );
-      if (action === "push")
-        for (const change of entry.changes)
-          setLocalElement(change.id, change.before);
-      scheduleRender();
-      return false;
-    }
-    const operationIds = operations.map((operation) =>
-      String(operation.operationId),
-    );
-    if (
-      !sendPersistent({
-        type: "canvas:batch",
-        roomId,
-        operations,
-        ...(options.clear ? { clear: true } : {}),
-        ...(action === "push" ? {} : { expectedRevision: canvasRevision }),
-      })
-    ) {
-      if (action === "push")
-        for (const change of entry.changes)
-          setLocalElement(change.id, change.before);
-      scheduleRender();
-      return false;
-    }
-    if (action !== "push")
-      for (const change of entry.changes)
-        setLocalElement(
-          change.id,
-          action === "undo" ? change.before : change.after,
-        );
-    const pending = { entry, action, remaining: new Set(operationIds) };
-    for (const id of operationIds) {
-      localOperationIds.add(id);
-      pendingHistoryByOperation.set(id, pending);
-    }
-    scheduleRender();
-    return true;
-  }
-
-  function acknowledgeHistory(operationIds: Array<{ operationId: string }>) {
-    for (const result of operationIds) {
-      const pending = pendingHistoryByOperation.get(result.operationId);
+  function acknowledge(results: Array<{ operationId: string }>) {
+    for (const { operationId } of results) {
+      const pending = pendingHistory.get(operationId);
       if (!pending) continue;
-      pendingHistoryByOperation.delete(result.operationId);
-      pending.remaining.delete(result.operationId);
+      pendingHistory.delete(operationId);
+      pending.remaining.delete(operationId);
       if (pending.remaining.size) continue;
       if (pending.action === "push") history.push(pending.entry);
       else if (pending.action === "undo") history.commitUndo(pending.entry);
       else history.commitRedo(pending.entry);
-      historyBusy = false;
     }
+    runQueuedHistory();
+    scheduleRender();
   }
 
   function performHistory(action: "undo" | "redo") {
-    if (historyBusy || pendingHistoryByOperation.size) return;
-    const entry = action === "undo" ? history.takeUndo() : history.takeRedo();
-    if (!entry) return;
-    historyBusy = true;
-    if (!persistHistory(entry, action)) {
-      if (action === "undo") history.restoreUndo(entry);
-      else history.restoreRedo(entry);
-      historyBusy = false;
-    }
+    if (readOnly) return;
+    flushLiveEdit();
+    // Entries become undoable once saved. Pressing undo right after drawing
+    // waits for that instead of being ignored.
+    if (queuedHistory.length < 50) queuedHistory.push(action);
+    runQueuedHistory();
   }
 
-  // --------------------------------------------------
-  // Event Handlers
-  // --------------------------------------------------
-
-  // Prevent default context menu.
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-
-  const clientToCanvas = (clientX: number, clientY: number) => {
-    const rect = canvas.getBoundingClientRect();
-    return { x: clientX - rect.left, y: clientY - rect.top };
-  };
-  const clientToWorld = (clientX: number, clientY: number) => {
-    const point = clientToCanvas(clientX, clientY);
-    return {
-      x: (point.x - state.offsetX) / state.scale,
-      y: (point.y - state.offsetY) / state.scale,
-    };
-  };
-
-  const freehandBuilder = new FreehandBuilder(() => state.scale);
-  const publishFreehandPreview = (active: boolean) => {
-    if (roomIdForSync === null) return;
-    if (active && Date.now() - lastPreviewSentAt < 50) return;
-    lastPreviewSentAt = Date.now();
-    collaboration.sendEphemeral({
-      type: "canvas:preview",
-      roomId: roomIdForSync,
-      preview: {
-        active,
-        elements: active
-          ? [
-              {
-                id: "active-freehand-preview",
-                type: "freehand",
-                points: state.freehandPoints.slice(-500),
-                strokeColor: strokeColorRef.current,
-                strokeWidth: strokeWidthRef.current,
-              },
-            ]
-          : [],
-      },
-    });
-  };
-  const drawingInput = new PointerToolLifecycle(
-    canvas,
-    {
-      enabled: () =>
-        !panKeyDown &&
-        ["freehand", "eraser", "precision-eraser"].includes(
-          modeRef.current ?? "",
-        ),
-      down: (event, point) => {
-        pointerToolActive = true;
-        activePointerTool = modeRef.current as typeof activePointerTool;
-        state.selectedShapeIds = [];
-        state.isMarqueeSelecting = false;
-        if (activePointerTool === "freehand") {
-          state.isFreehandDrawing = true;
-          freehandBuilder.clear();
-          freehandBuilder.add(point, event.pointerType);
-          state.freehandPoints = freehandBuilder.getRawPoints();
-          publishFreehandPreview(true);
-        } else {
-          state.isErasing = true;
-          state.eraserPoints = [point];
-        }
-        scheduleRender();
-      },
-      move: (event, point) => {
-        if (activePointerTool === "freehand") {
-          freehandBuilder.add(point, event.pointerType);
-          state.freehandPoints = freehandBuilder.getRawPoints();
-          publishFreehandPreview(true);
-        } else if (activePointerTool && state.eraserPoints.length < 4096) {
-          const last = state.eraserPoints.at(-1)!;
-          if (
-            Math.hypot(point.x - last.x, point.y - last.y) >
-            Math.max(0.5, 1 / state.scale)
-          )
-            state.eraserPoints.push(point);
-        }
-        scheduleRender();
-      },
-      up: () => {
-        if (activePointerTool === "freehand") finalizeFreehandDrawing();
-        else if (activePointerTool) finalizeEraserDrawing();
-        publishFreehandPreview(false);
-        activePointerTool = null;
-        pointerToolActive = false;
-      },
-      cancel: () => {
-        publishFreehandPreview(false);
-        state.isFreehandDrawing = false;
-        state.isErasing = false;
-        state.freehandPoints = [];
-        state.eraserPoints = [];
-        activePointerTool = null;
-        pointerToolActive = false;
-        freehandBuilder.clear();
-        scheduleRender();
-      },
-    },
-    clientToWorld,
-  );
-
-  //  new chnages
-
-  const isDrawingTool = () =>
-    ["freehand", "eraser", "precision-eraser"].includes(modeRef.current ?? "");
-
-  function handleMouseDown(e: MouseEvent) {
-    const drawingTool = isDrawingTool();
-    if (pointerToolActive || (drawingTool && e.button === 0 && !panKeyDown))
-      return;
-    // `ctx` is guaranteed non-null here due to the initial check in initDraw
-    const { x: worldX, y: worldY } = clientToWorld(e.clientX, e.clientY);
-    if (activeTransform) return;
-    const isCtrlOrCmdPressed = e.ctrlKey || e.metaKey || e.shiftKey;
-
-    // 1. Handle active text preview (highest priority as it's an overlay)
-    if (state.textPreview && modeRef.current === "text") {
-      activeTextCleanup?.(); // Finalize current text input
-      return;
+  function runQueuedHistory() {
+    while (queuedHistory.length && !pendingHistory.size) {
+      const action = queuedHistory.shift()!;
+      const entry = action === "undo" ? history.takeUndo() : history.takeRedo();
+      if (entry) persist(entry, action);
     }
-
-    // Space + drag, middle drag, and right drag pan like Excalidraw.
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && panKeyDown)) {
-      cancelZoomAnimation();
-      e.preventDefault();
-      state.isPanning = true;
-      const point = clientToCanvas(e.clientX, e.clientY);
-      state.panStartX = point.x - state.offsetX;
-      state.panStartY = point.y - state.offsetY;
-      canvas.style.cursor = "grabbing";
-      scheduleRender();
-      return;
-    }
-
-    // 3. Handle interactions based on the current drawing mode (left-click)
-    switch (modeRef.current) {
-      case "select":
-        handleSelectionStart(worldX, worldY, isCtrlOrCmdPressed);
-        break;
-
-      case "freehand":
-      case "eraser":
-      case "precision-eraser":
-        break;
-
-      case "text":
-        // Text input is handled by double-click, so single click does nothing specific here
-        break;
-
-      case "rect":
-      case "circle":
-      case "line":
-      case "triangle":
-      case "arrow":
-        startDrawingMode(worldX, worldY);
-        break;
-
-      case null: // No mode selected, potentially clear selection
-        state.selectedShapeIds = [];
-        state.isMarqueeSelecting = false;
-        scheduleRender();
-        break;
-    }
+    scheduleRender();
   }
 
-  // Helper for starting selection (single or marquee)
-  function handleSelectionStart(
-    worldX: number,
-    worldY: number,
-    additive: boolean,
-  ) {
-    const selected = state.selectedShapeIds
-      .map((id) => scene.get(id))
-      .filter((e): e is CanvasElement => !!e);
-    const bounds = selectionBounds(selected);
-    if (bounds) {
-      const handle = hitSelectionHandle(
-        bounds,
-        { x: worldX, y: worldY },
-        state.scale,
-      );
-      if (handle) {
-        beginTransform(
-          handle === "rotate" ? "rotate" : "resize",
-          { x: worldX, y: worldY },
-          handle,
-        );
+  function requestSync() {
+    if (requestedSyncRevision === revision) return;
+    requestedSyncRevision = revision;
+    collaboration.sync(roomId, revision);
+  }
+
+  function replaceScene(elements: unknown[]) {
+    scene.clear();
+    const playing = new Set(playbacks.keys());
+    for (const element of elements)
+      if (isRenderable(element)) {
+        scene.set(element);
+        registerSimulation(element);
+        playing.delete(element.id);
+      }
+    for (const id of playing) forgetSimulation(id);
+    selectedIds = selectedIds.filter((id) => scene.get(id));
+    renderer.invalidateScene();
+    scheduleRender();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function applyOperation(operation: any) {
+    const next = Number(operation.revision);
+    if (!Number.isSafeInteger(next) || next <= revision) return;
+    if (next !== revision + 1) {
+      requestSync();
+      return;
+    }
+    const kind = String(operation.kind ?? operation.type)
+      .replace("canvas:", "")
+      .replace("_element", "");
+    const { payload } = operation;
+    const element = operation.element ?? payload?.element ?? payload;
+    const id: unknown = operation.elementId ?? element?.id;
+    const own = localOperationIds.delete(operation.operationId);
+    if (typeof id === "string" && !own) history.invalidate([id]);
+    if (kind === "clear") replaceScene([]);
+    else if (kind === "delete") {
+      if (typeof id === "string") setLocalElement(id, null);
+    } else if (isRenderable(element)) {
+      setLocalElement(element.id, element);
+      const expected = expectedTraces.get(element.id);
+      if (expected) {
+        clearTimeout(expected.timer);
+        expectedTraces.delete(element.id);
+        startTrace(element.id, expected.speed, false);
+      }
+    }
+    revision = next;
+    scheduleRender();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function handleServerMessage(data: any) {
+    if (disposed || !data) return;
+    switch (data.type) {
+      case "canvas:ack": {
+        const results: Array<{ operationId: string; revision?: number }> =
+          Array.isArray(data.operationIds) ? data.operationIds : [];
+        if (data.error) {
+          const groups = new Set(
+            results
+              .map((item) => pendingHistory.get(item.operationId))
+              .filter((item): item is PendingHistory => !!item),
+          );
+          queuedHistory.length = 0;
+          for (const group of groups) rollBack(group);
+          if (groups.size)
+            emitCanvasEvent(
+              "error",
+              data.error === "operation_conflict"
+                ? "Someone else changed this first, so your change was undone."
+                : "That change was not allowed and has been undone.",
+            );
+          requestSync();
+          return;
+        }
+        collaboration.acknowledge(results);
+        for (const { revision: saved } of [...results].sort(
+          (a, b) => Number(a.revision) - Number(b.revision),
+        ))
+          if (Number(saved) === revision + 1) revision += 1;
+        for (const { operationId, revision: saved } of results)
+          if (Number(saved) <= revision) localOperationIds.delete(operationId);
+        acknowledge(results);
+        if (Number(data.revision) > revision) requestSync();
         return;
       }
-    }
-    const hit = scene.hit(worldX, worldY, 8 / state.scale);
-    if (hit) {
-      const hitIds = hit.groupId
-        ? state.shapes
-            .filter((shape) => shape.groupId === hit.groupId)
-            .map((shape) => shape.id)
-        : [hit.id];
-      const alreadySelected = hitIds.every((id) =>
-        state.selectedShapeIds.includes(id),
-      );
-      if (additive) {
-        state.selectedShapeIds = alreadySelected
-          ? state.selectedShapeIds.filter((id) => !hitIds.includes(id))
-          : [...new Set([...state.selectedShapeIds, ...hitIds])];
-      } else if (!alreadySelected) state.selectedShapeIds = hitIds;
-      state.isMarqueeSelecting = false;
-      if (!additive || !alreadySelected)
-        beginTransform("move", { x: worldX, y: worldY }, null);
-    } else {
-      state.isMarqueeSelecting = true;
-      state.marqueeStartX = worldX;
-      state.marqueeStartY = worldY;
-      state.marqueeCurrentX = worldX;
-      state.marqueeCurrentY = worldY;
-      if (!additive) state.selectedShapeIds = [];
-    }
-    scheduleRender();
-  }
-
-  function beginTransform(
-    kind: "move" | "resize" | "rotate",
-    start: Point,
-    handle: NonNullable<ReturnType<typeof hitSelectionHandle>> | null,
-  ) {
-    const originals = new Map<string, Shape>();
-    for (const id of state.selectedShapeIds) {
-      const shape = state.shapes.find((item) => item.id === id);
-      if (shape) originals.set(id, structuredClone(shape));
-    }
-    const bounds = selectionBounds([
-      ...originals.values(),
-    ] as unknown as CanvasElement[]);
-    if (!bounds || !originals.size) return;
-    const center = {
-      x: (bounds.minX + bounds.maxX) / 2,
-      y: (bounds.minY + bounds.maxY) / 2,
-    };
-    activeTransform = {
-      kind,
-      handle,
-      start,
-      bounds,
-      center,
-      startAngle: Math.atan2(start.y - center.y, start.x - center.x),
-      originals,
-    };
-  }
-
-  function updateTransformPreview(x: number, y: number, snap: boolean) {
-    const transform = activeTransform;
-    if (!transform) return;
-    const dx = x - transform.start.x,
-      dy = y - transform.start.y;
-    let target = transform.bounds;
-    let angle =
-      Math.atan2(y - transform.center.y, x - transform.center.x) -
-      transform.startAngle;
-    if (transform.kind === "resize" && transform.handle)
-      target = resizedSelectionBounds(
-        transform.bounds,
-        transform.handle,
-        x,
-        y,
-        snap,
-      );
-    if (transform.kind === "rotate" && snap)
-      angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
-    transformPreviews.clear();
-    hiddenTransformIds.clear();
-    for (const [id, original] of transform.originals) {
-      const element = original as unknown as CanvasElement;
-      const next =
-        transform.kind === "move"
-          ? translateElement(element, dx, dy)
-          : transform.kind === "resize"
-            ? resizeElement(element, transform.bounds, target)
-            : rotateElement(element, transform.center, angle);
-      transformPreviews.set(id, next);
-      hiddenTransformIds.add(id);
-    }
-    renderer.invalidateScene();
-    renderer.invalidateOverlay();
-    scheduleRender();
-  }
-
-  function resizedSelectionBounds(
-    original: NonNullable<ReturnType<typeof selectionBounds>>,
-    handle: NonNullable<ReturnType<typeof hitSelectionHandle>>,
-    x: number,
-    y: number,
-    proportional: boolean,
-  ) {
-    const next = { ...original };
-    if (handle.includes("w")) next.minX = x;
-    if (handle.includes("e")) next.maxX = x;
-    if (handle.includes("n")) next.minY = y;
-    if (handle.includes("s")) next.maxY = y;
-    const min = 2 / state.scale;
-    if (next.maxX - next.minX < min) {
-      if (handle.includes("w")) next.minX = next.maxX - min;
-      else next.maxX = next.minX + min;
-    }
-    if (next.maxY - next.minY < min) {
-      if (handle.includes("n")) next.minY = next.maxY - min;
-      else next.maxY = next.minY + min;
-    }
-    if (proportional) {
-      const ratio =
-        (original.maxX - original.minX) /
-        Math.max(0.001, original.maxY - original.minY);
-      let w = next.maxX - next.minX,
-        h = next.maxY - next.minY;
-      if (
-        Math.abs(w / (original.maxX - original.minX) - 1) >=
-        Math.abs(h / (original.maxY - original.minY) - 1)
-      )
-        h = w / ratio;
-      else w = h * ratio;
-      if (handle.includes("w")) next.minX = next.maxX - w;
-      else next.maxX = next.minX + w;
-      if (handle.includes("n")) next.minY = next.maxY - h;
-      else next.maxY = next.minY + h;
-    }
-    return next;
-  }
-
-  function finishTransform() {
-    const transform = activeTransform;
-    if (!transform) return;
-    const changes: ElementChange[] = [];
-    for (const [id, before] of transform.originals) {
-      const after = transformPreviews.get(id);
-      if (after)
-        changes.push({ id, before: before as unknown as CanvasElement, after });
-    }
-    activeTransform = null;
-    if (roomIdForSync !== null)
-      collaboration.sendEphemeral({
-        type: "canvas:preview",
-        roomId: roomIdForSync,
-        preview: { active: false, elements: [] },
-      });
-    transformPreviews.clear();
-    hiddenTransformIds.clear();
-    for (const change of changes) setLocalElement(change.id, change.after);
-    if (changes.length)
-      persistHistory({ label: transform.kind, changes }, "push");
-    scheduleRender();
-  }
-
-  // Helper for starting freehand or eraser drawing
-  function startFreehandOrEraser(
-    worldX: number,
-    worldY: number,
-    mode: "freehand" | "eraser",
-  ) {
-    state.selectedShapeIds = []; // Clear selection when starting a new drawing
-    state.isMarqueeSelecting = false; // Ensure marquee is off
-    const points = [{ x: worldX, y: worldY }];
-    if (mode === "eraser") {
-      state.isErasing = true;
-      state.eraserPoints = points;
-    } else {
-      // freehand
-      state.isFreehandDrawing = true;
-      state.freehandPoints = points;
-    }
-    scheduleRender();
-  }
-
-  // Helper for starting a new shape drawing
-  function startDrawingMode(worldX: number, worldY: number) {
-    state.selectedShapeIds = []; // Clear selection when starting a new drawing
-    state.isMarqueeSelecting = false; // Ensure marquee is off
-    state.isDrawing = true;
-    state.startX = worldX;
-    state.startY = worldY;
-    state.currentX = worldX;
-    state.currentY = worldY;
-    scheduleRender();
-  }
-
-  // Mousemove handler.
-  function handleMouseMove(e: MouseEvent) {
-    if (roomIdForSync !== null && Date.now() - lastPresenceSentAt >= 50) {
-      lastPresenceSentAt = Date.now();
-      const cursor = clientToWorld(e.clientX, e.clientY);
-      const bounds = canvas.getBoundingClientRect();
-      collaboration.sendEphemeral({
-        type: "presence:update",
-        roomId: roomIdForSync,
-        presence: {
-          x: cursor.x,
-          y: cursor.y,
-          active:
-            e.clientX >= bounds.left &&
-            e.clientX <= bounds.right &&
-            e.clientY >= bounds.top &&
-            e.clientY <= bounds.bottom,
-        },
-      });
-    }
-    if (
-      pointerToolActive ||
-      (isDrawingTool() && !panKeyDown && !state.isPanning)
-    )
-      return;
-    const { x: worldX, y: worldY } = clientToWorld(e.clientX, e.clientY);
-    if (activeTransform) {
-      updateTransformPreview(worldX, worldY, e.shiftKey);
-      if (Date.now() - lastPreviewSentAt >= 50 && roomIdForSync !== null) {
-        lastPreviewSentAt = Date.now();
-        collaboration.sendEphemeral({
-          type: "canvas:preview",
-          roomId: roomIdForSync,
-          preview: { active: true, elements: [...transformPreviews.values()] },
-        });
+      case "canvas:sync": {
+        requestedSyncRevision = null;
+        if (data.mode === "snapshot") {
+          const elements: unknown[] = Array.isArray(data.elements)
+            ? data.elements
+            : [];
+          history.invalidate([
+            ...scene.all().map((element) => element.id),
+            ...elements.map((element) => (element as CanvasElement)?.id),
+          ]);
+          replaceScene(elements);
+          revision = Number(data.revision) || 0;
+          // Unsaved local work stays visible on top of the saved state.
+          for (const { entry, action } of new Set(pendingHistory.values()))
+            for (const change of entry.changes)
+              setLocalElement(
+                change.id,
+                action === "undo" ? change.before : change.after,
+              );
+        } else if (Array.isArray(data.operations))
+          data.operations.forEach(applyOperation);
+        if (data.hasMore) requestSync();
+        return;
       }
-      return;
-    }
-
-    // Prioritize active drawing/panning states
-    if (state.isPanning) {
-      const point = clientToCanvas(e.clientX, e.clientY);
-      state.offsetX = point.x - state.panStartX;
-      state.offsetY = point.y - state.panStartY;
-    } else if (state.isErasing) {
-      state.eraserPoints.push({ x: worldX, y: worldY });
-    } else if (state.isFreehandDrawing) {
-      state.freehandPoints.push({ x: worldX, y: worldY });
-    } else if (state.isDrawing) {
-      state.currentX = worldX;
-      state.currentY = worldY;
-    } else if (modeRef.current === "select" && state.isMarqueeSelecting) {
-      state.marqueeCurrentX = worldX;
-      state.marqueeCurrentY = worldY;
-    } else {
-      // No active drawing/panning/marquee, no need to render
-      return;
-    }
-    if (
-      (state.isFreehandDrawing || state.isDrawing) &&
-      roomIdForSync !== null &&
-      Date.now() - lastPreviewSentAt >= 50
-    ) {
-      lastPreviewSentAt = Date.now();
-      const preview = state.isFreehandDrawing
-        ? [
-            {
-              id: "active-freehand-preview",
-              type: "freehand",
-              points: state.freehandPoints.slice(-500),
-              strokeColor: strokeColorRef.current,
-              strokeWidth: strokeWidthRef.current,
-            },
-          ]
-        : state.isDrawing &&
-            state.currentX !== undefined &&
-            state.currentY !== undefined
-          ? (() => {
-              const x1 = state.startX,
-                y1 = state.startY;
-              const x2 = state.currentX!,
-                y2 = state.currentY!;
-              const base = {
-                id: "active-shape-preview",
-                strokeColor: strokeColorRef.current,
-                strokeWidth: strokeWidthRef.current,
-              };
-              if (modeRef.current === "rect")
-                return [
-                  {
-                    ...base,
-                    type: "rectangle",
-                    x: Math.min(x1, x2),
-                    y: Math.min(y1, y2),
-                    width: Math.abs(x2 - x1),
-                    height: Math.abs(y2 - y1),
-                  },
-                ];
-              if (modeRef.current === "circle")
-                return [
-                  {
-                    ...base,
-                    type: "circle",
-                    x: (x1 + x2) / 2,
-                    y: (y1 + y2) / 2,
-                    radiusX: Math.abs(x2 - x1) / 2,
-                    radiusY: Math.abs(y2 - y1) / 2,
-                  },
-                ];
-              if (modeRef.current === "arrow" || modeRef.current === "line")
-                return [{ ...base, type: modeRef.current, x1, y1, x2, y2 }];
-              return [];
-            })()
-          : [];
-      collaboration.sendEphemeral({
-        type: "canvas:preview",
-        roomId: roomIdForSync,
-        preview: { active: true, elements: preview },
-      });
-    }
-    scheduleRender(); // Only render if a state change occurred
-  }
-
-  // Mouseup handler.
-  function handleMouseUp(e: MouseEvent) {
-    if (
-      pointerToolActive ||
-      (isDrawingTool() && !panKeyDown && !state.isPanning)
-    )
-      return;
-    if (roomIdForSync !== null)
-      collaboration.sendEphemeral({
-        type: "canvas:preview",
-        roomId: roomIdForSync,
-        preview: { active: false, elements: [] },
-      });
-    // `ctx` is guaranteed non-null here due to the initial check in initDraw
-    const { x: worldX, y: worldY } = clientToWorld(e.clientX, e.clientY);
-    if (activeTransform) {
-      finishTransform();
-      return;
-    }
-    const isCtrlOrCmdPressed = e.ctrlKey || e.metaKey || e.shiftKey;
-
-    if (state.isPanning) {
-      state.isPanning = false;
-      canvas.style.cursor = "";
-      return;
-    }
-
-    // 2. Handle ending actions based on the current drawing mode
-    switch (modeRef.current) {
-      case "freehand":
-        if (state.isFreehandDrawing) {
-          finalizeFreehandDrawing();
-        }
-        break;
-
-      case "eraser":
-        if (state.isErasing) {
-          finalizeEraserDrawing();
-        }
-        break;
-
-      case "rect":
-      case "circle":
-      case "line":
-      case "triangle":
-      case "arrow":
-        if (state.isDrawing) {
-          finalizeDrawingMode(worldX, worldY);
-        }
-        break;
-
-      case "select":
-        if (state.isMarqueeSelecting) {
-          endMarqueeSelection(worldX, worldY, isCtrlOrCmdPressed);
-        }
-        // If it was a single click in select mode (not marquee), no action needed here
-        break;
-
-      case "text":
-      case null:
-        // No specific mouseup action for these modes
-        break;
+      case "canvas:batch":
+        if (Array.isArray(data.operations))
+          data.operations.forEach(applyOperation);
+        return;
+      case "canvas:create":
+      case "canvas:update":
+      case "canvas:delete":
+        applyOperation(data);
+        return;
+      case "canvas:preview":
+        showRemotePreview(Number(data.userId), data.preview);
+        return;
+      case "presence:leave":
+        showRemotePreview(Number(data.userId), null);
+        emitCanvasEvent("presence", data);
+        return;
+      case "presence:update":
+        emitCanvasEvent("presence", data);
+        return;
+      case "room:access-denied":
+        emitCanvasEvent("access-denied", null);
+        return;
+      case "chat":
+        // Written by clients from before canvas operations existed.
+        if (isRenderable(data.message))
+          setLocalElement(data.message.id, data.message);
+        return;
+      case "ai":
+        onAiMessage(data.message);
     }
   }
 
-  // Helper for finalizing freehand drawing
-  function finalizeFreehandDrawing() {
-    state.isFreehandDrawing = false;
-    if (state.freehandPoints.length > 0) {
-      // Only add if points exist
-      const newShape: Shape = {
-        id: crypto.randomUUID(),
-        type: "freehand",
-        points: freehandBuilder.getPoints(),
-        strokeColor: strokeColorRef.current,
-        strokeWidth: strokeWidthRef.current,
-      };
-      state.shapes.push(newShape);
-      setSceneElement(newShape);
-      sendShapeMessage(newShape);
-    }
-    state.freehandPoints = [];
-    freehandBuilder.clear();
-    scheduleRender();
-  }
+  // --------------------------------------------------
+  // Live previews and cursors
+  // --------------------------------------------------
+  let previewSentAt = 0;
+  let presenceSentAt = 0;
+  let previewShared = false;
 
-  // Helper for finalizing eraser drawing
-  function finalizeEraserDrawing() {
-    state.isErasing = false;
-    const trajectory = state.eraserPoints.slice();
-    const precise = activePointerTool === "precision-eraser";
-    state.eraserPoints = [];
-    if (trajectory.length) eraseAlongPath(trajectory, precise);
-    scheduleRender();
-  }
-
-  function eraseAlongPath(trajectory: Point[], precise: boolean) {
-    const radius = (strokeWidthRef.current * 5) / state.scale;
-    const origin = trajectory[0]!;
-    const maxDistanceFromStart = Math.max(
-      ...trajectory.map((point) =>
-        Math.hypot(point.x - origin.x, point.y - origin.y),
-      ),
-    );
-    const bounds = {
-      minX: Math.min(...trajectory.map((p) => p.x)) - radius,
-      minY: Math.min(...trajectory.map((p) => p.y)) - radius,
-      maxX: Math.max(...trajectory.map((p) => p.x)) + radius,
-      maxY: Math.max(...trajectory.map((p) => p.y)) + radius,
-    };
-    const intersecting = scene
-      .query(bounds)
-      .filter((shape) => sweptIntersects(shape, trajectory, radius));
-    // A click erases only the topmost hit. A drag continues to erase every
-    // object crossed by the swept eraser path.
-    const candidates =
-      maxDistanceFromStart <= Math.max(6 / state.scale, radius * 0.35)
-        ? intersecting.slice(-1)
-        : intersecting;
-    const shapeIndexes = new Map(
-      state.shapes.map((shape, index) => [shape.id, index]),
-    );
-    const historyChanges: ElementChange[] = [];
-    const replacements = new Map<string, Shape[]>();
-    const deletions = new Set<string>();
-    for (const candidate of candidates) {
-      const shape = candidate as unknown as Shape;
-      const index = shapeIndexes.get(shape.id);
-      if (index === undefined || deletions.has(shape.id)) continue;
-      if (precise && shape.type === "freehand") {
-        const pieces = splitFreehand(
-          shape.points,
-          trajectory,
-          radius,
-          shape.strokeWidth,
-        );
-        const orderedPieces = pieces.map((points, part) => ({
-          ...shape,
-          id: crypto.randomUUID(),
-          points,
-          order: index + (part + 1) / (pieces.length + 1),
-        })) as Shape[];
-        if (historyChanges.length + 1 + orderedPieces.length > 100) {
-          window.dispatchEvent(
-            new CustomEvent("canvas:persistence-error", {
-              detail: "This stroke produced too many pieces to erase safely",
-            }),
-          );
-          continue;
-        }
-        historyChanges.push({
-          id: shape.id,
-          before: shape as unknown as CanvasElement,
-          after: null,
-        });
-        for (const element of orderedPieces)
-          historyChanges.push({
-            id: element.id,
-            before: null,
-            after: element as unknown as CanvasElement,
-          });
-        deletions.add(shape.id);
-        replacements.set(shape.id, orderedPieces);
-      } else {
-        historyChanges.push({
-          id: shape.id,
-          before: shape as unknown as CanvasElement,
-          after: null,
-        });
-        deletions.add(shape.id);
-      }
-    }
-    if (!deletions.size) return;
-    if (historyChanges.length > 100) {
-      window.dispatchEvent(
-        new CustomEvent("canvas:persistence-error", {
-          detail: "Erase fewer objects at once",
-        }),
-      );
-      return;
-    }
-    const next: Shape[] = [];
-    for (const shape of state.shapes) {
-      if (!deletions.has(shape.id)) next.push(shape);
-      else next.push(...(replacements.get(shape.id) ?? []));
-    }
-    state.shapes = next;
-    for (const id of deletions) scene.delete(id);
-    for (const pieces of replacements.values())
-      for (const piece of pieces) setSceneElement(piece);
-    state.selectedShapeIds = state.selectedShapeIds.filter(
-      (id) => !deletions.has(id),
-    );
-    renderer.invalidateScene();
-    persistHistory({ label: "Erase", changes: historyChanges }, "push");
-  }
-
-  // Helper for finalizing regular shape drawing
-  function finalizeDrawingMode(finalX: number, finalY: number) {
-    state.isDrawing = false;
-    let newShape: Shape | null = null;
-
-    switch (modeRef.current) {
-      case "rect":
-        newShape = {
-          id: crypto.randomUUID(),
-          type: "rectangle",
-          x: state.startX,
-          y: state.startY,
-          width: finalX - state.startX,
-          height: finalY - state.startY,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        break;
-      case "circle":
-        const centerX = (state.startX + finalX) / 2;
-        const centerY = (state.startY + finalY) / 2;
-        newShape = {
-          id: crypto.randomUUID(),
-          type: "circle",
-          x: centerX,
-          y: centerY,
-          radiusX: Math.abs(finalX - state.startX) / 2,
-          radiusY: Math.abs(finalY - state.startY) / 2,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        break;
-      case "line":
-        newShape = {
-          id: crypto.randomUUID(),
-          type: "line",
-          x1: state.startX,
-          y1: state.startY,
-          x2: finalX,
-          y2: finalY,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        break;
-      case "triangle":
-        const dx = finalX - state.startX;
-        const dy = finalY - state.startY;
-        const midX = (state.startX + finalX) / 2;
-        const midY = (state.startY + finalY) / 2;
-        const thirdX = midX - dy * (Math.sqrt(3) / 2);
-        const thirdY = midY + dx * (Math.sqrt(3) / 2);
-        newShape = {
-          id: crypto.randomUUID(),
-          type: "triangle",
-          x1: state.startX,
-          y1: state.startY,
-          x2: finalX,
-          y2: finalY,
-          x3: thirdX,
-          y3: thirdY,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        break;
-      case "arrow":
-        newShape = {
-          id: crypto.randomUUID(),
-          type: "arrow",
-          x1: state.startX,
-          y1: state.startY,
-          x2: finalX,
-          y2: finalY,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        break;
-    }
-
-    if (newShape) {
-      state.shapes.push(newShape);
-      setSceneElement(newShape);
-      sendShapeMessage(newShape);
-    }
-    state.currentX = undefined;
-    state.currentY = undefined;
-    scheduleRender();
-  }
-
-  // Helper for ending marquee selection
-  function endMarqueeSelection(
-    worldX: number,
-    worldY: number,
-    isCtrlOrCmdPressed: boolean,
-  ) {
-    if (!ctx) return;
-    state.isMarqueeSelecting = false;
-
-    const rectX = Math.min(state.marqueeStartX, worldX);
-    const rectY = Math.min(state.marqueeStartY, worldY);
-    const rectWidth = Math.abs(worldX - state.marqueeStartX);
-    const rectHeight = Math.abs(worldY - state.marqueeStartY);
-
-    const marqueeBounds = {
-      x: rectX,
-      y: rectY,
-      width: rectWidth,
-      height: rectHeight,
-    };
-
-    // Clear existing selections IF Ctrl/Cmd was NOT pressed (for new marquee selection)
-    if (!isCtrlOrCmdPressed) {
-      state.selectedShapeIds = [];
-    }
-
-    // Add shapes that intersect with the marquee selection
-    scene
-      .query({
-        minX: marqueeBounds.x,
-        minY: marqueeBounds.y,
-        maxX: marqueeBounds.x + marqueeBounds.width,
-        maxY: marqueeBounds.y + marqueeBounds.height,
-      })
-      .forEach((shape) => {
-        const shapeBounds = getShapeBounds(ctx, shape as unknown as Shape);
-        if (shapeBounds) {
-          // Check for intersection between marqueeBounds and shapeBounds
-          if (
-            marqueeBounds.x < shapeBounds.x + shapeBounds.width &&
-            marqueeBounds.x + marqueeBounds.width > shapeBounds.x &&
-            marqueeBounds.y < shapeBounds.y + shapeBounds.height &&
-            marqueeBounds.y + marqueeBounds.height > shapeBounds.y
-          ) {
-            // Only add if not already selected (important for Ctrl/Cmd mode)
-            if (!state.selectedShapeIds.includes(shape.id)) {
-              state.selectedShapeIds.push(shape.id);
-            }
+  function sharePreview(elements: CanvasElement[]) {
+    if (!elements.length || elements.length > 60) return;
+    const now = Date.now();
+    if (now - previewSentAt < PREVIEW_INTERVAL_MS) return;
+    previewSentAt = now;
+    previewShared = true;
+    collaboration.sendEphemeral({
+      type: "canvas:preview",
+      roomId,
+      preview: {
+        active: true,
+        elements: elements.map((element) => {
+          // Everyone already has the picture; only its position changes.
+          if (element.type === "image") return { ...element, src: undefined };
+          if (element.type === "freehand" && element.points.length > 800) {
+            const stride = Math.ceil(element.points.length / 800);
+            return {
+              ...element,
+              points: element.points.filter(
+                (_, index, all) =>
+                  index % stride === 0 || index === all.length - 1,
+              ),
+            };
           }
-        }
-      });
-
-    // Reset marquee coordinates
-    state.marqueeStartX = 0;
-    state.marqueeStartY = 0;
-    state.marqueeCurrentX = 0;
-    state.marqueeCurrentY = 0;
-
-    scheduleRender(); // Rerender to show new selections
+          return element;
+        }),
+      },
+    });
   }
 
-  // Wheel (zoom) handler.
-  function handleWheel(e: WheelEvent) {
-    e.preventDefault();
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
-      cancelZoomAnimation();
-      state.offsetY -= e.deltaY;
-    } else if (e.ctrlKey || e.metaKey) {
-      zoomAtPointer(e);
-    } else if (e.shiftKey) {
-      cancelZoomAnimation();
-      state.offsetX -= e.deltaY || e.deltaX;
-    } else {
-      // Plain two-finger trackpad scrolling must never alter zoom.
-      cancelZoomAnimation();
-      state.offsetX -= e.deltaX;
-      state.offsetY -= e.deltaY;
+  /** Call after saving, so others never see the old position flash back. */
+  function endSharedPreview() {
+    if (!previewShared) return;
+    previewShared = false;
+    collaboration.sendEphemeral({
+      type: "canvas:preview",
+      roomId,
+      preview: { active: false, elements: [] },
+    });
+  }
+
+  function showRemotePreview(
+    userId: number,
+    preview: {
+      active?: boolean;
+      elements?: unknown[];
+      draw?: unknown;
+      speed?: unknown;
+    } | null,
+  ) {
+    if (typeof preview?.draw === "string")
+      expectTrace(preview.draw, preview.speed);
+    const existing = remotePreviews.get(userId);
+    if (existing) clearTimeout(existing.expires);
+    remotePreviews.delete(userId);
+    if (preview?.active && Array.isArray(preview.elements)) {
+      const elements = preview.elements.filter(isRenderable).map((element) => {
+        const saved = scene.get(element.id);
+        return element.type === "image" && saved?.type === "image"
+          ? { ...element, src: saved.src }
+          : element;
+      });
+      remotePreviews.set(userId, {
+        elements,
+        // In case the closing message is lost with the sender's connection.
+        expires: setTimeout(() => showRemotePreview(userId, null), 6000),
+      });
     }
     scheduleRender();
   }
 
-  function zoomAtPointer(e: WheelEvent) {
-    const rect = canvas.getBoundingClientRect();
-    animateZoomBy(
-      Math.exp(-e.deltaY * 0.03),
-      e.clientX - rect.left,
-      e.clientY - rect.top,
-    );
+  function sharePresence(point: Point | null) {
+    const now = Date.now();
+    if (point && now - presenceSentAt < PREVIEW_INTERVAL_MS) return;
+    presenceSentAt = now;
+    collaboration.sendEphemeral({
+      type: "presence:update",
+      roomId,
+      presence: point
+        ? { x: point.x, y: point.y, active: true }
+        : { active: false },
+    });
   }
 
-  function animateZoomBy(factor: number, screenX: number, screenY: number) {
-    const baseScale = zoomAnimationFrame ? zoomAnimationTarget : state.scale;
-    animateZoomAt(baseScale * factor, screenX, screenY);
+  // --------------------------------------------------
+  // Camera
+  // --------------------------------------------------
+  let cameraFrame = 0;
+  let zoomTarget: { zoom: number; x: number; y: number } | null = null;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function stopCamera() {
+    cancelAnimationFrame(cameraFrame);
+    cameraFrame = 0;
+    zoomTarget = null;
   }
 
-  function animateZoomAt(
-    requestedScale: number,
-    screenX: number,
-    screenY: number,
-  ) {
-    cancelZoomAnimation();
-    const fromScale = state.scale;
-    const targetScale = Math.max(
-      MIN_CANVAS_ZOOM,
-      Math.min(MAX_CANVAS_ZOOM, requestedScale),
-    );
-    if (Math.abs(targetScale - fromScale) < 0.0001) return;
-    const worldX = (screenX - state.offsetX) / fromScale;
-    const worldY = (screenY - state.offsetY) / fromScale;
-    const startTime = performance.now();
-    const duration = 180;
-    zoomAnimationTarget = targetScale;
+  function clampZoom(zoom: number) {
+    return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  }
 
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / duration);
-      const eased = 1 - (1 - progress) ** 3;
-      state.scale = fromScale + (targetScale - fromScale) * eased;
-      state.offsetX = screenX - worldX * state.scale;
-      state.offsetY = screenY - worldY * state.scale;
+  /** Eases toward a zoom level. Repeated calls extend the same motion. */
+  function zoomTo(zoom: number, x: number, y: number) {
+    const running = !!zoomTarget;
+    if (!running) stopCamera();
+    zoomTarget = { zoom: clampZoom(zoom), x, y };
+    if (running) return;
+    const step = () => {
+      if (!zoomTarget) return;
+      const ratio = zoomTarget.zoom / camera.zoom;
+      const done = Math.abs(ratio - 1) < 0.002 || reducedMotion.matches;
+      camera.zoomAt(zoomTarget.x, zoomTarget.y, done ? ratio : ratio ** 0.3);
       scheduleRender();
-      if (progress < 1) zoomAnimationFrame = requestAnimationFrame(step);
-      else {
-        state.scale = targetScale;
-        zoomAnimationFrame = 0;
-      }
+      if (done) stopCamera();
+      else cameraFrame = requestAnimationFrame(step);
     };
-    zoomAnimationFrame = requestAnimationFrame(step);
-  }
-
-  function cancelZoomAnimation() {
-    if (zoomAnimationFrame) cancelAnimationFrame(zoomAnimationFrame);
-    zoomAnimationFrame = 0;
-    zoomAnimationTarget = state.scale;
-  }
-
-  function zoomAtScreenPoint(
-    mouseX: number,
-    mouseY: number,
-    requestedScale: number,
-  ) {
-    cancelZoomAnimation();
-    const nextScale = Math.max(
-      MIN_CANVAS_ZOOM,
-      Math.min(MAX_CANVAS_ZOOM, requestedScale),
-    );
-    const worldX = (mouseX - state.offsetX) / state.scale;
-    const worldY = (mouseY - state.offsetY) / state.scale;
-    state.offsetX = mouseX - worldX * nextScale;
-    state.offsetY = mouseY - worldY * nextScale;
-    state.scale = nextScale;
-  }
-
-  function handleGestureStart(event: Event) {
-    event.preventDefault();
-    cancelZoomAnimation();
-    safariGestureStartScale = state.scale;
-  }
-
-  function handleGestureChange(event: Event) {
-    event.preventDefault();
-    const gesture = event as Event & {
-      scale: number;
-      clientX?: number;
-      clientY?: number;
-    };
-    if (safariGestureStartScale === null) safariGestureStartScale = state.scale;
-    const rect = canvas.getBoundingClientRect();
-    const x = Number.isFinite(gesture.clientX)
-      ? gesture.clientX! - rect.left
-      : rect.width / 2;
-    const y = Number.isFinite(gesture.clientY)
-      ? gesture.clientY! - rect.top
-      : rect.height / 2;
-    zoomAtScreenPoint(
-      x,
-      y,
-      safariGestureStartScale * Math.pow(gesture.scale, 6),
-    );
-    scheduleRender();
-  }
-
-  function handleGestureEnd() {
-    safariGestureStartScale = null;
-  }
-
-  function setZoom(zoom: number) {
-    const rect = canvas.getBoundingClientRect();
-    animateZoomAt(zoom, rect.width / 2, rect.height / 2);
+    step();
   }
 
   function zoomBy(factor: number) {
-    const baseScale = zoomAnimationFrame ? zoomAnimationTarget : state.scale;
-    setZoom(baseScale * factor);
+    zoomTo(
+      (zoomTarget?.zoom ?? camera.zoom) * factor,
+      canvas.clientWidth / 2,
+      canvas.clientHeight / 2,
+    );
+  }
+
+  function moveCamera(center: Point, zoom: number, animate = true) {
+    stopCamera();
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const from = {
+      ...camera.screenToWorld(width / 2, height / 2),
+      zoom: camera.zoom,
+    };
+    const started = performance.now();
+    const duration = animate && !reducedMotion.matches ? 260 : 0;
+    const step = () => {
+      const t = duration
+        ? Math.min(1, (performance.now() - started) / duration)
+        : 1;
+      const eased = 1 - (1 - t) ** 3;
+      camera.zoom = from.zoom * (zoom / from.zoom) ** eased;
+      camera.x =
+        width / 2 - (from.x + (center.x - from.x) * eased) * camera.zoom;
+      camera.y =
+        height / 2 - (from.y + (center.y - from.y) * eased) * camera.zoom;
+      scheduleRender();
+      cameraFrame = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    step();
+  }
+
+  function zoomToFit(selectionOnly = false, animate = true) {
+    zoomToBounds(
+      selectionOnly && selectedIds.length
+        ? unionBounds(selectedElements().map(boundsOf))
+        : scene.contentBounds(),
+      selectionOnly ? 2 : 1,
+      animate,
+    );
+  }
+
+  function zoomToBounds(
+    bounds: ReturnType<typeof unionBounds> | undefined,
+    maxZoom: number,
+    animate = true,
+  ) {
+    if (!bounds) {
+      moveCamera({ x: 0, y: 0 }, 1, animate);
+      return;
+    }
+    // Leaves room for the toolbars around the edge.
+    const width = Math.max(120, canvas.clientWidth - 160);
+    const height = Math.max(120, canvas.clientHeight - 220);
+    moveCamera(
+      {
+        x: (bounds.minX + bounds.maxX) / 2,
+        y: (bounds.minY + bounds.maxY) / 2,
+      },
+      clampZoom(
+        Math.min(
+          maxZoom,
+          width / Math.max(1, bounds.maxX - bounds.minX),
+          height / Math.max(1, bounds.maxY - bounds.minY),
+        ),
+      ),
+      animate,
+    );
   }
 
   function setViewportCenter(x: number, y: number) {
-    cancelZoomAnimation();
-    const rect = canvas.getBoundingClientRect();
-    state.offsetX = rect.width / 2 - x * state.scale;
-    state.offsetY = rect.height / 2 - y * state.scale;
+    moveCamera({ x, y }, camera.zoom, false);
+  }
+
+  let saveViewTimer: ReturnType<typeof setTimeout> | undefined;
+  function saveView() {
+    clearTimeout(saveViewTimer);
+    try {
+      const { x, y, zoom } = camera;
+      localStorage.setItem(viewKey, JSON.stringify({ x, y, zoom }));
+    } catch {
+      // Storage can be full or blocked; the view just is not remembered.
+    }
+  }
+  function saveViewSoon() {
+    clearTimeout(saveViewTimer);
+    saveViewTimer = setTimeout(saveView, 500);
+  }
+
+  function restoreView() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(viewKey) ?? "null");
+      if ([saved?.x, saved?.y, saved?.zoom].every(Number.isFinite)) {
+        camera.x = saved.x;
+        camera.y = saved.y;
+        camera.zoom = clampZoom(saved.zoom);
+        const content = scene.contentBounds();
+        const view = camera.viewport(canvas.clientWidth, canvas.clientHeight);
+        if (!content || intersects(content, view)) return;
+      }
+    } catch {
+      // Fall through to showing everything.
+    }
+    zoomToFit(false, false);
+  }
+
+  function handleWheel(event: WheelEvent) {
+    event.preventDefault();
+    const unit =
+      event.deltaMode === 1
+        ? 16
+        : event.deltaMode === 2
+          ? canvas.clientHeight
+          : 1;
+    const dx = event.deltaX * unit;
+    const dy = event.deltaY * unit;
+    if (event.ctrlKey || event.metaKey) {
+      const { x, y } = toScreen(event);
+      if (Math.abs(dy) >= 40)
+        // A mouse wheel notch: one fixed, eased step.
+        zoomTo(
+          (zoomTarget?.zoom ?? camera.zoom) * (dy > 0 ? 1 / 1.2 : 1.2),
+          x,
+          y,
+        );
+      else {
+        // A trackpad pinch already arrives smoothly.
+        stopCamera();
+        camera.zoomAt(x, y, Math.exp(-dy * 0.01));
+      }
+    } else {
+      stopCamera();
+      if (event.shiftKey && !dx) camera.pan(-dy, 0);
+      else camera.pan(-dx, -dy);
+    }
     scheduleRender();
   }
 
-  function resetView(fallback?: Point) {
-    cancelZoomAnimation();
-    const items = scene.all();
-    const bounds = items.map(boundsOf);
-    const center = bounds.length
-      ? {
-          x:
-            (Math.min(...bounds.map((box) => box.minX)) +
-              Math.max(...bounds.map((box) => box.maxX))) /
-            2,
-          y:
-            (Math.min(...bounds.map((box) => box.minY)) +
-              Math.max(...bounds.map((box) => box.maxY))) /
-            2,
-        }
-      : (fallback ?? { x: 0, y: 0 });
-    const rect = canvas.getBoundingClientRect();
-    state.scale = 1;
-    zoomAnimationTarget = 1;
-    state.offsetX = rect.width / 2 - center.x;
-    state.offsetY = rect.height / 2 - center.y;
+  // Safari reports trackpad pinches through its own gesture events.
+  let safariZoom = 1;
+  function handleGestureStart(event: Event) {
+    event.preventDefault();
+    stopCamera();
+    safariZoom = camera.zoom;
+  }
+  function handleGestureChange(event: Event) {
+    event.preventDefault();
+    // On touch screens the pointer events below handle pinching.
+    if (touches.size) return;
+    const { scale, clientX, clientY } = event as Event & {
+      scale: number;
+      clientX: number;
+      clientY: number;
+    };
+    const { x, y } = toScreen({ clientX, clientY });
+    camera.zoomAt(x, y, (safariZoom * scale) / camera.zoom);
     scheduleRender();
   }
 
   // --------------------------------------------------
-  // Double-click for text input.
+  // Elements
   // --------------------------------------------------
-  function handleDoubleClick(e: MouseEvent) {
-    if (modeRef.current !== "text") return;
+  function toScreen(event: { clientX: number; clientY: number }): Point {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
 
-    // If a text input session is already active, clean it up first.
-    if (activeTextCleanup) {
-      activeTextCleanup();
-    }
+  function toWorld(event: { clientX: number; clientY: number }): Point {
+    const { x, y } = toScreen(event);
+    return camera.screenToWorld(x, y);
+  }
 
-    const { x: worldX, y: worldY } = clientToWorld(e.clientX, e.clientY);
-    state.textPreview = { x: worldX, y: worldY, text: "", showCursor: true };
+  function viewCenter(): Point {
+    return camera.screenToWorld(
+      canvas.clientWidth / 2,
+      canvas.clientHeight / 2,
+    );
+  }
+
+  function selectedElements() {
+    return selectedIds
+      .map((id) => scene.get(id))
+      .filter((element): element is CanvasElement => !!element);
+  }
+
+  function select(ids: Iterable<string>) {
+    selectedIds = [...new Set(ids)];
     scheduleRender();
+  }
 
-    function updateText(newText: string) {
-      if (state.textPreview) {
-        state.textPreview.text = newText;
-        scheduleRender();
-      }
+  function setMode(mode: DrawingMode) {
+    if (readOnly && mode !== "select" && mode !== "hand") return;
+    cancelGesture();
+    textEditor.commit();
+    modeRef.current = mode;
+    hoverTarget(lastPointer);
+    if (mode !== "select" && mode !== "hand") select([]);
+    updateCursor();
+    emitCanvasEvent("tool-change", mode);
+    scheduleRender();
+  }
+
+  /** Style for a new element, leaving out what does not apply to its type. */
+  function newStyle(type: CanvasElement["type"]) {
+    const style = { ...DEFAULT_STYLE, ...styleRef.current };
+    return {
+      strokeColor: style.strokeColor,
+      ...(type === "text"
+        ? { fontSize: style.fontSize }
+        : { strokeWidth: style.strokeWidth }),
+      ...(style.opacity < 1 ? { opacity: style.opacity } : {}),
+      ...(style.strokeStyle !== "solid" &&
+      type !== "text" &&
+      type !== "freehand"
+        ? { strokeStyle: style.strokeStyle }
+        : {}),
+      ...(style.fillColor && ["rectangle", "circle", "triangle"].includes(type)
+        ? { fillColor: style.fillColor }
+        : {}),
+    };
+  }
+
+  /** Adds elements on top, saves them and optionally selects them. */
+  function insert(
+    label: string,
+    elements: CanvasElement[],
+    { selectAfter = true }: { selectAfter?: boolean } = {},
+  ) {
+    const top = scene.nextTopOrder();
+    const changes = elements.map((element, index): ElementChange => ({
+      id: element.id,
+      before: null,
+      after: { ...element, order: top + index },
+    }));
+    if (!commit(label, changes)) return false;
+    if (selectAfter) select(changes.map((change) => change.id));
+    return true;
+  }
+
+  function attachOptions() {
+    return { tolerance: 14 / camera.zoom, disabled: modifiers.command };
+  }
+
+  /**
+   * Connectors moved without any of their shapes: arrows attach to whatever
+   * their ends are on now, and the curved lines of diagrams let go.
+   */
+  function settleConnector(
+    element: CanvasElement,
+    moving: { has(id: string): boolean; size: number },
+    snap = true,
+  ) {
+    const shapes = attachedTo(element);
+    if (shapes.some((id) => moving.has(id))) return element;
+    if (element.type === "arrow" && (shapes.length || moving.size === 1))
+      return attachArrow(element, scene, { ...attachOptions(), snap });
+    return detach(element);
+  }
+
+  function buildShape(draw: Extract<Gesture, { kind: "draw" }>) {
+    let { start, current: end } = draw;
+    const { mode } = draw;
+    if (mode === "line" || mode === "arrow") {
+      if (modifiers.shift) end = snapAngle(start, end);
+      const line = {
+        ...newStyle(mode),
+        id: "",
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+      };
+      // Plain lines are for sketching, so only arrows attach to shapes.
+      return mode === "arrow"
+        ? attachArrow({ ...line, type: "arrow" }, scene, attachOptions())
+        : ({ ...line, type: "line" } satisfies CanvasElement);
     }
-
-    function toggleCursor() {
-      if (state.textPreview) {
-        state.textPreview.showCursor = !state.textPreview.showCursor;
-        scheduleRender();
-      }
+    if (modifiers.shift) {
+      const size = Math.max(
+        Math.abs(end.x - start.x),
+        Math.abs(end.y - start.y),
+      );
+      end = {
+        x: start.x + (end.x < start.x ? -size : size),
+        y: start.y + (end.y < start.y ? -size : size),
+      };
     }
+    if (modifiers.alt)
+      start = { x: start.x * 2 - end.x, y: start.y * 2 - end.y };
+    const x = Math.min(start.x, end.x);
+    const y = Math.min(start.y, end.y);
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+    if (mode === "rect")
+      return {
+        ...newStyle("rectangle"),
+        id: "",
+        type: "rectangle",
+        x,
+        y,
+        width,
+        height,
+      } satisfies CanvasElement;
+    if (mode === "circle")
+      return {
+        ...newStyle("circle"),
+        id: "",
+        type: "circle",
+        x: x + width / 2,
+        y: y + height / 2,
+        radiusX: width / 2,
+        radiusY: height / 2,
+      } satisfies CanvasElement;
+    return {
+      ...newStyle("triangle"),
+      id: "",
+      type: "triangle",
+      x1: x + width / 2,
+      y1: y,
+      x2: x + width,
+      y2: y + height,
+      x3: x,
+      y3: y + height,
+    } satisfies CanvasElement;
+  }
 
-    const cursorInterval = setInterval(toggleCursor, 500);
+  // --------------------------------------------------
+  // Text
+  // --------------------------------------------------
+  const textEditor = new TextEditor(canvas, camera, (element, content) => {
+    const existing = scene.get(element.id);
+    if (existing) {
+      if (!content)
+        commit("Delete text", [
+          { id: element.id, before: existing, after: null },
+        ]);
+      else if (content !== element.content)
+        commit("Edit text", [
+          {
+            id: element.id,
+            before: existing,
+            after: { ...(existing as TextElement), content },
+          },
+        ]);
+    } else if (content) insert("Add text", [{ ...element, content }]);
+    scheduleRender();
+  });
 
-    // pressing Enter inserts a newline.
-    function handleKeydown(event: KeyboardEvent) {
-      if (!state.textPreview) return;
-      if (event.key === "Enter") {
-        updateText(state.textPreview.text + "\n");
-        event.preventDefault();
-      } else if (event.key === "Backspace") {
-        updateText(state.textPreview.text.slice(0, -1));
-      } else if (event.key.length === 1) {
-        // This condition is good for single character keys
-        updateText(state.textPreview.text + event.key);
-      }
+  function editText(element: TextElement) {
+    if (readOnly) return;
+    select([element.id]);
+    textEditor.open(element);
+    renderer.invalidateScene();
+    scheduleRender();
+  }
+
+  function startText(point: Point) {
+    const { fontSize } = styleRef.current;
+    textEditor.open({
+      ...newStyle("text"),
+      id: crypto.randomUUID(),
+      type: "text",
+      x: point.x,
+      // The click lands in the middle of the first line.
+      y: point.y + fontSize * 0.35,
+      content: "",
+    });
+    if (!settingsRef.current.keepTool) {
+      modeRef.current = "select";
+      emitCanvasEvent("tool-change", "select");
+      updateCursor();
     }
+    scheduleRender();
+  }
 
-    // This mousedown listener cancels the text input (saving the text) if the user clicks elsewhere.
-    function handleTextCancel(e: MouseEvent) {
-      cleanup(); // Calls the inner cleanup function
-    }
+  // --------------------------------------------------
+  // Pointer input
+  // --------------------------------------------------
+  function toolPoint(event: PointerEvent): ToolPoint {
+    return {
+      ...toWorld(event),
+      pressure:
+        event.pointerType === "mouse"
+          ? 0.5
+          : Math.max(0.05, event.pressure || 0.5),
+      time: event.timeStamp,
+    };
+  }
 
-    function cleanup() {
-      clearInterval(cursorInterval);
-      // Finalize the text if any non-empty content exists.
-      if (state.textPreview && state.textPreview.text.trim().length > 0) {
-        const newShape: Shape = {
-          id: crypto.randomUUID(),
-          type: "text",
-          x: state.textPreview.x,
-          y: state.textPreview.y,
-          content: state.textPreview.text,
-          strokeColor: strokeColorRef.current,
-          strokeWidth: strokeWidthRef.current,
-        };
-        state.shapes.push(newShape);
-        setSceneElement(newShape);
-        sendShapeMessage(newShape);
+  function handlePointerDown(event: PointerEvent) {
+    const point = toWorld(event);
+    lastPointer = point;
+    modifiers.shift = event.shiftKey;
+    modifiers.alt = event.altKey;
+    modifiers.command = event.metaKey || event.ctrlKey;
+    hoveredTarget = null;
+    if (document.activeElement instanceof HTMLElement && !textEditor.editingId)
+      document.activeElement.blur();
+
+    if (event.pointerType === "touch") {
+      touches.set(event.pointerId, toScreen(event));
+      canvas.setPointerCapture(event.pointerId);
+      if (touches.size === 2) {
+        // The first finger was the start of a pinch, not a stroke.
+        cancelGesture();
+        stopCamera();
+        gesture = { kind: "pinch" };
+        return;
       }
-      state.textPreview = undefined;
-      document.removeEventListener("keydown", handleKeydown);
-      canvas.removeEventListener("mousedown", handleTextCancel);
+      if (touches.size > 2) return;
+    } else if (event.pointerType === "pen") penSeen = true;
+    if (gesture) return;
+    if (textEditor.commit()) return;
+    // The first click only completes a plot that is still being drawn.
+    if (event.button === 0 && skipTraces()) return;
+    flushLiveEdit();
+    canvas.setPointerCapture(event.pointerId);
+
+    const mode = modeRef.current;
+    const screen = toScreen(event);
+    if (
+      event.button === 1 ||
+      event.button === 2 ||
+      (event.button === 0 &&
+        (spaceDown ||
+          mode === "hand" ||
+          // With a stylus in use, a finger or palm only moves the canvas.
+          (penSeen && event.pointerType === "touch")))
+    ) {
+      event.preventDefault();
+      stopCamera();
+      gesture = {
+        kind: "pan",
+        last: screen,
+        origin: screen,
+        moved: false,
+        button: event.button,
+      };
+    } else if (event.button !== 0) return;
+    else if (mode === "select" && overMathPreview(point))
+      gesture = { kind: "place-plot", last: point };
+    else if (mode === "select" || readOnly) startSelect(event, point);
+    else if (mode === "freehand") {
+      freehand.clear();
+      freehand.add(toolPoint(event), event.pointerType);
+      gesture = { kind: "freehand" };
+    } else if (mode === "eraser" || mode === "precision-eraser") {
+      gesture = {
+        kind: "erase",
+        path: [point],
+        hits: new Set(),
+        precise: mode === "precision-eraser",
+      };
+      const top = eraseHits([point]).at(-1);
+      if (top) gesture.hits.add(top.id);
+    } else if (mode === "text") gesture = { kind: "text" };
+    else if (SHAPE_MODES.includes(mode))
+      gesture = {
+        kind: "draw",
+        mode: mode as ShapeMode,
+        start: point,
+        current: point,
+      };
+    updateCursor(event);
+    scheduleRender();
+  }
+
+  function overMathPreview({ x, y }: Point) {
+    if (!mathPreview) return false;
+    const reach = 10 / camera.zoom;
+    const { minX, minY, maxX, maxY } = boundsOf(mathPreview);
+    return (
+      x > minX - reach &&
+      x < maxX + reach &&
+      y > minY - reach &&
+      y < maxY + reach
+    );
+  }
+
+  function hitAt(point: Point, touch: boolean) {
+    return scene.hit(point.x, point.y, (touch ? 14 : 6) / camera.zoom);
+  }
+
+  function withGroup(ids: Iterable<string>) {
+    const groups = new Set<string>();
+    const result = new Set(ids);
+    for (const id of result) {
+      const groupId = scene.get(id)?.groupId;
+      if (groupId) groups.add(groupId);
+    }
+    if (groups.size)
+      for (const element of scene.all())
+        if (element.groupId && groups.has(element.groupId))
+          result.add(element.id);
+    return [...result];
+  }
+
+  function startSelect(event: PointerEvent, point: Point) {
+    const touch = event.pointerType === "touch";
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    const frame = selectionFrame(selectedElements());
+    const handle =
+      frame && !readOnly
+        ? hitFrameHandle(frame, point, camera.zoom, touch)
+        : null;
+    if (handle) {
+      startTransform(
+        handle === "rotate"
+          ? "rotate"
+          : handle === "start" || handle === "end"
+            ? "endpoint"
+            : handle === "middle"
+              ? "bend"
+              : "resize",
+        point,
+        handle,
+      );
+      return;
+    }
+    const hit = hitAt(point, touch);
+    if (hit) {
+      const alreadySelected = selectedIds.includes(hit.id);
+      const ids = withGroup([hit.id]);
+      if (additive) {
+        select(
+          alreadySelected
+            ? selectedIds.filter((id) => !ids.includes(id))
+            : [...selectedIds, ...ids],
+        );
+        if (alreadySelected) return;
+      } else if (!alreadySelected) select(ids);
+      startTransform("move", point, null, alreadySelected ? ids : null);
+    } else if (frame && !additive && frameContains(frame, point))
+      // Hollow shapes can be dragged by their inside once they are selected.
+      startTransform("move", point, null, []);
+    else {
+      gesture = {
+        kind: "marquee",
+        start: point,
+        current: point,
+        base: additive ? selectedIds : [],
+      };
+      if (!additive) select([]);
+    }
+  }
+
+  function startTransform(
+    action: Transform["action"],
+    start: Point,
+    handle: SelectionHandle | null,
+    clickSelection: string[] | null = null,
+  ) {
+    const elements = selectedElements();
+    const frame = selectionFrame(elements);
+    if (!frame) return;
+    const duplicate = action === "move" && modifiers.alt && !readOnly;
+    const originals = new Map<string, CanvasElement>();
+    for (const element of duplicate ? copyElements(elements) : elements)
+      originals.set(element.id, element);
+    gesture = {
+      kind: "transform",
+      action,
+      handle,
+      start,
+      frame,
+      originals,
+      duplicate,
+      moved: false,
+      clickSelection,
+    };
+  }
+
+  function updateTransform(transform: Transform, point: Point) {
+    if (readOnly) return;
+    const { action, start, frame, originals, handle } = transform;
+    let dx = point.x - start.x;
+    let dy = point.y - start.y;
+    if (!transform.moved) {
+      // A slightly shaky click must not nudge the element.
+      if (Math.hypot(dx, dy) * camera.zoom < 3) return;
+      transform.moved = true;
+      if (transform.duplicate) select(originals.keys());
+    }
+    let update: (element: CanvasElement) => CanvasElement;
+    if (action === "move") {
+      if (modifiers.shift) {
+        if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+        else dx = 0;
+      }
+      update = (element) => translateElement(element, dx, dy);
+    } else if (action === "resize") {
+      const elements = [...originals.values()];
+      const fixedRatio = elements.some(({ type }) =>
+        ["text", "mathematical"].includes(type),
+      );
+      const images = elements.every(({ type }) => type === "image");
+      const target = resizeFrame(frame, handle!, start, point, {
+        proportional: fixedRatio || modifiers.shift !== images,
+        fromCenter: modifiers.alt,
+        minSize: 4 / camera.zoom,
+      });
+      update = (element) => resizeInFrame(element, frame, target);
+    } else if (action === "rotate") {
+      const angleOf = (p: Point) =>
+        Math.atan2(p.y - frame.center.y, p.x - frame.center.x);
+      let angle = angleOf(point) - angleOf(start);
+      if (modifiers.shift) {
+        const step = Math.PI / 12;
+        angle =
+          Math.round((frame.rotation + angle) / step) * step - frame.rotation;
+      }
+      update = (element) => rotateElement(element, frame.center, angle);
+    } else if (action === "bend") {
+      const tolerance = 5 / camera.zoom;
+      update = (element) =>
+        element.type === "line" || element.type === "arrow"
+          ? bendLine(element, point, scene, tolerance)
+          : element;
+    } else {
+      const end = handle as "start" | "end";
+      const anchor = frame.endpoints![end === "start" ? 1 : 0];
+      const target = modifiers.shift ? snapAngle(anchor, point) : point;
+      update = (element) => {
+        const moved = moveEndpoint(element, end, target);
+        return moved.type === "arrow"
+          ? attachArrow(moved, scene, {
+              ...attachOptions(),
+              keep: end === "start" ? "end" : "start",
+            })
+          : moved;
+      };
+    }
+    const results = new Map<string, CanvasElement>();
+    for (const [id, element] of originals)
+      results.set(
+        id,
+        action === "endpoint" || action === "bend"
+          ? update(element)
+          : settleConnector(update(element), originals),
+      );
+    transformPreviews.clear();
+    for (const [id, element] of withConnections(scene, results))
+      if (element) transformPreviews.set(id, element);
+    sharePreview([...transformPreviews.values()]);
+  }
+
+  function finishTransform(transform: Transform) {
+    // Saving works out again what follows along.
+    const results = [...transformPreviews.values()].filter(({ id }) =>
+      transform.originals.has(id),
+    );
+    transformPreviews.clear();
+    if (!transform.moved) {
+      if (transform.clickSelection) select(transform.clickSelection);
+      const [only, ...others] = selectedElements();
+      plotClicked =
+        transform.action === "move" &&
+        !readOnly &&
+        !others.length &&
+        only?.type === "mathematical";
+      return;
+    }
+    if (transform.duplicate) insert("Duplicate", results);
+    else
+      commit(
+        transform.action,
+        results
+          // Someone else may have deleted an element during the drag.
+          .filter((after) => scene.get(after.id))
+          .map((after) => ({
+            id: after.id,
+            before: transform.originals.get(after.id)!,
+            after,
+          })),
+      );
+  }
+
+  function updateMarquee(marquee: Extract<Gesture, { kind: "marquee" }>) {
+    const { start, current, base } = marquee;
+    const area = {
+      minX: Math.min(start.x, current.x),
+      minY: Math.min(start.y, current.y),
+      maxX: Math.max(start.x, current.x),
+      maxY: Math.max(start.y, current.y),
+    };
+    select([
+      ...base,
+      ...withGroup(scene.query(area).map((element) => element.id)),
+    ]);
+  }
+
+  function handlePointerMove(event: PointerEvent) {
+    const point = toWorld(event);
+    lastPointer = point;
+    modifiers.shift = event.shiftKey;
+    modifiers.alt = event.altKey;
+    modifiers.command = event.metaKey || event.ctrlKey;
+    if (event.pointerType !== "touch" || touches.size === 1)
+      sharePresence(point);
+
+    if (gesture?.kind === "pinch") {
+      const previous = touches.get(event.pointerId);
+      if (!previous || touches.size < 2) return;
+      const next = toScreen(event);
+      const other = [...touches].find(([id]) => id !== event.pointerId)![1];
+      touches.set(event.pointerId, next);
+      camera.pan((next.x - previous.x) / 2, (next.y - previous.y) / 2);
+      const distance = (p: Point) =>
+        Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
+      camera.zoomAt(
+        (next.x + other.x) / 2,
+        (next.y + other.y) / 2,
+        distance(next) / distance(previous),
+      );
       scheduleRender();
-      activeTextCleanup = null;
+      return;
     }
-
-    document.addEventListener("keydown", handleKeydown);
-    canvas.addEventListener("mousedown", handleTextCancel);
-    activeTextCleanup = cleanup; // Store the cleanup function
+    if (touches.has(event.pointerId))
+      touches.set(event.pointerId, toScreen(event));
+    if (!gesture) {
+      if (event.pointerType !== "touch") hoverTarget(point);
+      updateCursor(event);
+      return;
+    }
+    updateGesture(event, point);
   }
 
-  function selectedShapes() {
-    const selected = new Set(state.selectedShapeIds);
-    return state.shapes.filter((shape) => selected.has(shape.id));
+  function hoverTarget(point: Point | null) {
+    const { tolerance, disabled } = attachOptions();
+    const target =
+      point && !disabled && !readOnly && modeRef.current === "arrow"
+        ? (attachmentTarget(scene, point, tolerance)?.id ?? null)
+        : null;
+    if (target === hoveredTarget) return;
+    hoveredTarget = target;
+    scheduleRender();
+  }
+
+  function updateGesture(event: PointerEvent, point: Point) {
+    switch (gesture?.kind) {
+      case "pan": {
+        const screen = toScreen(event);
+        if (
+          !gesture.moved &&
+          Math.hypot(screen.x - gesture.origin.x, screen.y - gesture.origin.y) <
+            4
+        )
+          return;
+        gesture.moved = true;
+        camera.pan(screen.x - gesture.last.x, screen.y - gesture.last.y);
+        gesture.last = screen;
+        break;
+      }
+      case "freehand": {
+        const samples = event.getCoalescedEvents?.() ?? [];
+        for (const sample of samples.length ? samples : [event])
+          freehand.add(toolPoint(sample), sample.pointerType);
+        sharePreview([currentDrawing()!]);
+        break;
+      }
+      case "draw": {
+        gesture.current = point;
+        const shape = currentDrawing();
+        if (shape) sharePreview([shape]);
+        break;
+      }
+      case "erase": {
+        const last = gesture.path.at(-1)!;
+        if (Math.hypot(point.x - last.x, point.y - last.y) * camera.zoom < 2)
+          return;
+        for (const element of eraseHits([last, point]))
+          gesture.hits.add(element.id);
+        gesture.path.push(point);
+        break;
+      }
+      case "place-plot":
+        if (mathPreviewAt) {
+          mathPreviewAt = {
+            x: mathPreviewAt.x + point.x - gesture.last.x,
+            y: mathPreviewAt.y + point.y - gesture.last.y,
+          };
+          gesture.last = point;
+          refreshMathPreview();
+        }
+        break;
+      case "marquee":
+        gesture.current = point;
+        updateMarquee(gesture);
+        break;
+      case "transform":
+        updateTransform(gesture, point);
+        break;
+    }
+    scheduleRender();
+  }
+
+  function handlePointerUp(event: PointerEvent) {
+    touches.delete(event.pointerId);
+    if (gesture?.kind === "pinch") {
+      if (!touches.size) gesture = null;
+      return;
+    }
+    if (!gesture) return;
+    const finished = gesture;
+    const point = toWorld(event);
+    if (finished.kind === "freehand") {
+      freehand.finish(toolPoint(event));
+      const points = freehand.getPoints();
+      const { keepTool } = settingsRef.current;
+      gesture = null;
+      insert(
+        "Draw",
+        [
+          {
+            ...newStyle("freehand"),
+            id: crypto.randomUUID(),
+            type: "freehand",
+            points,
+          },
+        ],
+        { selectAfter: !keepTool },
+      );
+      freehand.clear();
+      if (!keepTool) setMode("select");
+    } else if (finished.kind === "draw") {
+      finished.current = point;
+      const shape = buildShape(finished);
+      gesture = null;
+      const { start } = finished;
+      const size =
+        Math.hypot(point.x - start.x, point.y - start.y) * camera.zoom;
+      // A plain click would otherwise leave an invisible zero-size shape.
+      if (size >= 4) {
+        const keepTool = settingsRef.current.keepTool;
+        insert("Draw shape", [{ ...shape, id: crypto.randomUUID() }], {
+          selectAfter: !keepTool,
+        });
+        if (!keepTool) setMode("select");
+      }
+    } else if (finished.kind === "erase") {
+      gesture = null;
+      erase(finished);
+    } else if (finished.kind === "transform") {
+      gesture = null;
+      finishTransform(finished);
+    } else if (finished.kind === "text") {
+      gesture = null;
+      const hit = hitAt(point, event.pointerType === "touch");
+      if (hit?.type === "text") editText(hit);
+      else startText(point);
+    } else {
+      gesture = null;
+      if (finished.kind === "pan" && finished.button === 2 && !finished.moved)
+        openContextMenu(event, point);
+    }
+    endSharedPreview();
+    updateCursor(event);
+    scheduleRender();
+  }
+
+  function openContextMenu(event: PointerEvent, point: Point) {
+    const hit = hitAt(point, false);
+    if (hit && !selectedIds.includes(hit.id)) select(withGroup([hit.id]));
+    emitCanvasEvent("context-menu", { x: event.clientX, y: event.clientY });
+  }
+
+  function cancelGesture() {
+    if (!gesture) return;
+    gesture = null;
+    freehand.clear();
+    transformPreviews.clear();
+    selectedIds = selectedIds.filter((id) => scene.get(id));
+    endSharedPreview();
+    updateCursor();
+    scheduleRender();
+  }
+
+  function handlePointerCancel(event: PointerEvent) {
+    touches.delete(event.pointerId);
+    if (gesture?.kind !== "pinch" || !touches.size) cancelGesture();
+  }
+
+  function handlePointerLeave() {
+    lastPointer = null;
+    hoverTarget(null);
+    if (!gesture) sharePresence(null);
+  }
+
+  function handleDoubleClick(event: MouseEvent) {
+    if (modeRef.current !== "select" || readOnly) return;
+    const point = toWorld(event);
+    const [only, ...others] = selectedElements();
+    if (
+      only &&
+      !others.length &&
+      (only.type === "line" || only.type === "arrow")
+    ) {
+      const frame = selectionFrame([only])!;
+      if (hitFrameHandle(frame, point, camera.zoom) === "middle") {
+        if (only.bend)
+          commit("Straighten", [
+            {
+              id: only.id,
+              before: only,
+              after: bendLine(only, point, scene, Infinity),
+            },
+          ]);
+        return;
+      }
+    }
+    const hit = hitAt(point, false);
+    if (hit?.type === "text") editText(hit);
+    // Reaches a single element inside a group.
+    else if (hit) select([hit.id]);
+    else startText(point);
+  }
+
+  const RESIZE_CURSORS = [
+    "ew-resize",
+    "nwse-resize",
+    "ns-resize",
+    "nesw-resize",
+  ];
+  const HANDLE_ANGLE: Partial<Record<SelectionHandle, number>> = {
+    e: 0,
+    w: 0,
+    se: 1,
+    nw: 1,
+    s: 2,
+    n: 2,
+    sw: 3,
+    ne: 3,
+  };
+
+  function eraserCursor() {
+    const size = Math.max(6, Math.min(120, settingsRef.current.eraserSize));
+    const box = size + 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}"><circle cx="${box / 2}" cy="${box / 2}" r="${size / 2}" fill="white" fill-opacity=".14" stroke="white" stroke-width="1.2"/></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${box / 2} ${box / 2}, crosshair`;
+  }
+
+  function updateCursor(event?: PointerEvent) {
+    const mode = modeRef.current;
+    let cursor = "crosshair";
+    if (gesture?.kind === "pan") cursor = "grabbing";
+    else if (spaceDown || mode === "hand") cursor = "grab";
+    else if (gesture?.kind === "transform" && gesture.action === "move")
+      cursor = gesture.duplicate ? "copy" : "move";
+    else if (gesture?.kind === "place-plot") cursor = "move";
+    else if (gesture?.kind === "transform") return;
+    else if (mode === "eraser" || mode === "precision-eraser")
+      cursor = eraserCursor();
+    else if (mode === "text") cursor = "text";
+    else if (mode === "select") {
+      cursor = "default";
+      if (event && lastPointer) {
+        const frame = selectionFrame(selectedElements());
+        const handle =
+          frame && !readOnly
+            ? hitFrameHandle(frame, lastPointer, camera.zoom)
+            : null;
+        if (handle === "rotate") cursor = "grab";
+        else if (handle === "start" || handle === "end") cursor = "crosshair";
+        else if (handle === "middle") cursor = "pointer";
+        else if (handle) {
+          const turns = Math.round(frame!.rotation / (Math.PI / 4));
+          cursor =
+            RESIZE_CURSORS[(((HANDLE_ANGLE[handle]! + turns) % 4) + 4) % 4]!;
+        } else if (
+          overMathPreview(lastPointer) ||
+          hitAt(lastPointer, false) ||
+          (frame && frameContains(frame, lastPointer))
+        )
+          cursor = readOnly ? "pointer" : "move";
+      }
+    }
+    canvas.style.cursor = cursor;
+  }
+
+  // --------------------------------------------------
+  // Erasing
+  // --------------------------------------------------
+  function eraserRadius() {
+    return settingsRef.current.eraserSize / 2 / camera.zoom;
+  }
+
+  function eraseHits(path: Point[]) {
+    const radius = eraserRadius();
+    const area = unionBounds(
+      path.map(({ x, y }) => ({
+        minX: x - radius,
+        minY: y - radius,
+        maxX: x + radius,
+        maxY: y + radius,
+      })),
+    )!;
+    return scene
+      .query(area)
+      .filter((element) => sweptIntersects(element, path, radius));
+  }
+
+  function erase({ path, hits, precise }: Extract<Gesture, { kind: "erase" }>) {
+    const changes: ElementChange[] = [];
+    for (const id of hits) {
+      const element = scene.get(id);
+      if (!element) continue;
+      const pieces = precise ? cutElement(element, path, eraserRadius()) : [];
+      // Text, images and filled shapes have no outline to cut.
+      if (!pieces) continue;
+      changes.push({ id, before: element, after: null });
+      for (const piece of pieces) {
+        const pieceId = crypto.randomUUID();
+        changes.push({
+          id: pieceId,
+          before: null,
+          after: {
+            ...detach(piece),
+            id: pieceId,
+            order: scene.orderOf(id),
+          },
+        });
+      }
+    }
+    commit("Erase", changes);
+  }
+
+  // --------------------------------------------------
+  // Commands
+  // --------------------------------------------------
+  function copyElements(elements: CanvasElement[]) {
+    const groups = new Map<string, string>();
+    return withNewIds(elements).map((element): CanvasElement => {
+      const { groupId } = element;
+      if (!groupId) return element;
+      if (!groups.has(groupId)) groups.set(groupId, crypto.randomUUID());
+      return { ...element, groupId: groups.get(groupId)! };
+    });
+  }
+
+  /** Selected elements from back to front, so copies keep their stacking. */
+  function selectedInOrder() {
+    const ids = new Set(selectedIds);
+    return scene.all().filter((element) => ids.has(element.id));
+  }
+
+  function duplicateSelection() {
+    const offset = 20 / camera.zoom;
+    insert(
+      "Duplicate",
+      copyElements(selectedInOrder()).map((element) =>
+        translateElement(element, offset, offset),
+      ),
+    );
+  }
+
+  /** Pastes centered on the pointer, or on the view when it is elsewhere. */
+  function pasteElements(elements: CanvasElement[]) {
+    const bounds = unionBounds(elements.map(boundsOf));
+    if (!bounds || readOnly) return;
+    const target = lastPointer ?? viewCenter();
+    const dx = target.x - (bounds.minX + bounds.maxX) / 2;
+    const dy = target.y - (bounds.minY + bounds.maxY) / 2;
+    if (modeRef.current !== "select") setMode("select");
+    insert(
+      "Paste",
+      copyElements(elements).map((element) =>
+        translateElement(element, dx, dy),
+      ),
+    );
+  }
+
+  function deleteSelection() {
+    commit(
+      "Delete",
+      selectedElements().map((element) => ({
+        id: element.id,
+        before: element,
+        after: null,
+      })),
+    );
   }
 
   function changeGroup(ungroup: boolean) {
-    const selected = selectedShapes();
-    if (!selected.length) return;
-    const groupId = ungroup ? null : crypto.randomUUID();
-    const changes: ElementChange[] = selected.map((before) => {
-      const after = { ...before } as Shape;
-      if (groupId) after.groupId = groupId;
-      else delete after.groupId;
-      return {
-        id: before.id,
-        before: before as unknown as CanvasElement,
-        after: after as unknown as CanvasElement,
-      };
-    });
-    for (const change of changes) setLocalElement(change.id, change.after);
-    persistHistory({ label: ungroup ? "Ungroup" : "Group", changes }, "push");
-    scheduleRender();
+    const elements = selectedElements();
+    if (!ungroup && elements.length < 2) return;
+    const groupId = crypto.randomUUID();
+    commit(
+      ungroup ? "Ungroup" : "Group",
+      elements
+        .filter((element) => !ungroup || element.groupId)
+        .map((before) => {
+          const after = { ...before };
+          if (ungroup) delete after.groupId;
+          else after.groupId = groupId;
+          return { id: before.id, before, after };
+        }),
+    );
   }
 
   function reorderSelection(
     direction: "front" | "back" | "forward" | "backward",
   ) {
-    const ordered = scene.all().map((element) => element as unknown as Shape);
-    const selected = new Set(state.selectedShapeIds);
-    if (!selected.size) return;
-    let next = [...ordered];
-    if (direction === "front")
-      next = [
-        ...next.filter((shape) => !selected.has(shape.id)),
-        ...next.filter((shape) => selected.has(shape.id)),
-      ];
-    else if (direction === "back")
-      next = [
-        ...next.filter((shape) => selected.has(shape.id)),
-        ...next.filter((shape) => !selected.has(shape.id)),
-      ];
-    else if (direction === "forward") {
-      for (let i = next.length - 2; i >= 0; i--)
-        if (selected.has(next[i]!.id) && !selected.has(next[i + 1]!.id))
-          [next[i], next[i + 1]] = [next[i + 1]!, next[i]!];
-    } else {
-      for (let i = 1; i < next.length; i++)
-        if (selected.has(next[i]!.id) && !selected.has(next[i - 1]!.id))
-          [next[i], next[i - 1]] = [next[i - 1]!, next[i]!];
+    const ordered = scene.all();
+    const selected = new Set(selectedIds);
+    const moving = ordered.filter((element) => selected.has(element.id));
+    const others = ordered.filter((element) => !selected.has(element.id));
+    if (!moving.length || !others.length) return;
+    // Position in `others` that the selection should land in front of.
+    let slot: number;
+    if (direction === "front") slot = others.length;
+    else if (direction === "back") slot = 0;
+    else {
+      const edge = direction === "forward" ? moving.at(-1)! : moving[0]!;
+      const below = others.filter(
+        (element) => ordered.indexOf(element) < ordered.indexOf(edge),
+      ).length;
+      slot = Math.max(
+        0,
+        Math.min(others.length, below + (direction === "forward" ? 1 : -1)),
+      );
     }
-    const changes: ElementChange[] = [];
-    next.forEach((before, order) => {
-      if (before.order === order) return;
-      const after = { ...before, order } as Shape;
-      changes.push({
-        id: before.id,
-        before: before as unknown as CanvasElement,
-        after: after as unknown as CanvasElement,
-      });
-    });
-    if (!changes.length) return;
-    for (const change of changes) setLocalElement(change.id, change.after);
-    persistHistory({ label: "Layer order", changes }, "push");
-    scheduleRender();
+    const low = slot > 0 ? scene.orderOf(others[slot - 1]!.id) : null;
+    const high = slot < others.length ? scene.orderOf(others[slot]!.id) : null;
+    const from = low ?? high! - moving.length - 1;
+    const to = high ?? low! + moving.length + 1;
+    const step = (to - from) / (moving.length + 1);
+    let next: Array<[CanvasElement, number]>;
+    if (step > 1e-6)
+      // Only the moved elements change, however large the drawing is.
+      next = moving.map((element, index) => [
+        element,
+        from + step * (index + 1),
+      ]);
+    else
+      next = [...others.slice(0, slot), ...moving, ...others.slice(slot)].map(
+        (element, index) => [element, index],
+      );
+    commit(
+      "Layer order",
+      next
+        .filter(([element, order]) => element.order !== order)
+        .map(([before, order]) => ({
+          id: before.id,
+          before,
+          after: { ...before, order },
+        })),
+    );
   }
 
-  function pasteSelection(duplicate = false) {
-    const source = duplicate ? selectedShapes() : elementClipboard;
-    if (!source.length) return;
-    if (!duplicate) elementClipboard = structuredClone(source);
-    const groups = new Map<string, string>();
-    const copies = source.map((shape, index) => {
-      const copy = translateElement(
-        shape as unknown as CanvasElement,
-        20 / state.scale,
-        20 / state.scale,
-      ) as unknown as Shape;
-      copy.id = crypto.randomUUID();
-      copy.order = scene.size + index;
-      if (copy.groupId) {
-        if (!groups.has(copy.groupId))
-          groups.set(copy.groupId, crypto.randomUUID());
-        copy.groupId = groups.get(copy.groupId)!;
+  function editSelectionStyle(style: Partial<CanvasStyle>) {
+    refreshMathPreview();
+    commitLive("Style", selectedIds, (element) => {
+      if (element.type === "eraser" || element.type === "image")
+        return style.opacity === undefined
+          ? element
+          : { ...element, opacity: style.opacity };
+      const { fontSize, fillColor, strokeColor, ...rest } = style;
+      if (element.type === "text") {
+        const next: TextElement = { ...element };
+        if (rest.opacity !== undefined) next.opacity = rest.opacity;
+        if (fontSize !== undefined) next.fontSize = fontSize;
+        // Imported text may be colored by its fill instead.
+        if (strokeColor !== undefined)
+          next[element.fillColor ? "fillColor" : "strokeColor"] = strokeColor;
+        return next;
       }
-      return copy;
+      const next = { ...element, ...rest };
+      if (strokeColor !== undefined) next.strokeColor = strokeColor;
+      if (fillColor) next.fillColor = fillColor;
+      else if (fillColor === null) delete next.fillColor;
+      return next;
     });
-    const changes: ElementChange[] = copies.map((after) => ({
-      id: after.id,
-      before: null,
-      after: after as unknown as CanvasElement,
-    }));
-    for (const copy of copies)
-      setLocalElement(copy.id, copy as unknown as CanvasElement);
-    state.selectedShapeIds = copies.map((shape) => shape.id);
-    persistHistory(
-      { label: duplicate ? "Duplicate" : "Paste", changes },
-      "push",
-    );
-    scheduleRender();
   }
 
-  function deleteSelection() {
-    const changes: ElementChange[] = selectedShapes().map((before) => ({
-      id: before.id,
-      before: before as unknown as CanvasElement,
-      after: null,
-    }));
-    if (!changes.length) return;
-    for (const change of changes) setLocalElement(change.id, null);
-    state.selectedShapeIds = [];
-    persistHistory({ label: "Delete", changes }, "push");
-    scheduleRender();
-  }
-
-  function isTypingTarget(target: EventTarget | null) {
-    return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+  function clearCanvas() {
+    cancelGesture();
+    return commit(
+      "Clear canvas",
+      scene
+        .all()
+        .map((element) => ({ id: element.id, before: element, after: null })),
+      { clear: true },
     );
   }
 
-  function handleCanvasKeydown(event: KeyboardEvent) {
-    if (isTypingTarget(event.target) || activeTextCleanup) return;
-    if (event.code === "Space" || event.key.toLowerCase() === "h") {
-      panKeyDown = true;
-      canvas.style.cursor = "grab";
-      event.preventDefault();
-      return;
+  function runCanvasCommand(command: CanvasCommand) {
+    cancelGesture();
+    switch (command) {
+      case "undo":
+      case "redo":
+        return performHistory(command);
+      case "group":
+      case "ungroup":
+        return changeGroup(command === "ungroup");
+      case "delete":
+        return deleteSelection();
+      case "duplicate":
+        return duplicateSelection();
+      case "copy":
+      case "cut":
+        clipboard = selectedInOrder();
+        void navigator.clipboard
+          ?.writeText(serializeElements(clipboard))
+          .catch(() => undefined);
+        if (command === "cut") deleteSelection();
+        return;
+      case "paste":
+        return pasteElements(clipboard);
+      case "select-all":
+        if (modeRef.current !== "select") setMode("select");
+        return select(scene.all().map((element) => element.id));
+      default:
+        return reorderSelection(command);
     }
-    const command = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    if (!command && !event.altKey) {
-      const tools: Record<string, NonNullable<typeof modeRef.current>> = {
-        v: "select",
-        r: "rect",
-        o: "circle",
-        a: "arrow",
-        l: "line",
-        p: "freehand",
-        t: "text",
-        e: "eraser",
-      };
-      const selectedTool = tools[key];
-      if (selectedTool) {
-        window.dispatchEvent(
-          new CustomEvent("canvas:tool-change", { detail: selectedTool }),
+  }
+
+  // --------------------------------------------------
+  // Clipboard and files
+  // --------------------------------------------------
+  function serializeElements(elements: CanvasElement[]) {
+    return JSON.stringify({ type: CLIPBOARD_TYPE, elements });
+  }
+
+  function handleCopy(event: ClipboardEvent) {
+    if (isTypingTarget(event.target) || isOverlayOpen() || !selectedIds.length)
+      return;
+    // Leaves text the person highlighted in a panel to the browser.
+    if (window.getSelection()?.toString()) return;
+    event.preventDefault();
+    clipboard = selectedInOrder();
+    event.clipboardData?.setData("text/plain", serializeElements(clipboard));
+    if (event.type === "cut") deleteSelection();
+  }
+
+  function handlePaste(event: ClipboardEvent) {
+    if (isTypingTarget(event.target) || isOverlayOpen() || readOnly) return;
+    event.preventDefault();
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length) return void insertFiles(files);
+    const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+    if (!text) return pasteElements(clipboard);
+    if (text.startsWith("{") && text.includes(CLIPBOARD_TYPE)) {
+      try {
+        const data = JSON.parse(text);
+        if (data.type === CLIPBOARD_TYPE && Array.isArray(data.elements))
+          return pasteElements(data.elements.filter(isRenderable));
+      } catch {
+        // Not ours after all; paste it as text.
+      }
+    }
+    if (/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)) {
+      try {
+        importSvg(text);
+        return;
+      } catch (error) {
+        emitCanvasEvent(
+          "error",
+          error instanceof Error
+            ? error.message
+            : "That SVG could not be read.",
         );
         return;
       }
     }
-    if (command && key === "z") {
-      event.preventDefault();
-      performHistory(event.shiftKey ? "redo" : "undo");
-    } else if (command && key === "y") {
-      event.preventDefault();
-      performHistory("redo");
-    } else if (command && key === "a") {
-      event.preventDefault();
-      state.selectedShapeIds = state.shapes.map((shape) => shape.id);
-      scheduleRender();
-    } else if (command && key === "c") {
-      if (state.selectedShapeIds.length) {
-        event.preventDefault();
-        elementClipboard = structuredClone(selectedShapes());
-      }
-    } else if (command && key === "x") {
-      if (state.selectedShapeIds.length) {
-        event.preventDefault();
-        elementClipboard = structuredClone(selectedShapes());
-        deleteSelection();
-      }
-    } else if (command && key === "v") {
-      event.preventDefault();
-      pasteSelection();
-    } else if (command && key === "d") {
-      event.preventDefault();
-      pasteSelection(true);
-    } else if (command && key === "g") {
-      event.preventDefault();
-      changeGroup(event.shiftKey);
-    } else if (command && (key === "+" || key === "=")) {
-      event.preventDefault();
-      setZoom(state.scale * 1.2);
-    } else if (command && key === "-") {
-      event.preventDefault();
-      setZoom(state.scale / 1.2);
-    } else if (command && key === "0") {
-      event.preventDefault();
-      setZoom(1);
-    } else if (event.key === "Delete" || event.key === "Backspace") {
-      event.preventDefault();
-      deleteSelection();
-    } else if (event.key === "Escape") {
-      state.selectedShapeIds = [];
-      state.isMarqueeSelecting = false;
-      scheduleRender();
-    } else if (event.altKey && event.key === "ArrowUp") {
-      event.preventDefault();
-      reorderSelection(event.shiftKey ? "front" : "forward");
-    } else if (event.altKey && event.key === "ArrowDown") {
-      event.preventDefault();
-      reorderSelection(event.shiftKey ? "back" : "backward");
-    } else if (
-      state.selectedShapeIds.length &&
-      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)
-    ) {
-      event.preventDefault();
-      const step = (event.shiftKey ? 10 : 1) / state.scale;
-      const dx =
-        event.key === "ArrowLeft"
-          ? -step
-          : event.key === "ArrowRight"
-            ? step
-            : 0;
-      const dy =
-        event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
-      const changes: ElementChange[] = selectedShapes().map((before) => ({
-        id: before.id,
-        before: before as unknown as CanvasElement,
-        after: translateElement(before as unknown as CanvasElement, dx, dy),
-      }));
-      for (const change of changes) setLocalElement(change.id, change.after);
-      if (changes.length) persistHistory({ label: "Nudge", changes }, "push");
-      scheduleRender();
+    pasteElements([
+      {
+        ...newStyle("text"),
+        id: "",
+        type: "text",
+        x: 0,
+        y: 0,
+        content: text.slice(0, 5000),
+      },
+    ]);
+  }
+
+  /** Imports SVG markup in the middle of the view. Returns any warnings. */
+  function importSvg(source: string) {
+    const { elements, warnings } = compileSvg(source);
+    if (!elements.length) throw new Error("This SVG has nothing to import.");
+    if (!insert("Import SVG", asGroup(prepareGeneratedElements(elements))))
+      throw new Error("The SVG could not be saved.");
+    if (modeRef.current !== "select") {
+      const imported = selectedIds;
+      setMode("select");
+      select(imported);
+    }
+    return { count: elements.length, warnings };
+  }
+
+  /** Pictures are stored inside the drawing, so they are scaled down first. */
+  async function readImage(file: File) {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const ratio = Math.min(
+        1,
+        1400 / Math.max(image.naturalWidth, image.naturalHeight),
+      );
+      const surface = document.createElement("canvas");
+      surface.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+      surface.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+      surface
+        .getContext("2d")!
+        .drawImage(image, 0, 0, surface.width, surface.height);
+      return {
+        // Browsers without WebP encoding fall back to PNG here.
+        src: surface.toDataURL("image/webp", 0.86),
+        width: surface.width,
+        height: surface.height,
+      };
+    } finally {
+      URL.revokeObjectURL(url);
     }
   }
 
-  function handleCanvasKeyup(event: KeyboardEvent) {
-    if (event.code === "Space" || event.key.toLowerCase() === "h") {
-      panKeyDown = false;
-      canvas.style.cursor = state.isPanning ? "grabbing" : "";
+  async function insertFiles(files: File[], at?: Point) {
+    if (readOnly) return;
+    const target = at ?? lastPointer ?? viewCenter();
+    let offset = 0;
+    for (const file of files) {
+      try {
+        if (file.type === "image/svg+xml") {
+          importSvg(await file.text());
+          continue;
+        }
+        if (!file.type.startsWith("image/")) {
+          emitCanvasEvent("error", `${file.name} is not an image.`);
+          continue;
+        }
+        const { src, width, height } = await readImage(file);
+        if (disposed) return;
+        const fit = Math.min(
+          1,
+          (canvas.clientWidth * 0.5) / width,
+          (canvas.clientHeight * 0.5) / height,
+        );
+        const size = {
+          width: (width * fit) / camera.zoom,
+          height: (height * fit) / camera.zoom,
+        };
+        if (modeRef.current !== "select") setMode("select");
+        insert("Add image", [
+          {
+            id: crypto.randomUUID(),
+            type: "image",
+            x: target.x - size.width / 2 + offset,
+            y: target.y - size.height / 2 + offset,
+            ...size,
+            src,
+          },
+        ]);
+        offset += 24 / camera.zoom;
+      } catch (error) {
+        emitCanvasEvent(
+          "error",
+          error instanceof Error && file.type === "image/svg+xml"
+            ? error.message
+            : `${file.name} could not be opened.`,
+        );
+      }
     }
+  }
+
+  function handleDragOver(event: DragEvent) {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  }
+
+  function handleDrop(event: DragEvent) {
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    event.preventDefault();
+    void insertFiles(files, toWorld(event));
+  }
+
+  function elementsToExport(selectionOnly: boolean) {
+    return selectionOnly && selectedIds.length
+      ? selectedInOrder()
+      : scene.all();
+  }
+
+  function captureImage(selectionOnly = false, maxSize = 4096) {
+    const surface = renderer.rasterize(elementsToExport(selectionOnly), {
+      background: BACKGROUND,
+      maxSize,
+    });
+    return new Promise<Blob | null>((resolve) => {
+      if (surface) surface.toBlob(resolve, "image/png");
+      else resolve(null);
+    });
+  }
+
+  // --------------------------------------------------
+  // Generated content and plots
+  // --------------------------------------------------
+  function asGroup(elements: CanvasElement[]) {
+    if (elements.length < 2) return elements;
+    const groupId = crypto.randomUUID();
+    return elements.map((element) => ({ ...element, groupId }));
+  }
+
+  /** Gives elements new ids and centers them in the view. */
+  function prepareGeneratedElements(elements: CanvasElement[]) {
+    const bounds = unionBounds(elements.map(boundsOf));
+    if (!bounds || !Object.values(bounds).every(Number.isFinite))
+      throw new Error("The generated content has invalid geometry.");
+    const center = viewCenter();
+    return withNewIds(elements).map((element) =>
+      translateElement(
+        element,
+        center.x - (bounds.minX + bounds.maxX) / 2,
+        center.y - (bounds.minY + bounds.maxY) / 2,
+      ),
+    );
+  }
+
+  function previewGeneratedElements(elements: CanvasElement[] | null) {
+    generatedPreview = elements ?? [];
+    // Large drawings are shown whole.
+    if (generatedPreview.length)
+      zoomToBounds(unionBounds(generatedPreview.map(boundsOf)), camera.zoom);
+    scheduleRender();
+  }
+
+  function insertGeneratedElements(elements: CanvasElement[]) {
+    // Diagrams come grouped by box, so boxes can be moved one at a time.
+    const grouped = elements.some((element) => element.groupId);
+    if (
+      !insert(
+        "Insert generated content",
+        grouped ? elements : asGroup(elements),
+      )
+    )
+      return false;
+    generatedPreview = [];
+    if (modeRef.current !== "select") {
+      const inserted = selectedIds;
+      setMode("select");
+      select(inserted);
+    }
+    return true;
+  }
+
+  function plotElement(
+    id: string,
+    definition: MathDefinition,
+    at: Point,
+  ): MathElement {
+    return {
+      ...newStyle("mathematical"),
+      id,
+      type: "mathematical",
+      x: at.x,
+      y: at.y,
+      definition,
+    };
+  }
+
+  /** Plots where the preview is, then draws the curve over its dots. */
+  function addMathematicalElement(definition: MathDefinition) {
+    sampleMath(definition);
+    const plot = plotElement(
+      crypto.randomUUID(),
+      structuredClone(definition),
+      mathPreviewAt ?? viewCenter(),
+    );
+    announceTrace(plot.id);
+    if (!insert("Add plot", [plot])) return false;
+    mathPreview = mathPreviewAt = null;
+    if (modeRef.current !== "select") {
+      setMode("select");
+      select([plot.id]);
+    }
+    startTrace(plot.id, settingsRef.current.drawSpeed, true);
+    return true;
+  }
+
+  function previewMathematicalElement(
+    definition: MathDefinition | null,
+    time = 0,
+  ) {
+    if (!definition) {
+      mathPreview = mathPreviewAt = null;
+      if (gesture?.kind === "place-plot") cancelGesture();
+      scheduleRender();
+      return;
+    }
+    sampleMath(definition);
+    mathPreviewTime = time;
+    const edited = mathPreview?.definition !== definition;
+    mathPreviewAt ??= viewCenter();
+    mathPreview = plotElement(MATH_PREVIEW_ID, definition, mathPreviewAt);
+    // Editing an equation whose preview was left off screen brings it back.
+    if (
+      edited &&
+      !intersects(
+        boundsOf(mathPreview),
+        camera.viewport(canvas.clientWidth, canvas.clientHeight),
+      )
+    )
+      mathPreviewAt = viewCenter();
+    refreshMathPreview();
+  }
+
+  /** Rebuilds the dotted preview after its place or the current style changed. */
+  function refreshMathPreview() {
+    if (!mathPreview || !mathPreviewAt) return;
+    mathPreview = {
+      ...plotElement(
+        MATH_PREVIEW_ID,
+        mathPreview.definition as MathDefinition,
+        mathPreviewAt,
+      ),
+      strokeStyle: "dotted",
+      opacity: 0.6 * (styleRef.current.opacity ?? 1),
+    };
+    scheduleRender();
+  }
+
+  function changeSelectedMath(
+    label: string,
+    update: (element: MathElement) => CanvasElement,
+  ) {
+    return commit(
+      label,
+      selectedElements()
+        .filter(
+          (element): element is MathElement => element.type === "mathematical",
+        )
+        .map((before) => ({ id: before.id, before, after: update(before) })),
+    );
+  }
+
+  function updateSelectedMath(definition: MathDefinition) {
+    sampleMath(definition);
+    return changeSelectedMath("Update plot", (element) => ({
+      ...element,
+      definition: {
+        ...structuredClone(definition),
+        settings: {
+          ...definition.settings,
+          // Keeps the size the plot was given on the canvas.
+          scale: element.definition.settings.scale ?? definition.settings.scale,
+        },
+      },
+    }));
+  }
+
+  // --------------------------------------------------
+  // Keyboard
+  // --------------------------------------------------
+  function refreshModifiers(event: KeyboardEvent) {
+    if (!["Shift", "Alt", "Meta", "Control"].includes(event.key)) return;
+    modifiers.shift = event.shiftKey;
+    modifiers.alt = event.altKey;
+    modifiers.command = event.metaKey || event.ctrlKey;
+    if (!gesture) hoverTarget(lastPointer);
+    if (gesture?.kind === "transform" && gesture.moved && lastPointer)
+      updateTransform(gesture, lastPointer);
+    scheduleRender();
+  }
+
+  function handleKeyDown(event: KeyboardEvent) {
+    if (isTypingTarget(event.target) || isOverlayOpen()) return;
+    refreshModifiers(event);
+    const key = event.key.toLowerCase();
+    const command = event.metaKey || event.ctrlKey;
+    const run = (action: () => void) => {
+      event.preventDefault();
+      action();
+    };
+    if (event.code === "Space") {
+      event.preventDefault();
+      spaceDown = true;
+      updateCursor();
+      return;
+    }
+    if (command) {
+      if (key === "z")
+        run(() => performHistory(event.shiftKey ? "redo" : "undo"));
+      else if (key === "y") run(() => performHistory("redo"));
+      else if (key === "a") run(() => runCanvasCommand("select-all"));
+      else if (key === "d") run(duplicateSelection);
+      else if (key === "g") run(() => changeGroup(event.shiftKey));
+      else if (event.code === "BracketRight")
+        run(() => reorderSelection(event.shiftKey ? "front" : "forward"));
+      else if (event.code === "BracketLeft")
+        run(() => reorderSelection(event.shiftKey ? "back" : "backward"));
+      else if (key === "+" || key === "=") run(() => zoomBy(1.2));
+      else if (key === "-") run(() => zoomBy(1 / 1.2));
+      else if (key === "0")
+        run(() => zoomTo(1, canvas.clientWidth / 2, canvas.clientHeight / 2));
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace")
+      run(deleteSelection);
+    else if (event.key === "Escape") {
+      if (skipTraces()) return;
+      if (gesture) cancelGesture();
+      else if (selectedIds.length) select([]);
+      else setMode("select");
+    } else if (event.key === "Enter") {
+      const only = selectedElements();
+      const text = only[0];
+      if (only.length === 1 && text?.type === "text") run(() => editText(text));
+    } else if (event.shiftKey && event.code === "Digit1")
+      run(() => zoomToFit());
+    else if (event.shiftKey && event.code === "Digit2")
+      run(() => zoomToFit(true));
+    else if (event.key.startsWith("Arrow") && selectedIds.length) {
+      // A focused slider uses the arrow keys itself.
+      if (event.target instanceof HTMLInputElement) return;
+      const step = (event.shiftKey ? 10 : 1) / Math.min(1, camera.zoom);
+      const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
+      const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
+      run(() =>
+        commitLive("Nudge", selectedIds, (element) =>
+          settleConnector(
+            translateElement(element, dx, dy),
+            new Set(selectedIds),
+            false,
+          ),
+        ),
+      );
+    } else if (!event.altKey && !event.shiftKey && !event.repeat) {
+      const tool = TOOL_KEYS[key];
+      if (tool) run(() => setMode(tool));
+    }
+  }
+
+  function handleKeyUp(event: KeyboardEvent) {
+    refreshModifiers(event);
+    if (event.code !== "Space") return;
+    spaceDown = false;
+    updateCursor();
   }
 
   function handleWindowBlur() {
-    panKeyDown = false;
-    state.isPanning = false;
-    canvas.style.cursor = "";
+    spaceDown = false;
+    cancelGesture();
   }
 
-  function runCanvasCommand(
-    command:
-      | "undo"
-      | "redo"
-      | "group"
-      | "ungroup"
-      | "front"
-      | "back"
-      | "forward"
-      | "backward"
-      | "delete",
-  ) {
-    if (command === "undo" || command === "redo") performHistory(command);
-    else if (command === "group" || command === "ungroup")
-      changeGroup(command === "ungroup");
-    else if (command === "delete") deleteSelection();
-    else reorderSelection(command);
+  function flushBeforeLeaving() {
+    flushLiveEdit();
+    saveView();
   }
 
-  // Register event listeners.
-  canvas.addEventListener("mousedown", handleMouseDown);
-  window.addEventListener("mousemove", handleMouseMove);
-  window.addEventListener("mouseup", handleMouseUp);
-  canvas.addEventListener("wheel", handleWheel);
-  canvas.addEventListener("gesturestart", handleGestureStart, {
-    passive: false,
-  });
-  canvas.addEventListener("gesturechange", handleGestureChange, {
-    passive: false,
-  });
-  canvas.addEventListener("gestureend", handleGestureEnd);
-  canvas.addEventListener("dblclick", handleDoubleClick);
-  const handleWindowResize = () => scheduleRender();
-  window.addEventListener("resize", handleWindowResize);
-  document.addEventListener("keydown", handleCanvasKeydown);
-  document.addEventListener("keyup", handleCanvasKeyup);
-  window.addEventListener("blur", handleWindowBlur);
+  function preventPageZoom(event: WheelEvent) {
+    if (event.ctrlKey) event.preventDefault();
+  }
 
-  // Initial render.
+  // --------------------------------------------------
+  // Start
+  // --------------------------------------------------
+  const { data } = await axios.get(`${BACKEND_URL}/api/room/${roomId}/canvas`);
+  replaceScene(Array.isArray(data.elements) ? data.elements : []);
+  revision = Number(data.revision) || 0;
+  restoreView();
+  collaboration.attach(options.socket);
+  collaboration.joinRoom(roomId, () => revision);
+
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const active = { signal, passive: false };
+  canvas.addEventListener("pointerdown", handlePointerDown, { signal });
+  canvas.addEventListener("pointermove", handlePointerMove, { signal });
+  canvas.addEventListener("pointerup", handlePointerUp, { signal });
+  canvas.addEventListener("pointercancel", handlePointerCancel, { signal });
+  canvas.addEventListener("pointerleave", handlePointerLeave, { signal });
+  canvas.addEventListener("dblclick", handleDoubleClick, { signal });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+  canvas.addEventListener("wheel", handleWheel, active);
+  canvas.addEventListener("gesturestart", handleGestureStart, active);
+  canvas.addEventListener("gesturechange", handleGestureChange, active);
+  canvas.addEventListener("dragover", handleDragOver, { signal });
+  canvas.addEventListener("drop", handleDrop, { signal });
+  document.addEventListener("keydown", handleKeyDown, { signal });
+  document.addEventListener("keyup", handleKeyUp, { signal });
+  document.addEventListener("copy", handleCopy, { signal });
+  document.addEventListener("cut", handleCopy, { signal });
+  document.addEventListener("paste", handlePaste, { signal });
+  window.addEventListener("wheel", preventPageZoom, active);
+  window.addEventListener("blur", handleWindowBlur, { signal });
+  window.addEventListener("pagehide", flushBeforeLeaving, { signal });
+  const resizeObserver = new ResizeObserver(scheduleRender);
+  resizeObserver.observe(canvas);
+  updateCursor();
   scheduleRender();
 
   return {
-    cleanup: function cleanup() {
+    cleanup() {
+      if (disposed) return;
+      textEditor.commit();
+      flushBeforeLeaving();
+      disposed = true;
+      listeners.abort();
+      resizeObserver.disconnect();
+      cancelGesture();
+      stopCamera();
+      cancelAnimationFrame(renderFrame);
+      cancelAnimationFrame(simulationFrame);
+      for (const { expires } of remotePreviews.values()) clearTimeout(expires);
+      for (const { timer } of expectedTraces.values()) clearTimeout(timer);
       collaboration.dispose();
-      drawingInput.dispose();
-      canvas.removeEventListener("mousedown", handleMouseDown);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      canvas.removeEventListener("wheel", handleWheel);
-      canvas.removeEventListener("gesturestart", handleGestureStart);
-      canvas.removeEventListener("gesturechange", handleGestureChange);
-      canvas.removeEventListener("gestureend", handleGestureEnd);
-      canvas.removeEventListener("dblclick", handleDoubleClick);
-      window.removeEventListener("resize", handleWindowResize);
-      document.removeEventListener("keydown", handleCanvasKeydown);
-      document.removeEventListener("keyup", handleCanvasKeyup);
-      window.removeEventListener("blur", handleWindowBlur);
-      imageCache.clear();
-      if (renderFrame) cancelAnimationFrame(renderFrame);
-      if (simulationFrame) cancelAnimationFrame(simulationFrame);
-      cancelZoomAnimation();
-      renderFrame = 0;
-      renderRequested = false;
       renderer.dispose();
-      if (activeTextCleanup) {
-        activeTextCleanup();
-      }
     },
-    setSocket: (nextSocket) => collaboration.attach(nextSocket),
-    addShapeLocally: addShapeLocally,
-    isCanvasEmpty: isCanvasEmpty,
-    getSelectedShapesInfo: getSelectedShapesInfo,
-    deleteShapeById: deleteShapeById,
-    editSelectionStyle,
+    setSocket: (socket: WebSocket | null) => collaboration.attach(socket),
+    hasUnsavedChanges: () => !!liveEdit || collaboration.pendingCount > 0,
+    setMode,
+    refreshCursor: () => updateCursor(),
     runCanvasCommand,
-    setZoom,
-    zoomBy,
-    setViewportCenter,
+    editSelectionStyle,
     clearCanvas,
-    resetView,
-    captureSelectedAreaBlob: captureSelectedAreaBlob,
+    zoomBy,
+    zoomToFit,
+    resetZoom: () => zoomTo(1, canvas.clientWidth / 2, canvas.clientHeight / 2),
+    setViewportCenter,
+    insertFiles,
+    exportSvg: (selectionOnly = false) =>
+      exportSvg(elementsToExport(selectionOnly), { background: BACKGROUND }),
+    captureImage,
+    getSelectedShapesInfo: () =>
+      selectedElements().map((shape: Shape) => {
+        const { minX, minY, maxX, maxY } = geometryBoundsOf(shape);
+        return {
+          shape,
+          bounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+        };
+      }),
     prepareGeneratedElements,
     previewGeneratedElements,
     insertGeneratedElements,
-    importSvgElements,
-    exportSvgSelection,
     addMathematicalElement,
     previewMathematicalElement,
-    controlSelectedSimulation,
-    updateSelectedSimulation,
-    convertSelectedMath,
+    controlSelectedSimulation: (
+      action: "play" | "pause" | "restart" | "seek",
+      value?: number,
+    ) => {
+      selectedIds.forEach((id) => plotTraces.delete(id));
+      return controlSimulations(selectedIds, action, value);
+    },
+    /** Draws the selected plots again from scratch, for everyone. */
+    replaySelectedPlots() {
+      for (const element of selectedElements())
+        if (element.type === "mathematical") {
+          announceTrace(element.id);
+          startTrace(element.id, settingsRef.current.drawSpeed, true);
+        }
+    },
+    updateSelectedMath,
+    convertSelectedMath: () =>
+      changeSelectedMath("Convert plot", convertMathElement),
   };
 }

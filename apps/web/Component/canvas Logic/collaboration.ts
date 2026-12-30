@@ -1,3 +1,5 @@
+import { emitCanvasEvent } from "./events";
+
 type SocketMessage = Record<string, unknown> & { type?: string };
 
 type PendingMessage = {
@@ -6,15 +8,8 @@ type PendingMessage = {
   sentOn: WebSocket | null;
 };
 
-function emitStatus(
-  connection: "connected" | "reconnecting" | "offline",
-  pending: number,
-) {
-  window.dispatchEvent(
-    new CustomEvent("canvas:connection-status", {
-      detail: { connection, pending },
-    }),
-  );
+function emitStatus(connection: "connected" | "reconnecting", pending: number) {
+  emitCanvasEvent("connection-status", { connection, pending });
 }
 
 /** WebSocket lifecycle and durable operation retry live outside the canvas engine. */
@@ -66,6 +61,15 @@ export class CanvasCollaborationAdapter {
     this.sendControl({ type: "canvas:sync", roomId, afterRevision });
   }
 
+  /** Asks for the full saved state instead of the changes since a revision. */
+  requestSnapshot(roomId: number) {
+    this.sendControl({ type: "canvas:sync", roomId });
+  }
+
+  get pendingCount() {
+    return this.pending.size;
+  }
+
   syncCompleted() {
     this.lastSyncRevision = null;
   }
@@ -85,11 +89,9 @@ export class CanvasCollaborationAdapter {
     );
     if (!operationIds.size) return false;
     if (this.pending.size >= 200) {
-      window.dispatchEvent(
-        new CustomEvent("canvas:persistence-error", {
-          detail:
-            "Too many unsaved changes; wait for the connection to recover",
-        }),
+      emitCanvasEvent(
+        "error",
+        "Too many unsaved changes. Wait for the connection to recover.",
       );
       return false;
     }
@@ -166,18 +168,15 @@ export class CanvasCollaborationAdapter {
   private handleClose = () => emitStatus("reconnecting", this.pending.size);
 
   private handleMessage = (event: MessageEvent) => {
+    let data: unknown;
     try {
-      const data = JSON.parse(event.data as string) as unknown;
-      if (
-        data &&
-        typeof data === "object" &&
-        (data as { type?: string }).type === "canvas:sync"
-      )
-        this.syncCompleted();
-      this.onMessage(data);
+      data = JSON.parse(event.data as string);
     } catch {
-      // Malformed frames are ignored; they do not interrupt canvas input.
+      return; // Malformed frames never interrupt drawing.
     }
+    if ((data as { type?: string } | null)?.type === "canvas:sync")
+      this.syncCompleted();
+    this.onMessage(data);
   };
 
   dispose() {
