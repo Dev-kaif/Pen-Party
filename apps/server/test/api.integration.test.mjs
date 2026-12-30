@@ -3,20 +3,42 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createApp } from "../dist/app.js";
 import { client } from "@repo/db/client";
-import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { auth } from "@repo/auth";
+import { authEnv } from "@repo/backend/env";
+
+const bcrypt = createRequire(import.meta.resolve("@repo/auth"))("bcrypt");
+
+const ORIGIN = authEnv().CORS_ORIGINS[0];
+/** Signs someone up the way the app does and returns their session cookie. */
+async function person(label) {
+  const { headers, response } = await auth.api.signUpEmail({
+    body: {
+      name: label,
+      email: `${label.replace(/\W/g, "")}-${randomUUID()}@example.test`,
+      password: "local-test-password",
+    },
+    returnHeaders: true,
+  });
+  const cookie = headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  return { id: Number(response.user.id), cookie };
+}
 
 let httpServer;
 let baseUrl;
 let email;
 let userId;
 let roomId;
-let token;
 let outsider;
 
 before(async () => {
   await client.$connect();
   email = `batch011-${Date.now()}@example.test`;
-  httpServer = createApp("*").listen(0, "127.0.0.1");
+  httpServer = createApp().listen(0, "127.0.0.1");
   await once(httpServer, "listening");
   baseUrl = `http://127.0.0.1:${httpServer.address().port}`;
 });
@@ -33,32 +55,63 @@ after(async () => {
 });
 
 test("signup, signin, protected room APIs and content clearing retain API contracts", async () => {
-  const signup = await fetch(`${baseUrl}/api/signup`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      email,
-      username: `u${Date.now()}`,
-      name: "Test User",
-      password: "local-test-password",
-    }),
+  const authRequest = (path, body, origin = ORIGIN) =>
+    fetch(`${baseUrl}/api/auth/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify(body),
+    });
+  const password = "local-test-password";
+  const signup = await authRequest("sign-up/email", {
+    email: email.toUpperCase(),
+    name: "  Test User ",
+    password,
   });
-  assert.equal(signup.status, 201);
-  assert.equal((await signup.json()).message, "User created successfully");
+  assert.equal(signup.status, 200);
+  assert.equal(signup.headers.get("access-control-allow-origin"), ORIGIN);
+  assert.equal(signup.headers.get("access-control-allow-credentials"), "true");
   const user = await client.user.findUnique({ where: { email } });
   userId = user.id;
+  assert.equal(user.name, "Test User");
 
-  const signin = await fetch(`${baseUrl}/api/signin`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password: "local-test-password" }),
-  });
+  for (const [body, status] of [
+    [{ email, name: "Again", password }, 422],
+    [{ email: `short-${email}`, name: "Short", password: "short" }, 400],
+    [{ email: `blank-${email}`, name: "  ", password }, 400],
+    [{ email: `long-${email}`, name: "x".repeat(51), password }, 400],
+  ])
+    assert.equal((await authRequest("sign-up/email", body)).status, status);
+  assert.equal(
+    (await authRequest("sign-in/email", { email, password: "wrong-password" }))
+      .status,
+    401,
+  );
+  assert.equal(
+    (
+      await authRequest(
+        "sign-in/email",
+        { email, password },
+        "https://evil.example",
+      )
+    ).status,
+    403,
+  );
+
+  const signin = await authRequest("sign-in/email", { email, password });
   assert.equal(signin.status, 200);
-  token = (await signin.json()).token;
-  const headers = {
-    authorization: `Bearer ${token}`,
-    "content-type": "application/json",
-  };
+  const setCookie = signin.headers.getSetCookie()[0];
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Lax/i);
+  const cookie = setCookie.split(";")[0];
+  const headers = { cookie, "content-type": "application/json" };
+
+  // Changing any part of the cookie makes it worthless.
+  const forged = await fetch(`${baseUrl}/api/rooms`, {
+    headers: {
+      cookie: cookie.replace(/=(.)/, (_, c) => `=${c === "a" ? "b" : "a"}`),
+    },
+  });
+  assert.equal(forged.status, 401);
 
   const unauthenticatedAi = await fetch(`${baseUrl}/api/analyze/ai`, {
     method: "POST",
@@ -67,13 +120,13 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   for (let attempt = 0; attempt < 10; attempt++) {
     const missingImage = await fetch(`${baseUrl}/api/analyze/ai`, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie },
     });
     assert.equal(missingImage.status, 400);
   }
   const limitedAi = await fetch(`${baseUrl}/api/analyze/ai`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}` },
+    headers: { cookie },
   });
   assert.equal(limitedAi.status, 429);
 
@@ -171,17 +224,8 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   const unauthorized = await fetch(`${baseUrl}/api/rooms`);
   assert.equal(unauthorized.status, 401);
 
-  outsider = await client.user.create({
-    data: {
-      email: `outsider-${Date.now()}@example.test`,
-      username: `outsider${Date.now()}`,
-      name: "Room outsider",
-      password: "test-hash",
-    },
-  });
-  const outsiderHeaders = {
-    authorization: `Bearer ${jwt.sign({ id: outsider.id }, process.env.JWT_SECRET)}`,
-  };
+  outsider = await person("Room outsider");
+  const outsiderHeaders = { cookie: outsider.cookie };
   const deniedHistory = await fetch(`${baseUrl}/api/room/${roomId}`, {
     headers: outsiderHeaders,
   });
@@ -222,19 +266,11 @@ test("signup, signin, protected room APIs and content clearing retain API contra
 
 test("only the code lets people into a room, and only while it is valid", async () => {
   const makeUser = async (label) => {
-    const user = await client.user.create({
-      data: {
-        email: `${label}-${Date.now()}@example.test`,
-        username: `${label}${Date.now()}`,
-        name: label,
-        password: "test-hash",
-      },
-    });
-    const authorization = `Bearer ${jwt.sign({ id: user.id }, process.env.JWT_SECRET)}`;
+    const user = await person(label);
     const call = async (method, path, body) => {
       const response = await fetch(`${baseUrl}/api${path}`, {
         method,
-        headers: { authorization, "content-type": "application/json" },
+        headers: { cookie: user.cookie, "content-type": "application/json" },
         body: body && JSON.stringify(body),
       });
       const text = await response.text();
@@ -374,5 +410,42 @@ test("only the code lets people into a room, and only while it is valid", async 
     await client.user.deleteMany({
       where: { id: { in: people.map(({ id }) => id) } },
     });
+  }
+});
+
+test("passwords from before Better Auth work, and logging out ends the session", async () => {
+  const old = `old-${Date.now()}@example.test`;
+  const user = await client.user.create({
+    data: { email: old, username: `old${Date.now()}`, name: "Old account" },
+  });
+  try {
+    await client.account.create({
+      data: {
+        userId: user.id,
+        accountId: String(user.id),
+        providerId: "credential",
+        // What the previous sign-up stored for "password-from-before".
+        password: await bcrypt.hash("password-from-before", 12),
+      },
+    });
+    const signin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ email: old, password: "password-from-before" }),
+    });
+    assert.equal(signin.status, 200);
+    const cookie = signin.headers.getSetCookie()[0].split(";")[0];
+    const rooms = async () =>
+      (await fetch(`${baseUrl}/api/rooms`, { headers: { cookie } })).status;
+    assert.equal(await rooms(), 200);
+    const signout = await fetch(`${baseUrl}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN },
+    });
+    assert.equal(signout.status, 200);
+    // The cookie is refused even if someone kept a copy.
+    assert.equal(await rooms(), 401);
+  } finally {
+    await client.user.delete({ where: { id: user.id } });
   }
 });

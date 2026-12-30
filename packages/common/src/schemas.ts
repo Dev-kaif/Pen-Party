@@ -305,17 +305,6 @@ export const AIVectorContentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("math"), definition: aiMathDefinition }).strict(),
 ]);
 
-export const CreateUserSchema = z.object({
-  email: z.string().email(),
-  username: z.string().min(3).max(30),
-  name: z.string().min(3).max(30),
-  photo: z.string().optional(),
-  password: z.string().min(8),
-});
-export const SigninSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8),
-});
 export const RoomSchema = z.object({
   name: z.string().trim().min(1).max(50),
 });

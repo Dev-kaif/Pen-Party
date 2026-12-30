@@ -6,7 +6,6 @@ try {
     data: {
       email: `legacy-${suffix}@example.test`,
       username: `legacy${suffix}`,
-      password: "$2b$10$historical-password-hash-kept-as-is",
       name: "Legacy verification user",
     },
   });

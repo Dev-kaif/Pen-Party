@@ -143,7 +143,6 @@ async function announceJoin(
   memberships: RoomMembership,
   roomId: number,
 ) {
-  await connection.identified;
   const userIds = connectedUserIds(memberships, roomId, connection.userId);
   const roles = await currentRoomRoles(roomId, userIds);
   if (!connection.rooms.has(roomId)) return;

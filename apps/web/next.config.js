@@ -18,9 +18,7 @@ const contentSecurityPolicy = [
   // Next.js starts pages with inline scripts. Only development needs eval.
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  // The hosts are for the pictures on the login and signup pages. Freepik
-  // redirects to Magnific.
-  "img-src 'self' data: blob: https://img.freepik.com https://img.magnific.com https://assets.weforum.org https://www.nasa.gov https://nationaltoday.com",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   [
     "connect-src 'self' data: blob:",

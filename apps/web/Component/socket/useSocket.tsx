@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getToken, rejectToken } from "../auth/session";
+import { checkSession, getUserId } from "../auth/session";
 import { WS_URL } from "../Config";
 
-/** Sent by the server when the token is invalid or has expired. */
+/** Sent by the server when there is no session, or it has ended. */
 const UNAUTHENTICATED = 4401;
 
 /*
@@ -28,13 +28,12 @@ const useSocket = () => {
     };
     const connect = () => {
       if (stopped) return;
-      const token = getToken();
       // The session guard is already taking the person to the login page.
-      if (!token) return;
+      if (!getUserId()) return;
       let next: WebSocket;
       try {
         if (!WS_URL) throw new Error("WebSocket URL is not configured");
-        next = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+        next = new WebSocket(WS_URL);
       } catch {
         setSocket(null);
         scheduleReconnect();
@@ -57,7 +56,10 @@ const useSocket = () => {
           setSocket(null);
         }
         if (event.code === UNAUTHENTICATED) {
-          rejectToken(token);
+          // Signed out: the session guard takes over. Otherwise try again.
+          void checkSession().then((signedIn) => {
+            if (signedIn) scheduleReconnect();
+          });
           return;
         }
         scheduleReconnect();

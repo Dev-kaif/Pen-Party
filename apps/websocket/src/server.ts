@@ -2,10 +2,10 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { websocketEnv } from "@repo/backend/env";
 import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
-import { authenticate, closeUnauthenticated } from "./auth.js";
+import { closeUnauthenticated, keepSession, type Session } from "./auth.js";
+import { sessionFromHeaders } from "@repo/auth";
 import { RoomMembership, type Connection } from "./rooms.js";
 import { announceLeave, handleMessage } from "./messages.js";
-import { client } from "@repo/db/access";
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const MAX_PENDING_BYTES = 20 * 1024 * 1024;
@@ -127,27 +127,38 @@ export function createWebSocketServer(
   }, HEARTBEAT_INTERVAL_MS);
   heartbeat.unref();
   wss.on("close", () => clearInterval(heartbeat));
-  wss.on("connection", (socket, request) => {
-    const url = new URL(
-      request.url ?? "/",
-      `http://${request.headers.host ?? "localhost"}`,
+  wss.on("connection", async (socket, request) => {
+    socket.on("error", (error) =>
+      logger.warn("WebSocket connection error", { error: error.message }),
     );
-    const session = authenticate(url.searchParams.get("token"));
+    // Nothing is read until it is known who is asking.
+    socket.pause();
+    let session: Session | null;
+    try {
+      session = await sessionFromHeaders(request.headers);
+    } catch (error) {
+      logger.error("Session lookup failed", {
+        errorName: error instanceof Error ? error.name : "unknown",
+      });
+      socket.close(1011, "Try again");
+      socket.resume();
+      return;
+    }
+    socket.resume();
+    if (socket.readyState !== WebSocket.OPEN) return;
     if (!session) {
       closeUnauthenticated(socket);
       return;
     }
-    const { userId, expiresAt } = session;
+    const { userId } = session;
     // An open connection must not outlive the session that opened it.
-    const expiry = setTimeout(
-      () => closeUnauthenticated(socket),
-      Math.min(2 ** 31 - 1, Math.max(0, expiresAt - Date.now())),
+    const stopChecking = keepSession(session, () =>
+      closeUnauthenticated(socket),
     );
-    expiry.unref();
     const connection: Connection = {
       socket,
       userId,
-      displayName: `User ${userId}`,
+      displayName: session.name,
       rooms: new Set(),
       roles: new Map(),
       queue: [],
@@ -156,19 +167,7 @@ export function createWebSocketServer(
       closingForBackpressure: false,
       lastEphemeralAt: new Map(),
       lastPresence: new Map(),
-      identified: Promise.resolve(),
     };
-    connection.identified = client.user
-      .findUnique({
-        where: { id: userId },
-        select: { name: true, username: true },
-      })
-      .then((user) => {
-        if (user)
-          connection.displayName =
-            user.name || user.username || connection.displayName;
-      })
-      .catch(() => undefined);
     alive.set(socket, true);
     socket.on("pong", () => alive.set(socket, true));
     logger.info("WebSocket connected", { userId });
@@ -186,7 +185,7 @@ export function createWebSocketServer(
       enqueueMessage(connection, memberships, raw);
     });
     socket.on("close", () => {
-      clearTimeout(expiry);
+      stopChecking();
       connection.queue.length = 0;
       connection.queuedBytes = 0;
       const rooms = [...connection.rooms];
@@ -195,12 +194,6 @@ export function createWebSocketServer(
         announceLeave(connection, memberships, roomId);
       logger.info("WebSocket disconnected", { userId });
     });
-    socket.on("error", (error) =>
-      logger.warn("WebSocket connection error", {
-        userId,
-        error: error.message,
-      }),
-    );
   });
   wss.on("listening", () => {
     const address = wss.address();

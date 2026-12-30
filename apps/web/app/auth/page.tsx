@@ -1,86 +1,67 @@
 "use client";
-import { useState, useEffect } from "react";
+
+import { Suspense, useEffect } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "motion/react";
-import Silder from "@/Component/auth/slider";
-import Signup from "@/Component/auth/signup";
-import Login from "@/Component/auth/login";
-import { returnPath, useToken } from "@/Component/auth/session";
+import { ArrowLeft } from "lucide-react";
+import { AuthForm } from "@/Component/auth/AuthForm";
+import { CanvasPreview } from "@/Component/auth/CanvasPreview";
+import { returnPath, useUser } from "@/Component/auth/session";
 
 function AuthPage() {
-  const [isLoginView, setIsLoginView] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
-  const token = useToken();
+  const user = useUser();
   const next = searchParams.get("next");
+  const isLogin = searchParams.get("login") === "true";
 
   // Covers logging in here, in another tab, and arriving already logged in.
   useEffect(() => {
-    if (token) router.replace(returnPath(next));
-  }, [token, next, router]);
+    if (user) router.replace(returnPath(next));
+  }, [user, next, router]);
 
-  // On component mount, check for the 'login=true' parameter
-  useEffect(() => {
-    if (searchParams.get("login") === "true") {
-      setIsLoginView(true);
-    }
-  }, [searchParams]);
+  const switchMode = () => {
+    const params = new URLSearchParams(searchParams);
+    if (isLogin) params.delete("login");
+    else params.set("login", "true");
+    router.replace(`/auth?${params}`);
+  };
 
   return (
-    <div className="bg-[#111111] flex items-center justify-center h-screen">
-      <div className="bg-gradient-to-tr from-[#0D2538] to-[#1A73E8] rounded-lg h-[85vh] w-[75vw] flex overflow-hidden relative">
-        {/* Slider Component - animate its horizontal position */}
-        <motion.div
-          initial={{ x: 0 }}
-          animate={{ x: isLoginView ? "100%" : "0%" }}
-          transition={{ duration: 0.5, ease: "easeInOut" }}
-          className="absolute top-0 left-0 w-1/2 h-full hidden sm:flex p-4"
-        >
-          <Silder />
-        </motion.div>
-
-        <motion.div className="sm:w-1/2 w-full h-full px-16 flex flex-col gap-10 py-10 sm:px-20 items-center justify-center relative">
-          <AnimatePresence mode="wait">
-            {isLoginView && (
-              <motion.div
-                key="login"
-                initial={{ opacity: 0, x: 50 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -50 }}
-                transition={{ duration: 0.5, ease: "easeInOut" }}
-                className="w-full"
-              >
-                <Login isLoginTrue={setIsLoginView} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
-        {!isLoginView && (
-          <motion.div className="sm:w-1/2 w-full h-full px-16 flex flex-col gap-10 py-10 sm:px-20 items-center justify-center relative">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key="signup"
-                initial={{ opacity: 0, x: 50 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -50 }}
-                transition={{ duration: 0.5, ease: "easeInOut" }}
-                className="w-full"
-              >
-                <Signup isLoginTrue={setIsLoginView} />
-              </motion.div>
-            </AnimatePresence>
-          </motion.div>
-        )}
+    <div className="grid min-h-dvh bg-[#111116] text-zinc-100 lg:grid-cols-2">
+      <div className="flex flex-col px-6 py-6 sm:px-10">
+        <header className="flex items-center justify-between">
+          <Link href="/" className="text-lg font-bold text-white">
+            SketchWiz
+          </Link>
+          <Link
+            href="/"
+            className="flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white"
+          >
+            <ArrowLeft size={14} />
+            Home
+          </Link>
+        </header>
+        <main className="flex flex-1 items-center justify-center py-10">
+          <AuthForm
+            // Starts over, so that no error or password carries over.
+            key={isLogin ? "login" : "signup"}
+            mode={isLogin ? "login" : "signup"}
+            joining={!!next?.startsWith("/join/")}
+            onSwitch={switchMode}
+          />
+        </main>
+      </div>
+      <div className="max-lg:hidden">
+        <CanvasPreview />
       </div>
     </div>
   );
 }
 
-import { Suspense } from "react";
-
 export default function Page() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div className="min-h-dvh bg-[#111116]" />}>
       <AuthPage />
     </Suspense>
   );

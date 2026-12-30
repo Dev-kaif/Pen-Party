@@ -1,15 +1,21 @@
 import express, { type Express } from "express";
 import cors from "cors";
-import authRoutes from "./modules/auth/routes.js";
+import { authHandler } from "@repo/auth";
 import roomRoutes from "./modules/rooms/routes.js";
 import aiRoutes from "./modules/ai/routes.js";
 import { errorHandler } from "./middleware/errors.js";
 import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
+import { authEnv } from "@repo/backend/env";
 
-export function createApp(
-  corsOrigins = process.env.CORS_ORIGINS ?? "*",
-): Express {
+const AUTH_ATTEMPTS = /^\/api\/auth\/(sign-in|sign-up)\//;
+
+export function createApp(): Express {
+  const origins = authEnv().CORS_ORIGINS;
+  if (origins.includes("*"))
+    throw new Error(
+      "CORS_ORIGINS must list the web app's address. Login cookies do not work with *.",
+    );
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
@@ -29,21 +35,10 @@ export function createApp(
     }
     next();
   });
-  app.use(express.json({ limit: "1mb" }));
-  app.use(
-    cors({
-      origin:
-        corsOrigins.trim() === "*"
-          ? "*"
-          : corsOrigins
-              .split(",")
-              .map((value) => value.trim())
-              .filter(Boolean),
-    }),
-  );
+  app.use(cors({ origin: origins, credentials: true }));
   const authLimiter = new FixedWindowLimiter(20, 60_000);
   app.use((req, res, next) => {
-    if (req.path !== "/api/signin" && req.path !== "/api/signup") return next();
+    if (!AUTH_ATTEMPTS.test(req.path)) return next();
     const result = authLimiter.consume(req.ip ?? "unknown");
     if (!result.allowed) {
       res.setHeader(
@@ -70,7 +65,9 @@ export function createApp(
   app.get("/api/ping", (_req, res) => {
     res.status(200).send("pong");
   });
-  app.use("/api", authRoutes);
+  // Before the JSON parser, as Better Auth reads the body itself.
+  app.all("/api/auth/*splat", authHandler);
+  app.use(express.json({ limit: "1mb" }));
   app.use("/api", roomRoutes);
   app.use("/api", aiRoutes);
   app.use((_req, res) => {

@@ -18,6 +18,7 @@ Object.assign(process.env, {
 const { createApp } = await import("../dist/app.js");
 const { obviousTask } = await import("@repo/ai");
 const { client } = await import("@repo/db/client");
+const { auth } = await import("@repo/auth");
 
 const diagram = (extra = {}) =>
   JSON.stringify({
@@ -40,7 +41,7 @@ const post = (path, fields, headers = {}) => {
     form.append(name, value);
   return realFetch(`${baseUrl}/api/${path}`, {
     method: "POST",
-    headers: { authorization: token, ...headers },
+    headers: { cookie: token, ...headers },
     body: form,
   });
 };
@@ -48,7 +49,7 @@ const generate = (prompt) => post("generate/vector", { prompt });
 const quota = async () =>
   (
     await realFetch(`${baseUrl}/api/ai/quota`, {
-      headers: { authorization: token },
+      headers: { cookie: token },
     })
   ).json();
 
@@ -73,7 +74,7 @@ before(async () => {
         : { success: true, result: completion },
     );
   };
-  server = createApp("*").listen(0, "127.0.0.1");
+  server = createApp().listen(0, "127.0.0.1");
   await once(server, "listening");
   baseUrl = `http://127.0.0.1:${server.address().port}`;
   const send = async (path, body) =>
@@ -82,22 +83,19 @@ before(async () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(token ? { authorization: token } : {}),
+          ...(token ? { cookie: token } : {}),
         },
         body: JSON.stringify(body),
       })
     ).json();
   const email = `ai-${Date.now()}@example.test`;
   const password = "password123";
-  await send("signup", {
-    email,
-    password,
-    name: "Tester",
-    username: `ai${Date.now()}`,
+  const { headers, response } = await auth.api.signUpEmail({
+    body: { email, password, name: "Tester" },
+    returnHeaders: true,
   });
-  const signin = await send("signin", { email, password });
-  token = signin.token ?? signin.authorization;
-  userId = (await client.user.findUnique({ where: { email } })).id;
+  token = headers.getSetCookie()[0].split(";")[0];
+  userId = Number(response.user.id);
   roomId = (await send("room", { name: `ai-${Date.now()}` })).room.id;
 });
 

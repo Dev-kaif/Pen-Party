@@ -14,18 +14,71 @@ datasource db {
 }
 
 model User {
-  id          Int               @id @default(autoincrement())
-  email       String            @unique
-  username    String            @unique
-  password    String
-  name        String
-  photo       String?
-  room        Room[]
-  Chat        Chat[]
-  memberships RoomMember[]
-  assets      Asset[]
-  operations  CanvasOperation[]
-  aiUsage     AiUsage[]
+  id            Int               @id @default(autoincrement())
+  email         String            @unique
+  emailVerified Boolean           @default(false)
+  /// Only accounts from before Better Auth have one.
+  username      String?           @unique
+  name          String
+  photo         String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @default(now()) @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  room          Room[]
+  Chat          Chat[]
+  memberships   RoomMember[]
+  assets        Asset[]
+  operations    CanvasOperation[]
+  aiUsage       AiUsage[]
+}
+
+/// Better Auth: where someone is logged in.
+model Session {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  userId    Int
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Better Auth: a way to log in. Passwords use the provider "credential".
+model Account {
+  id                    Int       @id @default(autoincrement())
+  accountId             String
+  providerId            String
+  userId                Int
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+/// Better Auth: short-lived codes, such as for resetting a password.
+model Verification {
+  id         Int      @id @default(autoincrement())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
 }
 
 /// AI requests per user and UTC day.

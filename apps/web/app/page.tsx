@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useToken } from "@/Component/auth/session";
+import { useUser } from "@/Component/auth/session";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -50,7 +50,7 @@ export default function CleanSaaS_LandingPage() {
 }
 
 const Navbar = () => {
-  const isLogged = !!useToken();
+  const isLogged = !!useUser();
   const router = useRouter();
 
   return (
@@ -77,14 +77,16 @@ const Navbar = () => {
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            onClick={() => router.push("/auth?login=true")}
-            size="default"
-            variant="ghost"
-            className="text-[#E8E8E8] hover:bg-[#1C1C1C] hover:text-white text-sm"
-          >
-            Sign In
-          </Button>
+          {!isLogged && (
+            <Button
+              onClick={() => router.push("/auth?login=true")}
+              size="default"
+              variant="ghost"
+              className="text-[#E8E8E8] hover:bg-[#1C1C1C] hover:text-white text-sm"
+            >
+              Sign In
+            </Button>
+          )}
           <Button
             onClick={() => {
               if (isLogged) {
@@ -95,7 +97,7 @@ const Navbar = () => {
             }}
             className="bg-[#00A3FF] text-white text-sm font-semibold hover:bg-[#00A3FF]/90 rounded-md"
           >
-            Get Started
+            {isLogged ? "Dashboard" : "Get Started"}
           </Button>
         </div>
       </motion.div>
@@ -111,7 +113,7 @@ const sectionAnimation = {
 };
 
 const HeroSection = () => {
-  const isLogged = !!useToken();
+  const isLogged = !!useUser();
   const router = useRouter();
 
   return (

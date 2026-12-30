@@ -5,7 +5,7 @@ import { logger } from "@repo/backend/logger";
 import { client, disconnectDatabase } from "@repo/db/client";
 
 const env = serverEnv();
-const app = createApp(env.CORS_ORIGINS);
+const app = createApp();
 let server: ReturnType<typeof app.listen> | undefined;
 let closing = false;
 async function shutdown(signal: string) {

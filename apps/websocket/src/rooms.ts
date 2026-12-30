@@ -18,8 +18,6 @@ export type Connection = {
   lastEphemeralAt: Map<string, number>;
   /** Last cursor position per room, shown to people who join later. */
   lastPresence: Map<number, Record<string, unknown>>;
-  /** Resolves once displayName has been loaded. */
-  identified: Promise<void>;
 };
 export class RoomMembership {
   private members = new Map<number, Set<Connection>>();

@@ -3,7 +3,6 @@ import { z } from "zod";
 
 const shared = z.object({
   DATABASE_URL: z.string().url().optional(),
-  JWT_SECRET: z.string().min(1, "JWT_SECRET must not be empty").optional(),
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
@@ -76,11 +75,43 @@ function parse(schema: z.ZodTypeAny, service: string) {
   return result.data;
 }
 
+/** Read by both servers, and needs the same values in each. */
+export const authEnv = () => {
+  const env = parse(
+    shared.extend({
+      // JWT_SECRET is the name it had before Better Auth.
+      BETTER_AUTH_SECRET: z.preprocess(
+        (value) => value || process.env.JWT_SECRET,
+        z.string().min(32, "needs at least 32 random characters"),
+      ),
+      BETTER_AUTH_URL: optionalSetting.pipe(z.string().url().optional()),
+      COOKIE_DOMAIN: optionalSetting,
+      CORS_ORIGINS: optionalSetting,
+    }),
+    "authentication",
+  ) as {
+    BETTER_AUTH_SECRET: string;
+    BETTER_AUTH_URL?: string;
+    COOKIE_DOMAIN?: string;
+    CORS_ORIGINS?: string;
+    NODE_ENV: "development" | "test" | "production";
+  };
+  return {
+    ...env,
+    // Otherwise Better Auth would believe whatever address a request claims.
+    BETTER_AUTH_URL:
+      env.BETTER_AUTH_URL ?? `http://localhost:${process.env.PORT || 5000}`,
+    CORS_ORIGINS: (env.CORS_ORIGINS ?? "http://localhost:3000")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  };
+};
+
 export const serverEnv = () => {
   const env = parse(
     shared.extend({
       DATABASE_URL: z.string().min(1),
-      JWT_SECRET: z.string().min(1),
       AI_PROVIDER: optionalSetting,
       GEMINI_API_KEY: optionalSetting,
       GEMINI_MODEL: z
@@ -151,7 +182,6 @@ export const serverEnv = () => {
         .default(4096),
       PORT: z.coerce.number().int().positive().default(5000),
       HOST: z.string().default("0.0.0.0"),
-      CORS_ORIGINS: z.string().default("*"),
       AI_RATE_LIMIT: z.coerce.number().int().positive().default(10),
       AI_RATE_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
       AI_MAX_CONCURRENT_PER_USER: z.coerce.number().int().positive().default(2),
@@ -171,7 +201,6 @@ export const serverEnv = () => {
     "HTTP server",
   ) as {
     DATABASE_URL: string;
-    JWT_SECRET: string;
     GEMINI_API_KEY?: string;
     GEMINI_MODEL: string;
     GEMINI_TIMEOUT_MS: number;
@@ -190,7 +219,6 @@ export const serverEnv = () => {
     CLOUDFLARE_AI_VECTOR_MAX_COMPLETION_TOKENS: number;
     PORT: number;
     HOST: string;
-    CORS_ORIGINS: string;
     AI_RATE_LIMIT: number;
     AI_RATE_WINDOW_MS: number;
     AI_MAX_CONCURRENT_PER_USER: number;
@@ -200,11 +228,6 @@ export const serverEnv = () => {
     NODE_ENV: "development" | "test" | "production";
   };
   const AI_PROVIDERS_IN_ORDER = chooseProviders(env);
-  if (env.NODE_ENV === "production" && env.CORS_ORIGINS.trim() === "*") {
-    throw new Error(
-      "Invalid HTTP server environment: CORS_ORIGINS must list trusted origins in production",
-    );
-  }
   return { ...env, AI_PROVIDERS_IN_ORDER };
 };
 
@@ -212,7 +235,6 @@ export const websocketEnv = () =>
   parse(
     shared.extend({
       DATABASE_URL: z.string().min(1),
-      JWT_SECRET: z.string().min(1),
       PORT: z.coerce.number().int().positive().default(8000),
       HOST: z.string().default("0.0.0.0"),
       WS_MAX_PAYLOAD_BYTES: z.coerce
@@ -231,7 +253,6 @@ export const websocketEnv = () =>
     "WebSocket service",
   ) as {
     DATABASE_URL: string;
-    JWT_SECRET: string;
     PORT: number;
     HOST: string;
     WS_MAX_PAYLOAD_BYTES: number;

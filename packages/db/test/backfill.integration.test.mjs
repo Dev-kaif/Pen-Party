@@ -15,7 +15,6 @@ before(async () => {
       email: `migration-${Date.now()}@example.test`,
       username: `migration${Date.now()}`,
       name: "Migration Fixture",
-      password: "preserved-hash",
     },
   });
   room = await prisma.room.create({

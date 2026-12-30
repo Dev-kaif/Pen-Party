@@ -1,124 +1,55 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { createAuthClient } from "better-auth/react";
+import { BACKEND_URL } from "../Config";
 
-const TOKEN_KEY = "authorization";
-const CHANGED = "session:changed";
-/** Older tokens carry no expiry; the server accepts them for seven days. */
-const LEGACY_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+/** The session itself is in a cookie that scripts cannot read. */
+export const authClient = createAuthClient({ baseURL: BACKEND_URL });
 
-type Session = { token: string; userId: number; expiresAt: number };
+const sessionStore = authClient.$store.atoms.session!;
 
-/** Reads the token's claims. Only the server can tell whether it is genuine. */
-function parse(token: string | null): Session | null {
-  try {
-    const payload = token!.split(".")[1]!;
-    const { id, exp, iat } = JSON.parse(
-      atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
-    );
-    const expiresAt = Number(exp ?? iat + LEGACY_LIFETIME_SECONDS) * 1000;
-    if (!Number.isSafeInteger(id) || !Number.isFinite(expiresAt)) return null;
-    return { token: token!, userId: id, expiresAt };
-  } catch {
-    return null;
-  }
+/** The user, null when signed out, undefined while that is not known yet. */
+export function useUser() {
+  const { data, isPending, error } = authClient.useSession();
+  if (data) return data.user;
+  return isPending || error ? undefined : null;
 }
 
-function stored() {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function currentSession() {
-  const session = parse(stored());
-  return session && session.expiresAt > Date.now() ? session : null;
-}
-
-/** The saved token, or null when it is missing, malformed or expired. */
-export function getToken() {
-  return currentSession()?.token ?? null;
-}
-
+/** For code outside of React, on pages that need an account. */
 export function getUserId() {
-  return currentSession()?.userId ?? null;
+  const id = Number(sessionStore.get().data?.user.id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-let endReason: "signed-out" | "expired" | null = null;
-
-function changed() {
-  window.dispatchEvent(new Event(CHANGED));
+/** Asks the server whether the session still counts. */
+export async function checkSession() {
+  await sessionStore.get().refetch();
+  return getUserId() !== null;
 }
 
-export function signIn(token: string) {
-  endReason = null;
-  localStorage.setItem(TOKEN_KEY, token);
-  changed();
+let signedOutHere = false;
+
+/** Whether the person just logged out in this tab. Forgets it when asked. */
+export function takeSignedOut() {
+  const result = signedOutHere;
+  signedOutHere = false;
+  return result;
 }
 
-export function signOut() {
-  endReason = "signed-out";
-  localStorage.removeItem(TOKEN_KEY);
+/** Returns false if the server did not end the session. */
+export async function signOut() {
+  signedOutHere = true;
+  const { error } = await authClient
+    .signOut()
+    .catch(() => ({ error: true as const }));
+  if (error) {
+    signedOutHere = false;
+    return false;
+  }
   // The next person on this browser must not use this one's AI key.
   localStorage.removeItem("sketchwiz:ai-key");
   sessionStorage.removeItem("sketchwiz:ai-key");
-  changed();
-}
-
-/** Call when a server refuses a token. Ignored if a newer one replaced it. */
-export function rejectToken(token: string) {
-  if (stored() !== token) return;
-  endReason = "expired";
-  localStorage.removeItem(TOKEN_KEY);
-  changed();
-}
-
-/** Why there is no session, clearing any expired token left behind. */
-export function takeEndReason() {
-  const reason = endReason ?? (stored() ? "expired" : null);
-  endReason = null;
-  if (stored() && !getToken()) localStorage.removeItem(TOKEN_KEY);
-  return reason;
-}
-
-function subscribe(notify: () => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => {
-    clearTimeout(timer);
-    const session = currentSession();
-    if (session)
-      timer = setTimeout(
-        update,
-        Math.min(MAX_TIMEOUT_MS, session.expiresAt - Date.now() + 50),
-      );
-    notify();
-  };
-  update();
-  // `storage` covers other tabs. Timers pause while a computer sleeps, so the
-  // expiry is checked again when someone comes back to the page.
-  window.addEventListener(CHANGED, update);
-  window.addEventListener("storage", update);
-  window.addEventListener("focus", update);
-  document.addEventListener("visibilitychange", update);
-  return () => {
-    clearTimeout(timer);
-    window.removeEventListener(CHANGED, update);
-    window.removeEventListener("storage", update);
-    window.removeEventListener("focus", update);
-    document.removeEventListener("visibilitychange", update);
-  };
-}
-
-/** The valid token, null when signed out, undefined before the page hydrates. */
-export function useToken(): string | null | undefined {
-  return useSyncExternalStore<string | null | undefined>(
-    subscribe,
-    getToken,
-    () => undefined,
-  );
+  return true;
 }
 
 const PROTECTED = /^\/(Dashboard|canvas|join)(\/|$)/;

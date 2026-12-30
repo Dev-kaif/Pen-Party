@@ -20,8 +20,8 @@
     "@repo/ai": "workspace:*",
     "@repo/canvas-engine": "workspace:*",
     "@repo/math-engine": "workspace:*",
-    "@repo/ui": "workspace:*",
     "axios": "^1.21.1",
+    "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.73.0",
@@ -29,7 +29,6 @@
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "swiper": "^14.4.0",
     "tailwind-merge": "^3.7.0",
     "tailwindcss-animate": "^1.0.7"
   },

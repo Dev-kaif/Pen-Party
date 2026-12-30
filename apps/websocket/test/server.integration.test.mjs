@@ -2,7 +2,8 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import WebSocket from "ws";
-import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
+import { auth } from "@repo/auth";
 import { createWebSocketServer } from "../dist/server.js";
 import { client, createJoinCode } from "@repo/db/access";
 
@@ -13,8 +14,25 @@ let wss;
 let sockets = [];
 let endpoint;
 
-function connect(roomToken) {
-  const socket = new WebSocket(`${endpoint}?token=${roomToken}`);
+/** Signs someone up the way the app does and returns their session cookie. */
+async function person(label) {
+  const { headers, response } = await auth.api.signUpEmail({
+    body: {
+      name: label,
+      email: `${label.replace(/\W/g, "")}-${randomUUID()}@example.test`,
+      password: "local-test-password",
+    },
+    returnHeaders: true,
+  });
+  const cookie = headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  return { id: Number(response.user.id), cookie };
+}
+
+function connect(cookie) {
+  const socket = new WebSocket(endpoint, { headers: { cookie } });
   sockets.push(socket);
   return once(socket, "open").then(() => socket);
 }
@@ -30,14 +48,7 @@ function nextMessage(socket, timeout = 5000) {
 
 before(async () => {
   await client.$connect();
-  user = await client.user.create({
-    data: {
-      email: `ws-${Date.now()}@example.test`,
-      username: `ws${Date.now()}`,
-      name: "WS Test",
-      password: "hash",
-    },
-  });
+  user = await person("WS Test");
   for (let i = 0; i < 2; i++)
     rooms.push(
       await client.room.create({
@@ -50,14 +61,7 @@ before(async () => {
         },
       }),
     );
-  outsider = await client.user.create({
-    data: {
-      email: `ws-outsider-${Date.now()}@example.test`,
-      username: `wsout${Date.now()}`,
-      name: "WS outsider",
-      password: "hash",
-    },
-  });
+  outsider = await person("WS outsider");
   wss = createWebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(wss, "listening");
   endpoint = `ws://127.0.0.1:${wss.address().port}`;
@@ -78,7 +82,7 @@ after(async () => {
 });
 
 test("auth, room isolation, safe parsing and serialized concurrent drawing writes", async () => {
-  const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET);
+  const token = user.cookie;
   const [sender, sameRoom, otherRoom] = await Promise.all([
     connect(token),
     connect(token),
@@ -156,7 +160,7 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
 });
 
 test("a signed-in nonmember cannot join a private room or inject drawing events", async () => {
-  const token = jwt.sign({ id: outsider.id }, process.env.JWT_SECRET);
+  const token = outsider.cookie;
   const socket = await connect(token);
   const before = await client.chat.count({ where: { roomId: rooms[0].id } });
   const canvas = await client.canvas.findUnique({
@@ -215,9 +219,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   await client.roomMember.delete({
     where: { roomId_userId: { roomId: rooms[0].id, userId: outsider.id } },
   });
-  const ownerSocket = await connect(
-    jwt.sign({ id: user.id }, process.env.JWT_SECRET),
-  );
+  const ownerSocket = await connect(user.cookie);
   ownerSocket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
   await new Promise((resolve) => setTimeout(resolve, 40));
   const noRevokedMemberLeak = nextMessage(socket, 150);
@@ -250,12 +252,11 @@ test("people see each other on joining, and cursors do not crowd out live previe
   await client.roomMember.create({
     data: { roomId, userId: outsider.id, role: "EDITOR" },
   });
-  const sign = (id) => jwt.sign({ id }, process.env.JWT_SECRET);
-  const first = await connect(sign(user.id));
+  const first = await connect(user.cookie);
   const firstInbox = collect(first);
   first.send(JSON.stringify({ type: "join_room", roomId }));
   await settle();
-  const second = await connect(sign(outsider.id));
+  const second = await connect(outsider.cookie);
   const secondInbox = collect(second);
   second.send(JSON.stringify({ type: "join_room", roomId }));
   await settle();
@@ -291,7 +292,7 @@ test("people see each other on joining, and cursors do not crowd out live previe
   ]);
 
   // A second tab keeps the person present until the last one closes.
-  const secondTab = await connect(sign(outsider.id));
+  const secondTab = await connect(outsider.cookie);
   secondTab.send(JSON.stringify({ type: "join_room", roomId }));
   await settle();
   firstInbox.length = 0;
@@ -311,9 +312,7 @@ test("people see each other on joining, and cursors do not crowd out live previe
 
 test("a flood of cursor updates does not disconnect or block edits", async () => {
   const roomId = rooms[1].id;
-  const socket = await connect(
-    jwt.sign({ id: user.id }, process.env.JWT_SECRET),
-  );
+  const socket = await connect(user.cookie);
   const inbox = collect(socket);
   socket.send(JSON.stringify({ type: "join_room", roomId }));
   for (let i = 0; i < 700; i++)
@@ -338,15 +337,27 @@ test("a flood of cursor updates does not disconnect or block edits", async () =>
   assert.ok(ack && !ack.error);
 });
 
-test("expired tokens are refused and open connections end with their session", async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const sign = (exp) => jwt.sign({ id: user.id, exp }, process.env.JWT_SECRET);
-  const closeCode = async (token) => {
-    const [code] = await once(await connect(token), "close");
-    return code;
-  };
-  assert.equal(await closeCode(sign(now - 1)), 4401);
-  assert.equal(await closeCode("not-a-token"), 4401);
-  assert.equal(await closeCode(sign(now + 2)), 4401);
-  assert.ok(Date.now() / 1000 >= now + 2);
+test("ended sessions are refused and open connections end with them", async () => {
+  const guest = await person("WS guest");
+  try {
+    const closeCode = async (socket) => (await once(socket, "close"))[0];
+    assert.equal(await closeCode(await connect("")), 4401);
+    assert.equal(
+      await closeCode(await connect("better-auth.session_token=made.up")),
+      4401,
+    );
+    const end = (expiresAt) =>
+      client.session.updateMany({
+        where: { userId: guest.id },
+        data: { expiresAt },
+      });
+    const endsAt = Date.now() + 2000;
+    await end(new Date(endsAt));
+    assert.equal(await closeCode(await connect(guest.cookie)), 4401);
+    assert.ok(Date.now() >= endsAt);
+    // Now it has ended, connecting does not work either.
+    assert.equal(await closeCode(await connect(guest.cookie)), 4401);
+  } finally {
+    await client.user.delete({ where: { id: guest.id } });
+  }
 });
