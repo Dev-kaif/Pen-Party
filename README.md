@@ -118,8 +118,12 @@ Create `.env` files in `apps/server` and `apps/web` with:
 # Common
 DATABASE_URL=postgresql://<username>:<password>@<host>:<port>/<db>
 
+# Server and WebSocket service: the same value in both
+BETTER_AUTH_SECRET=at-least-32-random-characters
+
 # Server
 PORT=5000
+CORS_ORIGINS=http://localhost:3000
 # google, openrouter or cloudflare; only that one needs its key
 AI_PROVIDER=google
 GEMINI_API_KEY=your_gemini_key
@@ -197,7 +201,9 @@ Set these on the service that uses them:
 | Variable                                                     | Used by                           | Purpose                                                                                                                                                                                    |
 | ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `DATABASE_URL`                                               | HTTP server and WebSocket service | PostgreSQL connection string used by Prisma.                                                                                                                                               |
-| `JWT_SECRET`                                                 | HTTP server and WebSocket service | Signs and verifies authentication tokens. Both services must use the same value.                                                                                                           |
+| `BETTER_AUTH_SECRET`                                         | HTTP server and WebSocket service | Signs the session cookie. At least 32 random characters, the same in both services. `JWT_SECRET`, its old name, still works.                                                               |
+| `BETTER_AUTH_URL`                                            | HTTP server                       | Public address of the HTTP server, such as `https://api.example.com`. Defaults to `http://localhost:<PORT>`; set it in production.                                                         |
+| `COOKIE_DOMAIN`                                              | HTTP server and WebSocket service | Parent domain of the web app and both services, such as `example.com`. Needed when they are on different subdomains.                                                                       |
 | `AI_PROVIDER`                                                | HTTP server                       | `google`, `openrouter` or `cloudflare`. Add backups after a comma, such as `google,openrouter`. Without it, every provider with a key is used in the order OpenRouter, Google, Cloudflare. |
 | `GEMINI_API_KEY` / `GEMINI_MODEL`                            | HTTP server                       | Key and model for `google`, used through the `@google/genai` SDK; the model defaults to `gemini-3.5-flash-lite`.                                                                           |
 | `GEMINI_MAX_COMPLETION_TOKENS` / `GEMINI_TIMEOUT_MS`         | HTTP server                       | Longest answer (including thinking) and wait; default to 8192 tokens and 120 seconds.                                                                                                      |
@@ -210,7 +216,7 @@ Set these on the service that uses them:
 | `CLOUDFLARE_AI_MODEL`                                        | HTTP server                       | Workers AI model identifier used for Solve and vector generation. Solve requires a vision-capable model.                                                                                   |
 | `PORT`                                                       | Each deployed service             | Railway-provided port; defaults to `5000` (HTTP) or `8000` (WebSocket).                                                                                                                    |
 | `HOST`                                                       | Each service                      | Listen host; defaults to `0.0.0.0`.                                                                                                                                                        |
-| `CORS_ORIGINS`                                               | HTTP server                       | Comma-separated trusted browser origins; wildcard is accepted only outside production.                                                                                                     |
+| `CORS_ORIGINS`                                               | HTTP server                       | Comma-separated addresses of the web app that may use the API. Defaults to `http://localhost:3000`. `*` is refused, as login cookies do not work with it.                                  |
 | `AI_RATE_LIMIT` / `AI_RATE_WINDOW_MS`                        | HTTP server                       | Per-user AI request limit; defaults to 10 requests per 60 seconds.                                                                                                                         |
 | `AI_MAX_CONCURRENT_PER_USER`                                 | HTTP server                       | Maximum simultaneous AI requests per user; defaults to 2.                                                                                                                                  |
 | `WS_MAX_PAYLOAD_BYTES`                                       | WebSocket service                 | Maximum WebSocket message size; defaults to 20 MiB.                                                                                                                                        |
@@ -221,13 +227,13 @@ The web app also needs `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` at bui
 
 ### Authentication
 
-`POST /api/signin` returns a JWT on success. Send that token as either a raw `Authorization` value or as a Bearer token on protected HTTP endpoints, for example:
+[Better Auth](https://www.better-auth.com) handles accounts and sessions. `packages/auth` configures it once for both services. Sessions are rows in the `Session` table, and the browser holds a signed `HttpOnly`, `SameSite=Lax` cookie that scripts cannot read. Browser requests need `credentials: "include"`.
 
-```http
-Authorization: eyJhbGciOi...
-```
+Sessions last seven days and are extended while someone uses the web app. Logging out ends the session on the server. The WebSocket service reads the same cookie when connecting and checks the session again every minute. Without a valid session it closes the connection with code `4401`, and the web app opens the login page.
 
-The WebSocket client passes the same token as the `token` query parameter. When a token is missing, invalid or expires, the server closes the connection with code `4401`, including connections that were already open; the web app then opens the login page instead of reconnecting. New tokens use HS256 and expire after seven days. Signed tokens from the previous implementation are accepted for up to seven days from their issue time; expired, malformed, tampered, or invalid-identity tokens are rejected. The same `JWT_SECRET` must be configured for both backend services.
+**When deploying,** the web app, the HTTP server and the WebSocket service must share a parent domain, such as `app.example.com`, `api.example.com` and `ws.example.com`, with `COOKIE_DOMAIN=example.com` on both services. Browsers do not send the login cookie between unrelated domains.
+
+Email verification and password resets are not set up, as they need a service that sends emails.
 
 ### HTTP endpoints
 
@@ -239,45 +245,16 @@ Health check; no authentication or body required.
 
 - `200`: plain text `pong`.
 
-#### `POST /api/signup`
+#### `/api/auth/*`
 
-Creates a user. No authentication required.
+Better Auth's own endpoints. The web app uses:
 
-Request JSON:
+- `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. Names have 1–50 characters and passwords 8–128. Also logs in.
+- `POST /api/auth/sign-in/email` with `{ "email", "password" }`
+- `GET /api/auth/get-session`
+- `POST /api/auth/sign-out`
 
-```json
-{
-  "email": "person@example.com",
-  "username": "artist123",
-  "name": "Example Artist",
-  "password": "at-least-8-characters",
-  "photo": "https://example.com/avatar.png"
-}
-```
-
-`photo` is optional. The Zod schema requires a valid email, username and name of 3–30 characters, and a password of at least 8 characters. The password is hashed with bcrypt using 12 salt rounds before storage. The API does not return the created user.
-
-- `201`: `{ "message": "User created successfully" }`
-- `400`: invalid input, with Zod details in `errors`.
-- `409`: duplicate email or username (as detected by the current error-message check).
-- `500`: other database or server error.
-
-#### `POST /api/signin`
-
-Authenticates an existing user. No authentication required.
-
-Request JSON:
-
-```json
-{ "email": "person@example.com", "password": "at-least-8-characters" }
-```
-
-The API validates input, looks up the user by email, compares the password with bcrypt, and signs a seven-day JWT containing the numeric user ID using `JWT_SECRET`. Sign-in and sign-up share a per-IP limit of 20 attempts per minute.
-
-- `200`: `{ "message": "Signin successful", "token": "..." }`
-- `400`: invalid input, with Zod details in `errors`.
-- `401`: unknown email or incorrect password; both return `Invalid credentials`.
-- `500`: unexpected database or server error.
+Errors have a `code`, such as `INVALID_EMAIL_OR_PASSWORD`. Signing in and signing up share a limit of 20 attempts per minute and IP address. Passwords are hashed with bcrypt (12 rounds).
 
 #### `POST /api/room` (protected)
 
@@ -285,7 +262,7 @@ Creates a room owned by the authenticated user. The request body is `{ "name": "
 
 - `201`: `{ "room": { "id", "name", "createdAt", "role" } }`
 - `400`: invalid room name.
-- `401`: missing, invalid, or expired token.
+- `401`: not logged in, or the session has ended.
 
 #### `GET /api/rooms` (protected)
 
@@ -322,7 +299,7 @@ Returns up to 2,000 persisted chat rows in ID order for the numeric room ID as `
 
 - `200`: `{ "messages": [ ... ] }`
 - `500`: database errors return a safe generic error response.
-- `401`: missing, invalid, or expired token.
+- `401`: not logged in, or the session has ended.
 
 #### `DELETE /api/room/delete/:roomId` (protected)
 
@@ -330,7 +307,7 @@ Deletes all chat rows for a room and then deletes the room in a Prisma transacti
 
 - `200`: success message and deleted `room` object.
 - `500`: deletion or database error.
-- `401`: missing, invalid, or expired token.
+- `401`: not logged in, or the session has ended.
 - `403` or `404`: caller is not the room owner or not a member.
 
 #### `DELETE /api/room/delete/content/:roomId` (protected)
@@ -339,7 +316,7 @@ Deletes chat, canvas element, operation, and snapshot rows for the specified roo
 
 - `200`: `{ "message": "Content deleted successfully.", "response": { ...deleteMany count... } }`
 - `500`: deletion or database error.
-- `401`: missing, invalid, or expired token.
+- `401`: not logged in, or the session has ended.
 - `403` or `404`: caller is not the room owner or not a member.
 
 #### `POST /api/analyze/ai` (protected multipart image upload)
@@ -348,7 +325,7 @@ Accepts `multipart/form-data` with a valid PNG, JPEG, or WebP `image` file (maxi
 
 - `200`: `{ "analysisResult": [...] }`.
 - `400`: `{ "message": "No image provided", "code": "IMAGE_REQUIRED" }`.
-- `401`: missing or invalid token.
+- `401`: not logged in, or the session has ended.
 - `429`: per-minute, simultaneous or daily (`AI_DAILY_LIMIT`) request limit exceeded.
 - `502`: sanitized provider failure.
 
@@ -366,7 +343,7 @@ People can use their own Google Gemini or OpenRouter key from the AI menu. The b
 
 ### WebSocket protocol
 
-Connect to `ws://<host>:8000/?token=<JWT>` locally, or `wss://.../?token=<JWT>` in production. The server verifies the token during connection. Invalid or missing tokens are closed. Messages are JSON objects validated against the shared schema.
+Connect to `ws://<host>:8000` locally, or `wss://...` in production. The browser sends the session cookie along, and the server closes connections without a valid session. Messages are JSON objects validated against the shared schema.
 
 Client message types:
 
@@ -384,10 +361,10 @@ Room connection sets exist in process memory; authorization is stored in Postgre
 #### HTTP and WebSocket modules
 
 - `apps/server/src/app.ts` creates the Express app without listening, allowing API tests to attach a temporary HTTP server.
-- `apps/server/src/modules/auth/` validates sign-up/sign-in input, hashes passwords, verifies credentials, and signs JWTs.
+- `packages/auth` configures Better Auth and looks up sessions for both services.
 - `apps/server/src/modules/rooms/` implements room creation/list/read/delete and compatibility history retrieval.
 - `apps/server/src/modules/ai/` handles validated image uploads, AI providers, request routing and the daily limit.
-- `apps/websocket/src/server.ts` owns connection lifecycle. `auth.ts`, `rooms.ts`, `messages.ts`, and `broadcast.ts` handle token checks, membership, validated messages and room broadcasts.
+- `apps/websocket/src/server.ts` owns connection lifecycle. `auth.ts`, `rooms.ts`, `messages.ts`, and `broadcast.ts` handle session checks, membership, validated messages and room broadcasts.
 - `packages/db/src/index.ts` creates the per-process Prisma singleton through Prisma's PostgreSQL adapter; `disconnectDatabase` closes its pool during shutdown.
 - The obsolete scheduled pinger was removed. Deployment health checks should use service health endpoints or platform health checks.
 
@@ -396,7 +373,6 @@ Room connection sets exist in process memory; authorization is stored in Postgre
 Remaining concerns:
 
 - The per-minute and simultaneous AI limits are in-memory and per process. The daily limit is shared through PostgreSQL.
-- WebSocket tokens remain in the query string to preserve the existing client contract. Ensure any external proxy/access logging omits query strings.
 - The limit on join attempts is in-memory and per process.
 - Cloudflare model capabilities vary. Image analysis and screenshot context require a vision-capable configured model; JSON-mode constraints are enabled only for models documented to support them, with server validation always applied.
 
@@ -410,16 +386,18 @@ apps/server/src/
   index.ts                Environment loading, listen, and shutdown
   errors.ts               Typed application error
   middleware/             Authentication and final HTTP error handler
-  modules/auth/            Signup/signin routes, controllers, and service
   modules/rooms/           Room API routes and database calls
   modules/ai/              AI upload routes
 
 apps/websocket/src/
   server.ts                WebSocket listener and process lifecycle
-  auth.ts                  Token verification
+  auth.ts                  Session checks
   rooms.ts                 In-memory room membership
   messages.ts              Safe message parsing, persistence, dispatch
   broadcast.ts             Room broadcasts
+
+packages/auth/src/
+  index.ts                 Better Auth setup, shared by both services
 
 packages/backend/src/
   env.ts                   Zod validation for service settings
@@ -480,13 +458,15 @@ Rollback: stop the new app version and restore the pre-migration database backup
 
 #### Batch 02 security implementation
 
-- HTTP and WebSocket services now use one shared HS256 token verifier. New JWTs expire after seven days. Previous tokens without `exp` are accepted only until seven days after their `iat`.
+- HTTP and WebSocket services check the same Better Auth session. Logging out ends it for both.
 - HTTP room history, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
 - WebSocket joins verify a room membership. People who are removed while connected are told so at the next event in the room. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
-- HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Production startup rejects wildcard CORS configuration.
+- HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.
 
 The `room_codes` migration turns `Room.slug` into a plain `name`, gives every existing room a code, and removes `Room.visibility`. Members keep their access; links with a room name stop working.
+
+The `better_auth` migration adds `Session`, `Account` and `Verification`, and moves password hashes from `User` to `Account`. Everyone keeps their password but has to log in once more. It stops without changing anything if two accounts have the same email in different case.
 
 ### Running backend packages locally
 
@@ -498,7 +478,7 @@ pnpm build:server
 pnpm build:websocket
 ```
 
-Before running either service, configure its `.env` with `DATABASE_URL` and `JWT_SECRET`; the HTTP server also needs `AI_PROVIDER` and the settings of that provider. Run `prisma migrate deploy` in `packages/db` when the schema changes. `@repo/db` generates its shared Prisma client as part of its build. Each service starts from its compiled `dist/index.js`.
+Before running either service, configure its `.env` with `DATABASE_URL` and `BETTER_AUTH_SECRET`; the HTTP server also needs `AI_PROVIDER` and the settings of that provider. Run `prisma migrate deploy` in `packages/db` when the schema changes. `@repo/db` generates its shared Prisma client as part of its build. Each service starts from its compiled `dist/index.js`.
 
 ### Batch 01.1 verification and performance baseline
 
