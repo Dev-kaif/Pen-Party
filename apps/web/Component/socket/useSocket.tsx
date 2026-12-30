@@ -1,8 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getToken, rejectToken } from "../auth/session";
 import { WS_URL } from "../Config";
 
+/** Sent by the server when the token is invalid or has expired. */
+const UNAUTHENTICATED = 4401;
+
+/*
+ * A connection that is still being made is never cut off here, only closed
+ * once it is open. Firefox reports a cut off connection as an error, and can
+ * make the next ones wait.
+ */
 const useSocket = () => {
   const [socket, setSocket] = useState<WebSocket | null>(null);
 
@@ -11,7 +20,6 @@ const useSocket = () => {
     let current: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let stableTimer: ReturnType<typeof setTimeout> | undefined;
-    let connectTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     const scheduleReconnect = () => {
       if (stopped) return;
@@ -20,7 +28,9 @@ const useSocket = () => {
     };
     const connect = () => {
       if (stopped) return;
-      const token = localStorage.getItem("authorization") || "";
+      const token = getToken();
+      // The session guard is already taking the person to the login page.
+      if (!token) return;
       let next: WebSocket;
       try {
         if (!WS_URL) throw new Error("WebSocket URL is not configured");
@@ -31,35 +41,37 @@ const useSocket = () => {
         return;
       }
       current = next;
-      connectTimer = setTimeout(() => {
-        if (next.readyState === WebSocket.CONNECTING) next.close();
-      }, 10_000);
       next.addEventListener("open", () => {
         if (stopped || current !== next) return next.close();
-        if (connectTimer) clearTimeout(connectTimer);
         stableTimer = setTimeout(() => {
           attempt = 0;
         }, 10_000);
         setSocket(next);
       });
-      next.addEventListener("close", () => {
-        if (connectTimer) clearTimeout(connectTimer);
+      next.addEventListener("close", (event) => {
         if (stableTimer) clearTimeout(stableTimer);
+        // This can arrive late, when a newer connection is already in use.
+        if (stopped) return;
         if (current === next) {
           current = null;
           setSocket(null);
         }
+        if (event.code === UNAUTHENTICATED) {
+          rejectToken(token);
+          return;
+        }
         scheduleReconnect();
       });
-      next.addEventListener("error", () => next.close());
     };
-    connect();
+    // React mounts twice in development; the first time must not connect.
+    retryTimer = setTimeout(connect);
     return () => {
       stopped = true;
       if (retryTimer) clearTimeout(retryTimer);
       if (stableTimer) clearTimeout(stableTimer);
-      if (connectTimer) clearTimeout(connectTimer);
-      current?.close(1000, "Canvas unmounted");
+      // One that is still connecting closes itself in its open handler.
+      if (current?.readyState === WebSocket.OPEN)
+        current.close(1000, "Canvas unmounted");
     };
   }, []);
 
