@@ -1,20 +1,79 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import type { CanvasCommand } from "../canvas Logic/types";
 import { cn } from "@/lib/utils";
 import { Key } from "./controls";
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 
 export const menuItemClass =
   "flex w-full cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-200 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 disabled:pointer-events-none disabled:opacity-40 hover:bg-white/10 focus:bg-white/10";
 
+export function MenuItem({
+  icon,
+  children,
+  hint,
+  danger,
+  ...props
+}: Dropdown.DropdownMenuItemProps & {
+  icon?: ReactNode;
+  hint?: string;
+  danger?: boolean;
+}) {
+  return (
+    <Dropdown.Item
+      className={cn(menuItemClass, danger && "text-red-300")}
+      {...props}
+    >
+      {icon && <span className="text-zinc-400">{icon}</span>}
+      <span className="flex-1">{children}</span>
+      {hint && <span className="text-xs text-zinc-500">{hint}</span>}
+    </Dropdown.Item>
+  );
+}
+
+const popStyle = {
+  "--from": "var(--radix-dropdown-menu-content-transform-origin)",
+} as CSSProperties;
+
+/** A row that opens more choices next to it. */
+function Submenu({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Dropdown.Sub>
+      <Dropdown.SubTrigger
+        className={cn(menuItemClass, "data-[state=open]:bg-white/10")}
+      >
+        <span className="flex-1">{label}</span>
+        <ChevronRight size={14} className="text-zinc-500" />
+      </Dropdown.SubTrigger>
+      <Dropdown.Portal>
+        <Dropdown.SubContent
+          sideOffset={6}
+          alignOffset={-4}
+          collisionPadding={8}
+          style={popStyle}
+          className="canvas-panel canvas-pop z-[61] min-w-44 rounded-xl p-1"
+        >
+          {children}
+        </Dropdown.SubContent>
+      </Dropdown.Portal>
+    </Dropdown.Sub>
+  );
+}
+
+const Divider = () => (
+  <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
+);
+
+/** The right-click menu. It only lists what can be done with what was clicked. */
 export function ContextMenu({
   position,
   selectionCount,
   grouped,
   readOnly,
   onCommand,
+  onExport,
   onFit,
   onClose,
 }: {
@@ -23,110 +82,94 @@ export function ContextMenu({
   grouped: boolean;
   readOnly: boolean;
   onCommand: (command: CanvasCommand) => void;
+  onExport: (format: "png" | "svg") => void;
   onFit: () => void;
   onClose: () => void;
 }) {
-  const menu = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState(position);
-  useLayoutEffect(() => {
-    const { offsetWidth, offsetHeight } = menu.current!;
-    setPlace({
-      x: Math.min(position.x, window.innerWidth - offsetWidth - 8),
-      y: Math.min(position.y, window.innerHeight - offsetHeight - 8),
-    });
-    menu.current!.focus();
-  }, [position]);
   useEffect(() => {
-    const close = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node)) onClose();
-    };
-    window.addEventListener("pointerdown", close, true);
-    window.addEventListener("wheel", close, true);
+    // The menu would no longer be next to what was clicked.
+    window.addEventListener("wheel", onClose, true);
     window.addEventListener("blur", onClose);
     return () => {
-      window.removeEventListener("pointerdown", close, true);
-      window.removeEventListener("wheel", close, true);
+      window.removeEventListener("wheel", onClose, true);
       window.removeEventListener("blur", onClose);
     };
   }, [onClose]);
 
-  const has = selectionCount > 0;
-  const items: Array<[CanvasCommand, string, string, boolean] | null> = [
-    ["cut", "Cut", "⌘X", has && !readOnly],
-    ["copy", "Copy", "⌘C", has],
-    ["paste", "Paste", "⌘V", !readOnly],
-    ["duplicate", "Duplicate", "⌘D", has && !readOnly],
-    null,
-    ["front", "Bring to front", "⇧⌘]", has && !readOnly],
-    ["back", "Send to back", "⇧⌘[", has && !readOnly],
-    grouped
-      ? ["ungroup", "Ungroup", "⇧⌘G", !readOnly]
-      : ["group", "Group", "⌘G", selectionCount > 1 && !readOnly],
-    null,
-    ["select-all", "Select all", "⌘A", true],
-    ["delete", "Delete", "⌫", has && !readOnly],
-  ];
+  const selected = selectionCount > 0;
+  const command = (name: CanvasCommand, label: string, hint: string) => (
+    <MenuItem
+      hint={hint}
+      danger={name === "delete"}
+      onSelect={() => onCommand(name)}
+    >
+      {label}
+    </MenuItem>
+  );
   return (
-    <div
-      ref={menu}
-      role="menu"
-      tabIndex={-1}
-      aria-label="Canvas actions"
-      style={{ left: place.x, top: place.y }}
-      className="canvas-panel fixed z-[60] w-52 rounded-xl p-1 outline-none"
-      onContextMenu={(event) => event.preventDefault()}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-        event.preventDefault();
-        const buttons = [
-          ...menu.current!.querySelectorAll<HTMLButtonElement>(
-            "button:not(:disabled)",
-          ),
-        ];
-        const index = buttons.indexOf(
-          document.activeElement as HTMLButtonElement,
-        );
-        const step = event.key === "ArrowDown" ? 1 : index < 0 ? 0 : -1;
-        buttons.at((index + step) % buttons.length)?.focus();
+    <Dropdown.Root
+      open
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
     >
-      {items.map((item, index) =>
-        item ? (
-          <button
-            key={item[0]}
-            type="button"
-            role="menuitem"
-            disabled={!item[3]}
-            className={cn(
-              menuItemClass,
-              "justify-between",
-              item[0] === "delete" && "text-red-300",
-            )}
-            onClick={() => {
-              onCommand(item[0]);
-              onClose();
-            }}
-          >
-            {item[1]}
-            <span className="text-xs text-zinc-500">{item[2]}</span>
-          </button>
-        ) : (
-          <hr key={index} className="mx-2 my-1 border-white/[0.07]" />
-        ),
-      )}
-      <button
-        type="button"
-        role="menuitem"
-        className={cn(menuItemClass, "justify-between")}
-        onClick={() => {
-          onFit();
-          onClose();
-        }}
-      >
-        Fit drawing <span className="text-xs text-zinc-500">⇧1</span>
-      </button>
-    </div>
+      <Dropdown.Trigger asChild>
+        <span
+          aria-hidden
+          className="pointer-events-none fixed"
+          style={{ left: position.x, top: position.y }}
+        />
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          align="start"
+          sideOffset={2}
+          collisionPadding={8}
+          aria-label="Canvas actions"
+          aria-labelledby={undefined}
+          style={popStyle}
+          className="canvas-panel canvas-pop z-[60] w-52 rounded-xl p-1"
+          onContextMenu={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+        >
+          {selected && !readOnly && command("cut", "Cut", "⌘X")}
+          {selected && command("copy", "Copy", "⌘C")}
+          {!readOnly && command("paste", "Paste", "⌘V")}
+          {selected && !readOnly && command("duplicate", "Duplicate", "⌘D")}
+          {!selected && command("select-all", "Select all", "⌘A")}
+          {(selected || !readOnly) && <Divider />}
+          {selected && !readOnly && (
+            <>
+              <Submenu label="Layer">
+                {command("front", "Bring to front", "⇧⌘]")}
+                {command("forward", "Bring forward", "⌘]")}
+                {command("backward", "Send backward", "⌘[")}
+                {command("back", "Send to back", "⇧⌘[")}
+              </Submenu>
+              {grouped
+                ? command("ungroup", "Ungroup", "⇧⌘G")
+                : selectionCount > 1 && command("group", "Group", "⌘G")}
+            </>
+          )}
+          {!selected && (
+            <MenuItem hint="⇧1" onSelect={onFit}>
+              Fit drawing
+            </MenuItem>
+          )}
+          <Submenu label={selected ? "Export selection" : "Export canvas"}>
+            <MenuItem onSelect={() => onExport("png")}>PNG image</MenuItem>
+            <MenuItem onSelect={() => onExport("svg")}>SVG file</MenuItem>
+          </Submenu>
+          {selected && !readOnly && (
+            <>
+              <Divider />
+              {command("delete", "Delete", "⌫")}
+            </>
+          )}
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
   );
 }
 

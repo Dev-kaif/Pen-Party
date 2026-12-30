@@ -2011,7 +2011,10 @@ export default async function initDraw(
 
   function openContextMenu(event: PointerEvent, point: Point) {
     const hit = hitAt(point, false);
-    if (hit && !selectedIds.includes(hit.id)) select(withGroup([hit.id]));
+    const frame = selectionFrame(selectedElements());
+    if (hit) {
+      if (!selectedIds.includes(hit.id)) select(withGroup([hit.id]));
+    } else if (!frame || !frameContains(frame, point)) select([]);
     emitCanvasEvent("context-menu", { x: event.clientX, y: event.clientY });
   }
 

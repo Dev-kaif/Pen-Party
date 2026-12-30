@@ -22,7 +22,7 @@ import {
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { cn } from "@/lib/utils";
 import { Button, IconButton } from "./controls";
-import { menuItemClass } from "./menus";
+import { MenuItem } from "./menus";
 import type { Collaborator } from "./Collaborators";
 
 function MenuContent({
@@ -48,29 +48,6 @@ function MenuContent({
         {children}
       </Dropdown.Content>
     </Dropdown.Portal>
-  );
-}
-
-function Item({
-  icon,
-  children,
-  hint,
-  danger,
-  ...props
-}: Dropdown.DropdownMenuItemProps & {
-  icon: ReactNode;
-  hint?: string;
-  danger?: boolean;
-}) {
-  return (
-    <Dropdown.Item
-      className={cn(menuItemClass, danger && "text-red-300")}
-      {...props}
-    >
-      <span className="text-zinc-400">{icon}</span>
-      <span className="flex-1">{children}</span>
-      {hint && <span className="text-xs text-zinc-500">{hint}</span>}
-    </Dropdown.Item>
   );
 }
 
@@ -148,50 +125,54 @@ export function TopBar({
             <Menu size={17} />
           </Dropdown.Trigger>
           <MenuContent align="start">
-            <Item icon={<ArrowLeft size={15} />} onSelect={onBack}>
+            <MenuItem icon={<ArrowLeft size={15} />} onSelect={onBack}>
               Back to all canvases
-            </Item>
+            </MenuItem>
             <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
             {!readOnly && (
-              <Item
+              <MenuItem
                 icon={<FileUp size={15} />}
                 disabled={!ready}
                 onSelect={() => fileInput.current?.click()}
               >
                 Import SVG…
-              </Item>
+              </MenuItem>
             )}
-            <Item
+            <MenuItem
               icon={<ImageIcon size={15} />}
               disabled={!ready}
               onSelect={() => onExport("png")}
             >
               Export {hasSelection ? "selection as " : ""}PNG
-            </Item>
-            <Item
+            </MenuItem>
+            <MenuItem
               icon={<FileCode2 size={15} />}
               disabled={!ready}
               onSelect={() => onExport("svg")}
             >
               Export {hasSelection ? "selection as " : ""}SVG
-            </Item>
-            <Item icon={<Grid3x3 size={15} />} onSelect={onBackground}>
+            </MenuItem>
+            <MenuItem icon={<Grid3x3 size={15} />} onSelect={onBackground}>
               Background…
-            </Item>
-            <Item icon={<Keyboard size={15} />} hint="?" onSelect={onShortcuts}>
+            </MenuItem>
+            <MenuItem
+              icon={<Keyboard size={15} />}
+              hint="?"
+              onSelect={onShortcuts}
+            >
               Keyboard shortcuts
-            </Item>
+            </MenuItem>
             {isOwner && (
               <>
                 <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
-                <Item
+                <MenuItem
                   danger
                   icon={<Trash2 size={15} className="text-red-300" />}
                   disabled={!ready}
                   onSelect={onClear}
                 >
                   Clear canvas
-                </Item>
+                </MenuItem>
               </>
             )}
           </MenuContent>
@@ -287,28 +268,28 @@ export function TopBar({
           <MenuContent align="end">
             {!readOnly && (
               <>
-                <Item icon={<Sparkles size={15} />} onSelect={onGenerate}>
+                <MenuItem icon={<Sparkles size={15} />} onSelect={onGenerate}>
                   Generate a drawing…
-                </Item>
-                <Item
+                </MenuItem>
+                <MenuItem
                   icon={<WandSparkles size={15} />}
                   disabled={!hasSelection}
                   onSelect={onImprove}
                 >
                   Improve selection…
-                </Item>
+                </MenuItem>
               </>
             )}
-            <Item
+            <MenuItem
               icon={<Calculator size={15} />}
               disabled={solving}
               onSelect={onSolve}
             >
               Solve {hasSelection ? "selection" : "canvas"}
-            </Item>
-            <Item icon={<KeyRound size={15} />} onSelect={onOwnKey}>
+            </MenuItem>
+            <MenuItem icon={<KeyRound size={15} />} onSelect={onOwnKey}>
               Your own AI key…
-            </Item>
+            </MenuItem>
           </MenuContent>
         </Dropdown.Root>
       </div>

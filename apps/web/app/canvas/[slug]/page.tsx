@@ -529,6 +529,7 @@ export default function CanvasPage({
                 grouped={!!selection?.grouped}
                 readOnly={readOnly}
                 onCommand={(command) => controls.runCanvasCommand(command)}
+                onExport={(format) => void exportAs(format)}
                 onFit={() => controls.zoomToFit()}
                 onClose={() => setMenu(null)}
               />
