@@ -1,6 +1,6 @@
 # 🎨 SketchWiz – AI-Powered Collaborative Canvas
 
-SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-edge technologies. It allows users to **draw**, **write math/physics problems**, and get **instant AI assistance** — whether it's solving equations or generating editable vector content. It combines an Excalidraw-style canvas, Cloudflare Workers AI, WebSockets, and room-based collaboration.
+SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-edge technologies. It allows users to **draw**, **write math/physics problems**, and get **instant AI assistance** — whether it's solving equations or generating editable vector content. It combines an Excalidraw-style canvas, Google Gemini, OpenRouter or Cloudflare Workers AI, WebSockets, and room-based collaboration.
 
 ---
 
@@ -18,7 +18,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 - ✏️ **Infinite Canvas**
   A seamless, Excalidraw-style infinite canvas for freehand drawing, writing, and more.
 
-- 🧠 **AI Assistance (Cloudflare Workers AI)**
+- 🧠 **AI Assistance (Google Gemini, OpenRouter or Cloudflare Workers AI)**
 
   - Solve **math** and **physics** problems drawn or written on the canvas.
   - Generate and improve editable vector sketches with AI.
@@ -45,7 +45,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 - **Tailwind CSS** – Utility-first styling
 - **Framer Motion** – Smooth animations and transitions
 - **WebSocket Client** – Real-time updates
-- **Cloudflare Workers AI REST API** – AI assistance and drawing understanding
+- **Google Gemini**, **OpenRouter** or **Cloudflare Workers AI** – AI assistance and drawing understanding
 
 ### 🧠 Backend
 
@@ -95,7 +95,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 
 - Node.js (18+)
 - PostgreSQL instance
-- Cloudflare Workers AI API token, account ID, and model
+- A Gemini API key, an OpenRouter API key, or a Cloudflare Workers AI API token, account ID, and model
 
 ### 1. Clone the Repo
 
@@ -120,6 +120,13 @@ DATABASE_URL=postgresql://<username>:<password>@<host>:<port>/<db>
 
 # Server
 PORT=5000
+# google, openrouter or cloudflare; only that one needs its key
+AI_PROVIDER=google
+GEMINI_API_KEY=your_gemini_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+OPENROUTER_API_KEY=your_openrouter_key
+OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash
+AI_DAILY_LIMIT=30
 CLOUDFLARE_API_TOKEN=your_cloudflare_api_token
 CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id
 CLOUDFLARE_AI_MODEL=@cf/meta/llama-3.2-11b-vision-instruct
@@ -151,10 +158,23 @@ _Add visuals of canvas, AI solutions, and real-time collab here_
 - ✅ AI-powered sketch enhancement
 - ✅ Persistent room data storage
 - ⏳ Authentication & private rooms
-- ⏳ Export canvas to image/PDF
+- ✅ Export canvas to PNG and SVG
+- ⏳ Export canvas to PDF
 - ⏳ Voice-to-math input
 
 ---
+
+## Using the canvas
+
+- **Draw:** pen, rectangle, ellipse, triangle, line, arrow and text. Hold Shift for squares, circles and snapped angles, or Alt to draw from the center. Arrows attach to the shapes at their ends and follow them; hold Command or Control to prevent that. Drag the middle of a selected line or arrow to bend it, and double-click it to make it straight again.
+- **One drawing at a time:** after each drawing the canvas goes back to the select tool. Press `Q`, or the lock in the toolbar, to keep a tool active, for example to write by hand.
+- **Move around:** scroll or use two fingers to pan; pinch or Cmd/Ctrl + scroll to zoom; hold Space and drag to pan with a mouse. Once a stylus is used, fingers only move the canvas.
+- **Edit:** select, move, resize, rotate, group, reorder, duplicate (or Alt + drag) and restyle. Double-click text to edit it. Changes made while disconnected are sent after reconnecting, as long as the page stays open.
+- **Bring things in:** paste or drop images, SVG files and text. Images are scaled down to at most 1400 px before they are saved.
+- **Plot:** the equation shows as a dotted preview that you can drag into place. **Plot** then draws the curve live for everyone in the room; click or press Esc to skip, and pick a drawing speed from 0.25× to 4×. Click a plot to edit its equation or replay the drawing.
+- **Erase:** the eraser removes whole elements; the scissors cut parts out of strokes and outlines.
+
+Press `?` on the canvas for every keyboard shortcut. Viewers can look around, copy and export, but not edit.
 
 ## Backend and API Reference
 
@@ -173,21 +193,28 @@ This section documents the backend implemented in `apps/server` and the realtime
 
 Set these on the service that uses them:
 
-| Variable                                              | Used by                           | Purpose                                                                                                  |
-| ----------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                        | HTTP server and WebSocket service | PostgreSQL connection string used by Prisma.                                                             |
-| `JWT_SECRET`                                          | HTTP server and WebSocket service | Signs and verifies authentication tokens. Both services must use the same value.                         |
-| `CLOUDFLARE_API_TOKEN`                                | HTTP server                       | Authenticates requests to Cloudflare Workers AI.                                                         |
-| `CLOUDFLARE_ACCOUNT_ID`                               | HTTP server                       | Selects the Cloudflare account that runs the configured model.                                           |
-| `CLOUDFLARE_AI_MODEL`                                 | HTTP server                       | Workers AI model identifier used for Solve and vector generation. Solve requires a vision-capable model. |
-| `PORT`                                                | Each deployed service             | Railway-provided port; defaults to `5000` (HTTP) or `8000` (WebSocket).                                  |
-| `HOST`                                                | Each service                      | Listen host; defaults to `0.0.0.0`.                                                                      |
-| `CORS_ORIGINS`                                        | HTTP server                       | Comma-separated trusted browser origins; wildcard is accepted only outside production.                   |
-| `AI_RATE_LIMIT` / `AI_RATE_WINDOW_MS`                 | HTTP server                       | Per-user AI request limit; defaults to 10 requests per 60 seconds.                                       |
-| `AI_MAX_CONCURRENT_PER_USER`                          | HTTP server                       | Maximum simultaneous AI requests per user; defaults to 2.                                                |
-| `WS_MAX_PAYLOAD_BYTES`                                | WebSocket service                 | Maximum WebSocket message size; defaults to 20 MiB.                                                      |
-| `WS_MESSAGE_RATE_LIMIT` / `WS_MESSAGE_RATE_WINDOW_MS` | WebSocket service                 | Per-user message ceiling; defaults to 500 messages per 10 seconds.                                       |
-| `NODE_ENV`                                            | Each service                      | `development`, `test`, or `production`; defaults to `development`.                                       |
+| Variable                                                     | Used by                           | Purpose                                                                                                                                                                                    |
+| ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                                               | HTTP server and WebSocket service | PostgreSQL connection string used by Prisma.                                                                                                                                               |
+| `JWT_SECRET`                                                 | HTTP server and WebSocket service | Signs and verifies authentication tokens. Both services must use the same value.                                                                                                           |
+| `AI_PROVIDER`                                                | HTTP server                       | `google`, `openrouter` or `cloudflare`. Add backups after a comma, such as `google,openrouter`. Without it, every provider with a key is used in the order OpenRouter, Google, Cloudflare. |
+| `GEMINI_API_KEY` / `GEMINI_MODEL`                            | HTTP server                       | Key and model for `google`, used through the `@google/genai` SDK; the model defaults to `gemini-3.5-flash-lite`.                                                                           |
+| `GEMINI_MAX_COMPLETION_TOKENS` / `GEMINI_TIMEOUT_MS`         | HTTP server                       | Longest answer (including thinking) and wait; default to 8192 tokens and 120 seconds.                                                                                                      |
+| `OPENROUTER_API_KEY`                                         | HTTP server                       | Key for `openrouter`. Give the key a daily spending limit on OpenRouter.                                                                                                                   |
+| `OPENROUTER_MODEL`                                           | HTTP server                       | Model id; defaults to `deepseek/deepseek-v4.1-flash`. Solve requires a model that reads images.                                                                                            |
+| `OPENROUTER_MAX_COMPLETION_TOKENS` / `OPENROUTER_TIMEOUT_MS` | HTTP server                       | Longest answer and wait; default to 8192 tokens and 120 seconds.                                                                                                                           |
+| `AI_DAILY_LIMIT`                                             | HTTP server                       | AI requests per user and UTC day, stored in PostgreSQL; defaults to 30.                                                                                                                    |
+| `CLOUDFLARE_API_TOKEN`                                       | HTTP server                       | Key for `cloudflare`.                                                                                                                                                                      |
+| `CLOUDFLARE_ACCOUNT_ID`                                      | HTTP server                       | Selects the Cloudflare account that runs the configured model.                                                                                                                             |
+| `CLOUDFLARE_AI_MODEL`                                        | HTTP server                       | Workers AI model identifier used for Solve and vector generation. Solve requires a vision-capable model.                                                                                   |
+| `PORT`                                                       | Each deployed service             | Railway-provided port; defaults to `5000` (HTTP) or `8000` (WebSocket).                                                                                                                    |
+| `HOST`                                                       | Each service                      | Listen host; defaults to `0.0.0.0`.                                                                                                                                                        |
+| `CORS_ORIGINS`                                               | HTTP server                       | Comma-separated trusted browser origins; wildcard is accepted only outside production.                                                                                                     |
+| `AI_RATE_LIMIT` / `AI_RATE_WINDOW_MS`                        | HTTP server                       | Per-user AI request limit; defaults to 10 requests per 60 seconds.                                                                                                                         |
+| `AI_MAX_CONCURRENT_PER_USER`                                 | HTTP server                       | Maximum simultaneous AI requests per user; defaults to 2.                                                                                                                                  |
+| `WS_MAX_PAYLOAD_BYTES`                                       | WebSocket service                 | Maximum WebSocket message size; defaults to 20 MiB.                                                                                                                                        |
+| `WS_MESSAGE_RATE_LIMIT` / `WS_MESSAGE_RATE_WINDOW_MS`        | WebSocket service                 | Per-user message ceiling; defaults to 500 messages per 10 seconds.                                                                                                                         |
+| `NODE_ENV`                                                   | Each service                      | `development`, `test`, or `production`; defaults to `development`.                                                                                                                         |
 
 The web app also needs `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` at build time; those are frontend settings, not server secrets. Set `CORS_ORIGINS` to the deployed frontend origin in production.
 
@@ -199,7 +226,7 @@ The web app also needs `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` at bui
 Authorization: eyJhbGciOi...
 ```
 
-The WebSocket client passes the same token as the `token` query parameter. New tokens use HS256 and expire after seven days. Signed tokens from the previous implementation are accepted for up to seven days from their issue time; expired, malformed, tampered, or invalid-identity tokens are rejected. The same `JWT_SECRET` must be configured for both backend services.
+The WebSocket client passes the same token as the `token` query parameter. When a token is missing, invalid or expires, the server closes the connection with code `4401`, including connections that were already open; the web app then opens the login page instead of reconnecting. New tokens use HS256 and expire after seven days. Signed tokens from the previous implementation are accepted for up to seven days from their issue time; expired, malformed, tampered, or invalid-identity tokens are rejected. The same `JWT_SECRET` must be configured for both backend services.
 
 ### HTTP endpoints
 
@@ -327,17 +354,25 @@ Deletes chat, canvas element, operation, and snapshot rows for the specified roo
 
 #### `POST /api/analyze/ai` (protected multipart image upload)
 
-Accepts `multipart/form-data` with a valid PNG, JPEG, or WebP `image` file (maximum 10 MiB). The route sends it to the configured Cloudflare Workers AI model for visual interpretation, then returns `{ "analysisResult": [...] }`. Configure a vision-capable model for this endpoint. A supplied `roomId` must belong to the authenticated user.
+Accepts `multipart/form-data` with a valid PNG, JPEG, or WebP `image` file (maximum 10 MiB). The route sends it to the configured AI model for visual interpretation, then returns `{ "analysisResult": [...] }`. Configure a vision-capable model for this endpoint. A supplied `roomId` must belong to the authenticated user.
 
 - `200`: `{ "analysisResult": [...] }`.
-- `400`: `{ "error": "No image provided" }`.
+- `400`: `{ "message": "No image provided", "code": "IMAGE_REQUIRED" }`.
 - `401`: missing or invalid token.
-- `429`: per-user AI request limit exceeded.
+- `429`: per-minute, simultaneous or daily (`AI_DAILY_LIMIT`) request limit exceeded.
 - `502`: sanitized provider failure.
 
 #### `POST /api/generate/vector` and `POST /api/improve/vector` (protected)
 
-Generate and improve requests use the configured Cloudflare Workers AI model and return validated native elements, supported SVG, or mathematical definitions. Improve receives selected element context and may include an ephemeral screenshot. Generated content remains a local preview until accepted in the canvas.
+The model first decides whether a request is a diagram, an illustration or a plot, unless the wording leaves no doubt. For diagrams it returns only boxes and connections (`kind: "diagram"`); `layoutDiagram` in `packages/canvas-engine/src/diagram.ts` works out the positions in the browser. Illustrations become validated native elements and plots become mathematical definitions. An unusable answer is sent back to the model once with the reason. Improve receives selected element context and may include an ephemeral screenshot. Generated content remains a local preview until accepted in the canvas.
+
+#### `GET /api/ai/quota` (protected)
+
+Returns `{ "limit": 30, "remaining": 12, "resetsAt": "..." }`. Generate, improve and solve each use one request. A failed request is given back, a cancelled one is not.
+
+#### Personal AI keys
+
+People can use their own Google Gemini or OpenRouter key from the AI menu. The browser keeps it (until logout, or until the tab closes) and calls Google or OpenRouter directly, so the key never reaches the API server and those requests do not count against `AI_DAILY_LIMIT`. When the daily limit or the budget of the app runs out, the canvas offers to add one. Prompts, answer checks and provider code are shared by the browser and the server in `packages/ai`. The Content Security Policy in `apps/web/next.config.js` limits which sites pages can load from and connect to: add any new API, provider or image host there, and set `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` when building.
 
 ### WebSocket protocol
 
@@ -361,7 +396,7 @@ Room connection sets exist in process memory; authorization is stored in Postgre
 - `apps/server/src/app.ts` creates the Express app without listening, allowing API tests to attach a temporary HTTP server.
 - `apps/server/src/modules/auth/` validates sign-up/sign-in input, hashes passwords, verifies credentials, and signs JWTs.
 - `apps/server/src/modules/rooms/` implements room creation/list/read/delete and compatibility history retrieval.
-- `apps/server/src/modules/ai/` handles validated image uploads and Cloudflare Workers AI requests.
+- `apps/server/src/modules/ai/` handles validated image uploads, AI providers, request routing and the daily limit.
 - `apps/websocket/src/server.ts` owns connection lifecycle. `auth.ts`, `rooms.ts`, `messages.ts`, and `broadcast.ts` handle token checks, membership, validated messages and room broadcasts.
 - `packages/db/src/index.ts` creates the per-process Prisma singleton through Prisma's PostgreSQL adapter; `disconnectDatabase` closes its pool during shutdown.
 - The obsolete scheduled pinger was removed. Deployment health checks should use service health endpoints or platform health checks.
@@ -370,9 +405,7 @@ Room connection sets exist in process memory; authorization is stored in Postgre
 
 Remaining concerns:
 
-- AI limits are in-memory and per process. Multiple replicas multiply the effective limit; shared quotas would require centralized storage, intentionally deferred.
-- There is no `AIUsage` or `AIJob` model in the current schema, so this batch enforces limits but does not persist AI usage records.
-- Current frontend AI requests do not include `roomId`, so the server cannot verify that a user has access to the drawing context that produced an upload.
+- The per-minute and simultaneous AI limits are in-memory and per process. The daily limit is shared through PostgreSQL.
 - WebSocket tokens remain in the query string to preserve the existing client contract. Ensure any external proxy/access logging omits query strings.
 - Existing legacy rooms remain private until their owner shares them or adds members. Owners can still use public visibility to preserve authenticated share-by-slug behavior.
 - Cloudflare model capabilities vary. Image analysis and screenshot context require a vision-capable configured model; JSON-mode constraints are enabled only for models documented to support them, with server validation always applied.
@@ -428,7 +461,7 @@ erDiagram
 - `Canvas` is the current canvas record for a room and carries the latest monotonically increasing revision.
 - `CanvasElement` is the materialized current state. `CanvasOperation` stores durable, ordered changes with client operation IDs; both are updated in one transaction. `CanvasSnapshot` remains available for future compaction, but snapshots and operation pruning are not implemented.
 - New clients use `GET /api/room/:roomId/canvas` for current state and can request missed operations with `afterRevision`. The historical `GET /api/room/:roomId` response remains backed by Chat for compatibility.
-- New WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral. Legacy `chat` messages still write Chat and project supported shapes into canvas state during the compatibility period.
+- New WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left. Legacy `chat` messages still write Chat and project supported shapes into canvas state during the compatibility period.
 - Inline image data sent by the existing AI flow is still carried in element JSONB and operation payloads. This can make rows and messages large; moving image bytes to object storage is a follow-up.
 - `Chat` remains the compatibility/history table. No legacy rows are deleted by the new migration or backfill.
 
@@ -476,7 +509,7 @@ pnpm build:server
 pnpm build:websocket
 ```
 
-Before running either service, configure its `.env` with `DATABASE_URL` and `JWT_SECRET`; the HTTP server also needs `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_AI_MODEL`. `@repo/db` generates its shared Prisma client as part of its build. Each service starts from its compiled `dist/index.js`.
+Before running either service, configure its `.env` with `DATABASE_URL` and `JWT_SECRET`; the HTTP server also needs `AI_PROVIDER` and the settings of that provider. Run `prisma migrate deploy` in `packages/db` when the schema changes. `@repo/db` generates its shared Prisma client as part of its build. Each service starts from its compiled `dist/index.js`.
 
 ### Batch 01.1 verification and performance baseline
 
