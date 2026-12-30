@@ -25,7 +25,11 @@ import {
   CollaboratorCursors,
   useCollaborators,
 } from "../../../Component/canvas-ui/Collaborators";
-import { Button, TooltipProvider } from "../../../Component/canvas-ui/controls";
+import {
+  Button,
+  TooltipProvider,
+  StatusBar,
+} from "../../../Component/canvas-ui/controls";
 import {
   apiErrorMessage,
   isAiQuotaError,
@@ -35,7 +39,10 @@ import {
   GeneratePanel,
   GenerationStatus,
 } from "../../../Component/canvas-ui/GeneratePanel";
-import { useGeneration } from "../../../Component/canvas-ui/useGeneration";
+import {
+  useGeneration,
+  type AiTask,
+} from "../../../Component/canvas-ui/useGeneration";
 import { getOwnKey } from "../../../Component/ai/ownKey";
 import { requestSolution } from "../../../Component/ai/requests";
 import { useCanvasEvent } from "../../../Component/canvas-ui/hooks";
@@ -107,6 +114,8 @@ export default function CanvasPage({
   const [solution, setSolution] =
     useState<ReturnType<typeof parseAnalysis>>(null);
   const [solving, setSolving] = useState(false);
+  const solveRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => solveRequest.current?.abort(), []);
 
   // The canvas reads these while drawing, without waiting for a render.
   const modeRef = useRef<DrawingMode>(mode);
@@ -120,7 +129,8 @@ export default function CanvasPage({
     const analysis = parseAnalysis(message);
     if (!analysis) return;
     setSolution(analysis);
-    setPanel("solution");
+    // What someone is writing stays open. The answer waits in a bar.
+    setPanel((current) => current ?? "solution");
   };
 
   useCanvasEvent("tool-change", setMode);
@@ -276,6 +286,9 @@ export default function CanvasPage({
     useGeneration("generate", controls, room?.id),
     useGeneration("improve", controls, room?.id),
   ];
+  const aiTask: AiTask | null = solving
+    ? "solve"
+    : (generations.find(({ busy }) => busy)?.mode ?? null);
   const drawingAtRisk = generations.some(
     ({ busy, result }) => busy || result.length > 0,
   );
@@ -314,7 +327,9 @@ export default function CanvasPage({
   });
 
   const solve = async () => {
-    if (!controls || !room || solving) return;
+    if (!controls || !room || aiTask) return;
+    const abort = new AbortController();
+    solveRequest.current = abort;
     setSolving(true);
     try {
       const image = await controls.captureImage(!!selection?.count, 2048);
@@ -322,7 +337,8 @@ export default function CanvasPage({
         addNotification("info", "Draw or write something to solve first.");
         return;
       }
-      const [result] = await requestSolution(room.id, image);
+      const [result] = await requestSolution(room.id, image, abort.signal);
+      if (abort.signal.aborted) return;
       if (!result) throw new Error("The AI found nothing to solve.");
       showSolution(result);
       const live = socketRef.current;
@@ -335,7 +351,7 @@ export default function CanvasPage({
           }),
         );
     } catch (error) {
-      if (isSignedOutError(error)) return;
+      if (abort.signal.aborted || isSignedOutError(error)) return;
       if (isAiQuotaError(error) && !getOwnKey()) {
         setKeyDialog({ reason: apiErrorMessage(error, "") });
         return;
@@ -345,7 +361,7 @@ export default function CanvasPage({
         apiErrorMessage(error, "Solving failed. Try again."),
       );
     } finally {
-      setSolving(false);
+      if (solveRequest.current === abort) setSolving(false);
     }
   };
 
@@ -420,7 +436,8 @@ export default function CanvasPage({
           ready={!!controls}
           people={people}
           hasSelection={!!selection?.count}
-          solving={solving}
+          aiTask={aiTask}
+          openPanel={panel}
           stylePanelOpen={styleOpen}
           onBack={() => {
             if (
@@ -445,6 +462,10 @@ export default function CanvasPage({
           onGenerate={() => openPanel("generate")}
           onImprove={() => openPanel("improve")}
           onSolve={() => void solve()}
+          onStopSolving={() => {
+            solveRequest.current?.abort();
+            setSolving(false);
+          }}
           onOwnKey={() => setKeyDialog({})}
           onStylePanel={() => setStyleOpen((open) => !open)}
         />
@@ -498,6 +519,7 @@ export default function CanvasPage({
                   key={generation.mode}
                   generation={generation}
                   controls={controls}
+                  waiting={!!aiTask && aiTask !== generation.mode}
                   onOwnKey={() => setKeyDialog({})}
                   onClose={() => {
                     generation.clearError();
@@ -516,9 +538,24 @@ export default function CanvasPage({
                   />
                 ),
               )}
+              {solution && panel !== "solution" && (
+                <StatusBar
+                  highlight
+                  onShow={() => openPanel("solution")}
+                  onDiscard={() => setSolution(null)}
+                >
+                  Your answer is ready
+                </StatusBar>
+              )}
             </div>
             {panel === "solution" && solution && (
-              <AiResult analysis={solution} onClose={() => setPanel(null)} />
+              <AiResult
+                analysis={solution}
+                onClose={() => {
+                  setPanel(null);
+                  setSolution(null);
+                }}
+              />
             )}
             {menu && (
               <ContextMenu

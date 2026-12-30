@@ -210,6 +210,7 @@ export async function generateVector(
 export async function analyzeImage(
   ask: Ask,
   image: AIImage,
+  signal?: AbortSignal,
 ): Promise<unknown[]> {
   const text = await ask({
     messages: [
@@ -224,6 +225,7 @@ export async function analyzeImage(
     size: "answer",
     temperature: 0.2,
     reasoning: "low",
+    signal,
   });
   try {
     const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));

@@ -7,8 +7,8 @@ import axios from "../axios";
 import { KEY_PROVIDERS, useOwnKey } from "../ai/ownKey";
 import { BACKEND_URL } from "../Config";
 import type { CanvasControls } from "../canvas Logic";
-import { Button, Panel } from "./controls";
-import type { Generation } from "./useGeneration";
+import { Button, Panel, StatusBar } from "./controls";
+import { AI_TASK_LABELS, type Generation } from "./useGeneration";
 
 const SUGGESTIONS = [
   "A flowchart of how a login works",
@@ -21,11 +21,14 @@ type Quota = { limit: number; remaining: number; resetsAt: string };
 export function GeneratePanel({
   generation,
   controls,
+  waiting,
   onOwnKey,
   onClose,
 }: {
   generation: Generation;
   controls: CanvasControls;
+  /** Another AI request is under way. This one can be prepared meanwhile. */
+  waiting: boolean;
   onOwnKey: () => void;
   onClose: () => void;
 }) {
@@ -69,7 +72,7 @@ export function GeneratePanel({
         className="flex flex-col gap-3 text-[13px]"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!outOfRequests) void generation.generate();
+          if (!outOfRequests && !waiting) void generation.generate();
         }}
       >
         <textarea
@@ -126,6 +129,12 @@ export function GeneratePanel({
             You can close this and keep drawing. The result will wait for you.
           </p>
         )}
+        {waiting && (
+          <p className="text-xs text-zinc-400">
+            The AI is still working on something else. You can send this when it
+            is done.
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-xs text-red-300">
             {error}
@@ -154,10 +163,16 @@ export function GeneratePanel({
             type="submit"
             tone={result.length ? "default" : "primary"}
             className="flex-1"
-            disabled={busy || outOfRequests || (!improving && !prompt.trim())}
+            disabled={
+              busy || waiting || outOfRequests || (!improving && !prompt.trim())
+            }
           >
             {busy && <LoaderCircle size={14} className="animate-spin" />}
-            {busy ? "Generating…" : result.length ? "Try again" : "Generate"}
+            {busy
+              ? AI_TASK_LABELS[generation.mode]
+              : result.length
+                ? "Try again"
+                : "Generate"}
           </Button>
           {busy && <Button onClick={generation.cancel}>Cancel</Button>}
         </div>
@@ -207,30 +222,26 @@ export function GenerationStatus({
   const { busy, result } = generation;
   const failed = !!generation.error || generation.budgetSpent;
   if (!busy && !failed && !result.length) return null;
+  const improving = generation.mode === "improve";
   return (
-    <div
-      role="status"
-      className="canvas-panel canvas-pop pointer-events-auto flex items-center gap-2 rounded-xl py-1.5 pl-3 pr-1.5 text-[13px] text-zinc-200"
+    <StatusBar
+      busy={busy}
+      highlight={!busy && !failed}
+      onShow={onShow}
+      onDiscard={
+        busy
+          ? undefined
+          : () => {
+              generation.clearError();
+              generation.clearResult();
+            }
+      }
     >
-      {busy && <LoaderCircle size={14} className="animate-spin" />}
       {busy
-        ? "Generating…"
+        ? AI_TASK_LABELS[generation.mode]
         : failed
-          ? "Generating failed"
+          ? `${improving ? "Improving" : "Generating"} failed`
           : "Your drawing is ready"}
-      <Button tone={busy || failed ? "default" : "primary"} onClick={onShow}>
-        Show
-      </Button>
-      {!busy && (
-        <Button
-          onClick={() => {
-            generation.clearError();
-            generation.clearResult();
-          }}
-        >
-          Discard
-        </Button>
-      )}
-    </div>
+    </StatusBar>
   );
 }

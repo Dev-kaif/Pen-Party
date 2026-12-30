@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { Button, IconButton } from "./controls";
 import { MenuItem } from "./menus";
 import type { Collaborator } from "./Collaborators";
+import { AI_TASK_LABELS, type AiTask } from "./useGeneration";
 
 function MenuContent({
   align,
@@ -60,7 +61,8 @@ export function TopBar({
   ready,
   people,
   hasSelection,
-  solving,
+  aiTask,
+  openPanel,
   stylePanelOpen,
   onBack,
   onImport,
@@ -71,6 +73,7 @@ export function TopBar({
   onGenerate,
   onImprove,
   onSolve,
+  onStopSolving,
   onOwnKey,
   onStylePanel,
 }: {
@@ -82,7 +85,9 @@ export function TopBar({
   ready: boolean;
   people: Collaborator[];
   hasSelection: boolean;
-  solving: boolean;
+  /** The AI request that is under way. */
+  aiTask: AiTask | null;
+  openPanel: string | null;
   stylePanelOpen: boolean;
   onBack: () => void;
   onImport: (file: File) => void;
@@ -93,6 +98,7 @@ export function TopBar({
   onGenerate: () => void;
   onImprove: () => void;
   onSolve: () => void;
+  onStopSolving: () => void;
   onOwnKey: () => void;
   onStylePanel: () => void;
 }) {
@@ -114,6 +120,16 @@ export function TopBar({
       window.prompt("Copy this link", window.location.href);
     }
   };
+  const marker = (name: AiTask) =>
+    aiTask === name ? (
+      <LoaderCircle
+        size={14}
+        aria-label="In progress"
+        className="animate-spin"
+      />
+    ) : openPanel === name ? (
+      <Check size={14} aria-label="Open" />
+    ) : undefined;
   return (
     <header className="pointer-events-none fixed inset-x-4 top-4 z-30 flex items-start justify-between gap-2 *:pointer-events-auto">
       <div className="canvas-panel flex min-w-0 items-center rounded-xl p-1">
@@ -257,36 +273,60 @@ export function TopBar({
         <Dropdown.Root modal={false}>
           <Dropdown.Trigger asChild>
             <Button tone="primary" disabled={!ready}>
-              {solving ? (
+              {aiTask ? (
                 <LoaderCircle size={14} className="animate-spin" />
               ) : (
                 <Sparkles size={14} />
               )}
-              {solving ? "Solving…" : "AI"}
+              {aiTask ? (
+                <span className="max-sm:sr-only">{AI_TASK_LABELS[aiTask]}</span>
+              ) : (
+                "AI"
+              )}
             </Button>
           </Dropdown.Trigger>
           <MenuContent align="end">
             {!readOnly && (
               <>
-                <MenuItem icon={<Sparkles size={15} />} onSelect={onGenerate}>
+                <MenuItem
+                  icon={<Sparkles size={15} />}
+                  hint={marker("generate")}
+                  onSelect={onGenerate}
+                >
                   Generate a drawing…
                 </MenuItem>
                 <MenuItem
                   icon={<WandSparkles size={15} />}
-                  disabled={!hasSelection}
+                  hint={marker("improve")}
+                  disabled={!hasSelection && aiTask !== "improve"}
                   onSelect={onImprove}
                 >
                   Improve selection…
                 </MenuItem>
               </>
             )}
-            <MenuItem
-              icon={<Calculator size={15} />}
-              disabled={solving}
-              onSelect={onSolve}
-            >
-              Solve {hasSelection ? "selection" : "canvas"}
-            </MenuItem>
+            {aiTask === "solve" ? (
+              <MenuItem
+                icon={<Calculator size={15} />}
+                hint={marker("solve")}
+                onSelect={onStopSolving}
+              >
+                Stop solving
+              </MenuItem>
+            ) : (
+              <MenuItem
+                icon={<Calculator size={15} />}
+                disabled={!!aiTask}
+                onSelect={onSolve}
+              >
+                Solve {hasSelection ? "selection" : "canvas"}
+                {aiTask && (
+                  <span className="block text-xs">
+                    Wait for the current one to finish
+                  </span>
+                )}
+              </MenuItem>
+            )}
             <MenuItem icon={<KeyRound size={15} />} onSelect={onOwnKey}>
               Your own AI key…
             </MenuItem>

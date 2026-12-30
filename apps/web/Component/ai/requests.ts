@@ -61,11 +61,15 @@ export async function requestDrawing<T>(
   return data;
 }
 
-export async function requestSolution(roomId: number, image: Blob) {
+export async function requestSolution(
+  roomId: number,
+  image: Blob,
+  signal: AbortSignal,
+) {
   const own = getOwnKey();
   if (own) {
     const { analyzeImage, askWithKey } = await direct();
-    return analyzeImage(askWithKey(own), await toImage(image));
+    return analyzeImage(askWithKey(own), await toImage(image), signal);
   }
   const form = new FormData();
   form.append("roomId", String(roomId));
@@ -73,6 +77,7 @@ export async function requestSolution(roomId: number, image: Blob) {
   const { data } = await axios.post<{ analysisResult?: unknown[] }>(
     `${BACKEND_URL}/api/analyze/ai`,
     form,
+    { signal },
   );
   return data.analysisResult ?? [];
 }

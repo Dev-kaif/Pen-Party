@@ -164,3 +164,11 @@ export function useGeneration(
   };
 }
 export type Generation = ReturnType<typeof useGeneration>;
+
+/** The AI request that is under way. There is only one at a time. */
+export type AiTask = Generation["mode"] | "solve";
+export const AI_TASK_LABELS: Record<AiTask, string> = {
+  generate: "Generating…",
+  improve: "Improving…",
+  solve: "Solving…",
+};

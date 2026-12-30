@@ -17,7 +17,7 @@ export function MenuItem({
   ...props
 }: Dropdown.DropdownMenuItemProps & {
   icon?: ReactNode;
-  hint?: string;
+  hint?: ReactNode;
   danger?: boolean;
 }) {
   return (

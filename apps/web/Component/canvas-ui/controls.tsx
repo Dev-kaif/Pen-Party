@@ -2,7 +2,7 @@
 
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { X } from "lucide-react";
+import { LoaderCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const TooltipProvider = Tooltip.Provider;
@@ -151,6 +151,35 @@ export function Choices<T extends string | number>({
           {option.content}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** A small bar for something that goes on, or waits, without its panel. */
+export function StatusBar({
+  busy,
+  highlight,
+  onShow,
+  onDiscard,
+  children,
+}: {
+  busy?: boolean;
+  highlight?: boolean;
+  onShow: () => void;
+  onDiscard?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="status"
+      className="canvas-panel canvas-pop pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-xl py-1.5 pl-3 pr-1.5 text-[13px] text-zinc-200"
+    >
+      {busy && <LoaderCircle size={14} className="animate-spin" />}
+      {children}
+      <Button tone={highlight ? "primary" : "default"} onClick={onShow}>
+        Show
+      </Button>
+      {onDiscard && <Button onClick={onDiscard}>Discard</Button>}
     </div>
   );
 }
