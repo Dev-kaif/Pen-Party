@@ -131,7 +131,8 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
         message: {
           id: "shape-shared",
           type: "line",
-          x1: i,
+          // Starts at 1: repeating the first shape exactly is not a new revision.
+          x1: i + 1,
           y1: 0,
           x2: 3,
           y2: 4,
@@ -234,4 +235,117 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
     }),
   );
   await assert.rejects(noRevokedMemberLeak, /timeout/);
+});
+
+function collect(socket) {
+  const messages = [];
+  socket.on("message", (data) => messages.push(JSON.parse(data.toString())));
+  return messages;
+}
+const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("people see each other on joining, and cursors do not crowd out live previews", async () => {
+  const roomId = rooms[1].id;
+  await client.roomMember.create({
+    data: { roomId, userId: outsider.id, role: "EDITOR" },
+  });
+  const sign = (id) => jwt.sign({ id }, process.env.JWT_SECRET);
+  const first = await connect(sign(user.id));
+  const firstInbox = collect(first);
+  first.send(JSON.stringify({ type: "join_room", roomId }));
+  await settle();
+  const second = await connect(sign(outsider.id));
+  const secondInbox = collect(second);
+  second.send(JSON.stringify({ type: "join_room", roomId }));
+  await settle();
+  assert.equal(
+    firstInbox.find((m) => m.type === "presence:update").presence.name,
+    "WS outsider",
+  );
+  assert.equal(
+    secondInbox.find((m) => m.type === "presence:update").presence.name,
+    "WS Test",
+  );
+
+  firstInbox.length = 0;
+  // The client sends both within the same pointer event.
+  second.send(
+    JSON.stringify({
+      type: "presence:update",
+      roomId,
+      presence: { x: 1, y: 2 },
+    }),
+  );
+  second.send(
+    JSON.stringify({
+      type: "canvas:preview",
+      roomId,
+      preview: { active: true, elements: [{ id: "p", type: "line" }] },
+    }),
+  );
+  await settle();
+  assert.deepEqual(firstInbox.map((m) => m.type).sort(), [
+    "canvas:preview",
+    "presence:update",
+  ]);
+
+  // A second tab keeps the person present until the last one closes.
+  const secondTab = await connect(sign(outsider.id));
+  secondTab.send(JSON.stringify({ type: "join_room", roomId }));
+  await settle();
+  firstInbox.length = 0;
+  secondTab.close();
+  await settle();
+  assert.equal(
+    firstInbox.some((m) => m.type === "presence:leave"),
+    false,
+  );
+  second.close();
+  await settle();
+  assert.equal(
+    firstInbox.some((m) => m.type === "presence:leave"),
+    true,
+  );
+});
+
+test("a flood of cursor updates does not disconnect or block edits", async () => {
+  const roomId = rooms[1].id;
+  const socket = await connect(
+    jwt.sign({ id: user.id }, process.env.JWT_SECRET),
+  );
+  const inbox = collect(socket);
+  socket.send(JSON.stringify({ type: "join_room", roomId }));
+  for (let i = 0; i < 700; i++)
+    socket.send(
+      JSON.stringify({
+        type: "presence:update",
+        roomId,
+        presence: { x: i, y: i },
+      }),
+    );
+  socket.send(
+    JSON.stringify({
+      type: "canvas:create",
+      roomId,
+      operationId: `flood-${Date.now()}`,
+      element: { id: "after-flood", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
+    }),
+  );
+  await settle(400);
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  const ack = inbox.find((m) => m.type === "canvas:ack");
+  assert.ok(ack && !ack.error);
+});
+
+test("expired tokens are refused and open connections end with their session", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const sign = (exp) => jwt.sign({ id: user.id, exp }, process.env.JWT_SECRET);
+  const closeCode = async (token) => {
+    const [code] = await once(await connect(token), "close");
+    return code;
+  };
+  assert.equal(await closeCode(sign(now - 1)), 4401);
+  assert.equal(await closeCode("not-a-token"), 4401);
+  assert.equal(await closeCode(sign(now + 2)), 4401);
+  assert.ok(Date.now() / 1000 >= now + 2);
 });

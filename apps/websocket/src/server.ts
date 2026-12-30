@@ -4,9 +4,8 @@ import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { authenticate, closeUnauthenticated } from "./auth.js";
 import { RoomMembership, type Connection } from "./rooms.js";
-import { handleMessage } from "./messages.js";
+import { announceLeave, handleMessage } from "./messages.js";
 import { client } from "@repo/db/access";
-import { broadcast } from "./broadcast.js";
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const MAX_PENDING_BYTES = 20 * 1024 * 1024;
@@ -30,6 +29,18 @@ function rawByteLength(raw: RawData) {
   if (Array.isArray(raw))
     return raw.reduce((total, chunk) => total + chunk.byteLength, 0);
   return raw.byteLength;
+}
+
+const EPHEMERAL_TYPE = /"type"\s*:\s*"(?:presence:update|canvas:preview)"/;
+
+/** Cursors and live previews may be dropped freely; everything else may not. */
+function looksEphemeral(raw: RawData) {
+  const head = Array.isArray(raw) ? raw[0] : raw;
+  if (!head) return false;
+  const text = Buffer.isBuffer(head)
+    ? head.toString("utf8", 0, 64)
+    : Buffer.from(head).toString("utf8", 0, 64);
+  return EPHEMERAL_TYPE.test(text);
 }
 
 function enqueueMessage(
@@ -93,6 +104,11 @@ export function createWebSocketServer(
     env.WS_MESSAGE_RATE_LIMIT,
     env.WS_MESSAGE_RATE_WINDOW_MS,
   );
+  // Counted separately: a busy cursor must never use up the budget for edits.
+  const ephemeralLimiter = new FixedWindowLimiter(
+    env.WS_MESSAGE_RATE_LIMIT,
+    env.WS_MESSAGE_RATE_WINDOW_MS,
+  );
   const alive = new WeakMap<WebSocket, boolean>();
   const heartbeat = setInterval(() => {
     for (const socket of wss.clients) {
@@ -116,11 +132,18 @@ export function createWebSocketServer(
       request.url ?? "/",
       `http://${request.headers.host ?? "localhost"}`,
     );
-    const userId = authenticate(url.searchParams.get("token"));
-    if (!userId) {
+    const session = authenticate(url.searchParams.get("token"));
+    if (!session) {
       closeUnauthenticated(socket);
       return;
     }
+    const { userId, expiresAt } = session;
+    // An open connection must not outlive the session that opened it.
+    const expiry = setTimeout(
+      () => closeUnauthenticated(socket),
+      Math.min(2 ** 31 - 1, Math.max(0, expiresAt - Date.now())),
+    );
+    expiry.unref();
     const connection: Connection = {
       socket,
       userId,
@@ -132,8 +155,10 @@ export function createWebSocketServer(
       processing: false,
       closingForBackpressure: false,
       lastEphemeralAt: new Map(),
+      lastPresence: new Map(),
+      identified: Promise.resolve(),
     };
-    void client.user
+    connection.identified = client.user
       .findUnique({
         where: { id: userId },
         select: { name: true, username: true },
@@ -149,6 +174,11 @@ export function createWebSocketServer(
     logger.info("WebSocket connected", { userId });
     socket.on("message", (raw) => {
       if (connection.closingForBackpressure) return;
+      if (looksEphemeral(raw)) {
+        if (ephemeralLimiter.consume(String(userId)).allowed)
+          enqueueMessage(connection, memberships, raw);
+        return;
+      }
       if (!messageLimiter.consume(String(userId)).allowed) {
         closeAfterQueue(connection, 1008, "Message rate limit exceeded");
         return;
@@ -156,28 +186,13 @@ export function createWebSocketServer(
       enqueueMessage(connection, memberships, raw);
     });
     socket.on("close", () => {
+      clearTimeout(expiry);
       connection.queue.length = 0;
       connection.queuedBytes = 0;
-      for (const roomId of connection.rooms) {
-        const roomMembers = memberships.room(roomId);
-        const userIds = new Set(
-          [...roomMembers].map((member) => member.userId),
-        );
-        const roles = new Map<number, import("@repo/db/access").RoomRole>();
-        for (const member of roomMembers) {
-          const role = member.roles.get(roomId);
-          if (role) roles.set(member.userId, role);
-        }
-        broadcast(
-          memberships,
-          roomId,
-          { type: "presence:leave", roomId, userId },
-          roles,
-          userIds,
-          socket,
-        );
-      }
+      const rooms = [...connection.rooms];
       memberships.remove(connection);
+      for (const roomId of rooms)
+        announceLeave(connection, memberships, roomId);
       logger.info("WebSocket disconnected", { userId });
     });
     socket.on("error", (error) =>

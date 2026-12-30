@@ -65,12 +65,103 @@ function send(socket: Connection["socket"], payload: unknown) {
   if (socket.readyState === 1) socket.send(JSON.stringify(payload));
 }
 
-function throttleEphemeral(connection: Connection, roomId: number) {
+// Clients send at most every 50 ms. The lower limit here leaves room for
+// network jitter, which would otherwise drop every other message.
+const EPHEMERAL_INTERVAL_MS = 25;
+const ROLE_CACHE_MS = 2000;
+
+function throttleEphemeral(
+  connection: Connection,
+  type: string,
+  roomId: number,
+) {
+  const key = `${type}:${roomId}`;
   const now = Date.now();
-  const last = connection.lastEphemeralAt.get(roomId) ?? 0;
-  if (now - last < 50) return false;
-  connection.lastEphemeralAt.set(roomId, now);
+  if (now - (connection.lastEphemeralAt.get(key) ?? 0) < EPHEMERAL_INTERVAL_MS)
+    return false;
+  connection.lastEphemeralAt.set(key, now);
   return true;
+}
+
+/**
+ * Roles for cursors and previews, re-read at most every two seconds. These
+ * arrive many times a second per person and store nothing, so a locking
+ * transaction for each would only slow down the actual edits.
+ */
+async function ephemeralRoles(
+  memberships: RoomMembership,
+  roomId: number,
+  userIds: number[],
+) {
+  const checkedAt = memberships.rolesCheckedAt.get(roomId) ?? 0;
+  if (Date.now() - checkedAt < ROLE_CACHE_MS)
+    return memberships.cachedRoles(roomId);
+  // Set first so messages arriving during the query do not repeat it.
+  memberships.rolesCheckedAt.set(roomId, Date.now());
+  try {
+    return await currentRoomRoles(roomId, userIds);
+  } catch (error) {
+    memberships.rolesCheckedAt.delete(roomId);
+    throw error;
+  }
+}
+
+function presenceOf(connection: Connection, roomId: number) {
+  return {
+    type: "presence:update",
+    roomId,
+    presence: {
+      active: false,
+      ...connection.lastPresence.get(roomId),
+      name: connection.displayName,
+      color: cursorColor(connection.userId),
+    },
+    userId: connection.userId,
+  };
+}
+
+/** Tells a room someone left, unless they still have it open elsewhere. */
+export function announceLeave(
+  connection: Connection,
+  memberships: RoomMembership,
+  roomId: number,
+) {
+  if (memberships.hasUser(roomId, connection.userId)) return;
+  const roles = memberships.cachedRoles(roomId);
+  broadcast(
+    memberships,
+    roomId,
+    { type: "presence:leave", roomId, userId: connection.userId },
+    roles,
+    new Set(roles.keys()),
+    connection.socket,
+  );
+}
+
+async function announceJoin(
+  connection: Connection,
+  memberships: RoomMembership,
+  roomId: number,
+) {
+  await connection.identified;
+  const userIds = connectedUserIds(memberships, roomId, connection.userId);
+  const roles = await currentRoomRoles(roomId, userIds);
+  if (!connection.rooms.has(roomId)) return;
+  const present = new Set<number>([connection.userId]);
+  for (const member of memberships.room(roomId)) {
+    if (present.has(member.userId) || !roles.has(member.userId)) continue;
+    present.add(member.userId);
+    send(connection.socket, presenceOf(member, roomId));
+  }
+  broadcast(
+    memberships,
+    roomId,
+    presenceOf(connection, roomId),
+    roles,
+    new Set(userIds),
+    connection.socket,
+    connection.userId,
+  );
 }
 
 function cursorColor(userId: number) {
@@ -97,12 +188,17 @@ export async function handleMessage(
       });
       return;
     }
+    // The socket may have closed while the database was answering.
+    if (connection.socket.readyState !== 1) return;
     memberships.join(connection, message.roomId);
     connection.roles.set(message.roomId, role);
+    await announceJoin(connection, memberships, message.roomId);
     return;
   }
   if (message.type === "leave_room") {
+    if (!connection.rooms.has(message.roomId)) return;
     memberships.leave(connection, message.roomId);
+    announceLeave(connection, memberships, message.roomId);
     return;
   }
   if (!connection.rooms.has(message.roomId)) {
@@ -155,7 +251,7 @@ export async function handleMessage(
 
   if (message.type === "canvas:preview" || message.type === "presence:update") {
     if (
-      !throttleEphemeral(connection, message.roomId) &&
+      !throttleEphemeral(connection, message.type, message.roomId) &&
       !(
         (message.type === "presence:update" &&
           message.presence.active === false) ||
@@ -163,7 +259,11 @@ export async function handleMessage(
       )
     )
       return;
-    const roles = await currentRoomRoles(message.roomId, activeUserIds);
+    const roles = await ephemeralRoles(
+      memberships,
+      message.roomId,
+      activeUserIds,
+    );
     const role = roles.get(connection.userId);
     if (!role) {
       memberships.leave(connection, message.roomId);
@@ -171,6 +271,13 @@ export async function handleMessage(
     }
     connection.roles.set(message.roomId, role);
     if (message.type === "canvas:preview" && role === "VIEWER") return;
+    if (message.type === "presence:update") {
+      const { x, y, active } = message.presence;
+      connection.lastPresence.set(
+        message.roomId,
+        active === false ? { active: false } : { x, y, active: true },
+      );
+    }
     const payload =
       message.type === "canvas:preview"
         ? {

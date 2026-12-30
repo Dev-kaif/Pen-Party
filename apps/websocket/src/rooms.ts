@@ -14,10 +14,17 @@ export type Connection = {
   closingForBackpressure: boolean;
   closeCode?: number;
   closeReason?: string;
-  lastEphemeralAt: Map<number, number>;
+  /** Last relayed cursor or preview, keyed by message type and room. */
+  lastEphemeralAt: Map<string, number>;
+  /** Last cursor position per room, shown to people who join later. */
+  lastPresence: Map<number, Record<string, unknown>>;
+  /** Resolves once displayName has been loaded. */
+  identified: Promise<void>;
 };
 export class RoomMembership {
   private members = new Map<number, Set<Connection>>();
+  /** When the roles of a room were last read from the database. */
+  readonly rolesCheckedAt = new Map<number, number>();
   join(connection: Connection, roomId: number) {
     connection.rooms.add(roomId);
     let group = this.members.get(roomId);
@@ -30,10 +37,26 @@ export class RoomMembership {
   leave(connection: Connection, roomId: number) {
     connection.rooms.delete(roomId);
     connection.roles.delete(roomId);
-    connection.lastEphemeralAt.delete(roomId);
+    connection.lastPresence.delete(roomId);
     const group = this.members.get(roomId);
     group?.delete(connection);
-    if (group?.size === 0) this.members.delete(roomId);
+    if (group?.size === 0) {
+      this.members.delete(roomId);
+      this.rolesCheckedAt.delete(roomId);
+    }
+  }
+  hasUser(roomId: number, userId: number) {
+    for (const member of this.room(roomId))
+      if (member.userId === userId) return true;
+    return false;
+  }
+  cachedRoles(roomId: number) {
+    const roles = new Map<number, RoomRole>();
+    for (const member of this.room(roomId)) {
+      const role = member.roles.get(roomId);
+      if (role) roles.set(member.userId, role);
+    }
+    return roles;
   }
   remove(connection: Connection) {
     for (const id of connection.rooms) this.leave(connection, id);
