@@ -140,14 +140,6 @@ export function TopBar({
   return (
     <header className="pointer-events-none fixed inset-x-4 top-4 z-30 flex items-start justify-between gap-2 *:pointer-events-auto">
       <div className="canvas-panel flex min-w-0 items-center rounded-xl p-1">
-        <IconButton
-          label="All canvases"
-          side="bottom"
-          className="size-8"
-          onClick={onBack}
-        >
-          <ArrowLeft size={17} />
-        </IconButton>
         <Dropdown.Root modal={false}>
           <Dropdown.Trigger
             aria-label="Menu"
@@ -156,6 +148,10 @@ export function TopBar({
             <Menu size={17} />
           </Dropdown.Trigger>
           <MenuContent align="start">
+            <Item icon={<ArrowLeft size={15} />} onSelect={onBack}>
+              Back to all canvases
+            </Item>
+            <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
             {!readOnly && (
               <Item
                 icon={<FileUp size={15} />}
