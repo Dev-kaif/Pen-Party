@@ -222,6 +222,62 @@ function sample1D(
   return paths;
 }
 
+/**
+ * An implicit curve is found cell by cell, as tiny unordered lines. This links
+ * the ones that meet into continuous curves, so they can be drawn in one go.
+ */
+function joinFragments(fragments: MathSegment, tolerance: number): MathSegment {
+  const cellOf = (value: number) => Math.round(value / tolerance);
+  type End = { fragment: number; point: MathPoint; other: MathPoint };
+  const ends = new Map<string, End[]>();
+  fragments.forEach(([a, b], fragment) => {
+    for (const [point, other] of [
+      [a!, b!],
+      [b!, a!],
+    ] as const) {
+      const key = `${cellOf(point.x)},${cellOf(point.y)}`;
+      const list = ends.get(key);
+      if (list) list.push({ fragment, point, other });
+      else ends.set(key, [{ fragment, point, other }]);
+    }
+  });
+  const used = new Set<number>();
+  // Rounding can put equal points in neighboring buckets.
+  const nextFrom = (point: MathPoint) => {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const end of ends.get(
+          `${cellOf(point.x) + dx},${cellOf(point.y) + dy}`,
+        ) ?? [])
+          if (!used.has(end.fragment)) return end;
+    return null;
+  };
+  const extend = (path: MathPoint[]) => {
+    for (;;) {
+      const end = nextFrom(path[path.length - 1]!);
+      if (!end) return;
+      used.add(end.fragment);
+      path.push(end.other);
+    }
+  };
+  const curves: MathSegment = [];
+  fragments.forEach(([a, b], fragment) => {
+    if (used.has(fragment)) return;
+    used.add(fragment);
+    const path = [a!, b!];
+    extend(path);
+    path.reverse();
+    extend(path);
+    curves.push(path);
+  });
+  const left = (path: MathPoint[]) =>
+    path.reduce((min, point) => Math.min(min, point.x), Infinity);
+  return curves
+    .map((path) => ({ path, start: left(path) }))
+    .sort((a, b) => a.start - b.start)
+    .map(({ path }) => path);
+}
+
 export function sampleMath(def: MathDefinition, time = 0): MathSegment {
   const [lo, hi] = def.domain;
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo || hi - lo > 1e6)
@@ -317,7 +373,7 @@ export function sampleMath(def: MathDefinition, time = 0): MathSegment {
         }
         if (crossings.length >= 2) paths.push([crossings[0]!, crossings[1]!]);
       }
-    return paths;
+    return joinFragments(paths, ((2 * extent) / resolution) * 1e-3);
   }
   throw new Error(
     `Mode ${def.mode} requires ${def.mode === "parametric" ? "two" : "one"} expression(s)`,
