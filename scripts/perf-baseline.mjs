@@ -1,7 +1,11 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { client as database } from "../packages/db/dist/index.js";
+import { auth } from "../packages/auth/dist/index.js";
+import {
+  client as database,
+  createJoinCode,
+} from "../packages/db/dist/index.js";
 import { createApp } from "../apps/server/dist/app.js";
 import { createWebSocketServer } from "../apps/websocket/dist/server.js";
 
@@ -9,11 +13,7 @@ const websocketRequire = createRequire(
   new URL("../apps/websocket/package.json", import.meta.url),
 );
 const WebSocket = websocketRequire("ws");
-const jwt = websocketRequire("jsonwebtoken");
 
-const secret = process.env.JWT_SECRET;
-if (!secret || secret.length < 32)
-  throw new Error("Set a local JWT_SECRET with at least 32 characters");
 const stats = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   const percentile = (p) =>
@@ -59,25 +59,26 @@ let wss;
 try {
   await database.$connect();
   console.error("benchmark: database connected");
-  user = await database.user.create({
-    data: {
-      email: `bench-${Date.now()}@example.test`,
-      username: `bench${Date.now()}`,
+  const { headers, response } = await auth.api.signUpEmail({
+    body: {
       name: "Local benchmark",
-      password: "not-a-login-hash",
+      email: `bench-${Date.now()}@example.test`,
+      password: "local-benchmark",
     },
+    returnHeaders: true,
   });
-  const token = jwt.sign({ id: user.id }, secret);
-  httpServer = createServer(createApp("*"));
+  user = { id: Number(response.user.id) };
+  const authHeaders = { cookie: headers.getSetCookie()[0].split(";")[0] };
+  httpServer = createServer(createApp());
   const httpPort = await start(httpServer);
   wss = createWebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(wss, "listening");
-  const wsUrl = `ws://127.0.0.1:${wss.address().port}/?token=${token}`;
-  const authHeaders = { authorization: token };
+  const wsUrl = `ws://127.0.0.1:${wss.address().port}`;
 
   const primaryRoom = await database.room.create({
     data: {
-      slug: `bench-${Date.now()}`,
+      name: `bench-${Date.now()}`,
+      joinCode: createJoinCode(),
       adminId: user.id,
       canvas: { create: {} },
       members: { create: { userId: user.id, role: "OWNER" } },
@@ -157,7 +158,8 @@ try {
   for (const size of loadSizes) {
     const room = await database.room.create({
       data: {
-        slug: `bench-load-${size}-${Date.now()}`,
+        name: `bench-load-${size}-${Date.now()}`,
+        joinCode: createJoinCode(),
         adminId: user.id,
         canvas: { create: {} },
         members: { create: { userId: user.id, role: "OWNER" } },
@@ -184,7 +186,7 @@ try {
     report.roomLoad[`chatRows_${size}`] = await measure(async () => {
       const response = await fetch(
         `http://127.0.0.1:${httpPort}/api/room/${room.id}`,
-        { headers: { authorization: `Bearer ${token}` } },
+        { headers: authHeaders },
       );
       if (!response.ok)
         throw new Error(`Room load returned ${response.status}`);
@@ -209,7 +211,7 @@ try {
     const clients = await Promise.all(
       Array.from({ length: clientCount }, async () => {
         const started = performance.now();
-        const socket = new WebSocket(wsUrl);
+        const socket = new WebSocket(wsUrl, { headers: authHeaders });
         sockets.push(socket);
         await once(socket, "open");
         connectionLatencies.push(performance.now() - started);
