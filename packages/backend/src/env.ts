@@ -9,6 +9,62 @@ const shared = z.object({
     .default("development"),
 });
 
+/** An empty line in an .env file counts as not set. */
+const optionalSetting = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || undefined);
+
+const AI_PROVIDERS = {
+  openrouter: ["OPENROUTER_API_KEY"],
+  google: ["GEMINI_API_KEY"],
+  cloudflare: [
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_AI_MODEL",
+  ],
+} as const;
+export type AIProviderName = keyof typeof AI_PROVIDERS;
+const AI_PROVIDER_ALIASES: Record<string, AIProviderName> = {
+  gemini: "google",
+  cf: "cloudflare",
+};
+
+/** Which AI providers to use, in order. Later ones are backups. */
+function chooseProviders(env: Record<string, unknown>): AIProviderName[] {
+  const names = Object.keys(AI_PROVIDERS) as AIProviderName[];
+  const missing = (name: AIProviderName) =>
+    AI_PROVIDERS[name].filter((key) => !env[key]);
+  const fail = (message: string) =>
+    new Error(`Invalid HTTP server environment: ${message}`);
+  const wanted = String(env.AI_PROVIDER ?? "")
+    .toLowerCase()
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (!wanted.length) {
+    const ready = names.filter((name) => !missing(name).length);
+    if (!ready.length)
+      throw fail(
+        `set AI_PROVIDER to ${names.join(", ")}, and the key for it (${names.map((name) => AI_PROVIDERS[name][0]).join(", ")})`,
+      );
+    return ready;
+  }
+  const chosen = wanted.map((name) => {
+    const provider =
+      AI_PROVIDER_ALIASES[name] ?? names.find((known) => known === name);
+    if (!provider)
+      throw fail(`AI_PROVIDER "${name}" is not one of ${names.join(", ")}`);
+    if (missing(provider).length)
+      throw fail(
+        `AI_PROVIDER includes ${provider}, which needs ${missing(provider).join(", ")}`,
+      );
+    return provider;
+  });
+  return [...new Set(chosen)];
+}
+
 function parse(schema: z.ZodTypeAny, service: string) {
   const result = schema.safeParse(process.env);
   if (!result.success) {
@@ -25,12 +81,56 @@ export const serverEnv = () => {
     shared.extend({
       DATABASE_URL: z.string().min(1),
       JWT_SECRET: z.string().min(1),
-      CLOUDFLARE_API_TOKEN: z.string().trim().min(1),
-      CLOUDFLARE_ACCOUNT_ID: z.string().trim().min(1),
-      CLOUDFLARE_AI_MODEL: z
+      AI_PROVIDER: optionalSetting,
+      GEMINI_API_KEY: optionalSetting,
+      GEMINI_MODEL: z
         .string()
         .trim()
-        .regex(/^[\w@.-]+(?:\/[\w@.-]+)*$/),
+        .regex(/^[\w.-]+$/)
+        .default("gemini-3.5-flash-lite"),
+      GEMINI_TIMEOUT_MS: z.coerce
+        .number()
+        .int()
+        .min(1000)
+        .max(900_000)
+        .default(120_000),
+      GEMINI_MAX_COMPLETION_TOKENS: z.coerce
+        .number()
+        .int()
+        .min(512)
+        .max(64_000)
+        .default(8192),
+      OPENROUTER_API_KEY: optionalSetting,
+      OPENROUTER_MODEL: z
+        .string()
+        .trim()
+        .regex(/^~?[\w.-]+\/[\w.:-]+$/)
+        .default("deepseek/deepseek-v4.1-flash"),
+      OPENROUTER_BASE_URL: z
+        .string()
+        .url()
+        .default("https://openrouter.ai/api/v1"),
+      OPENROUTER_TIMEOUT_MS: z.coerce
+        .number()
+        .int()
+        .min(1000)
+        .max(900_000)
+        .default(120_000),
+      OPENROUTER_MAX_COMPLETION_TOKENS: z.coerce
+        .number()
+        .int()
+        .min(512)
+        .max(64_000)
+        .default(8192),
+      CLOUDFLARE_API_TOKEN: optionalSetting,
+      CLOUDFLARE_ACCOUNT_ID: optionalSetting,
+      CLOUDFLARE_AI_MODEL: optionalSetting.pipe(
+        z
+          .string()
+          .regex(/^[\w@.-]+(?:\/[\w@.-]+)*$/)
+          .optional(),
+      ),
+      AI_DAILY_LIMIT: z.coerce.number().int().positive().default(30),
       CLOUDFLARE_AI_TIMEOUT_MS: z.coerce
         .number()
         .int()
@@ -72,9 +172,19 @@ export const serverEnv = () => {
   ) as {
     DATABASE_URL: string;
     JWT_SECRET: string;
-    CLOUDFLARE_API_TOKEN: string;
-    CLOUDFLARE_ACCOUNT_ID: string;
-    CLOUDFLARE_AI_MODEL: string;
+    GEMINI_API_KEY?: string;
+    GEMINI_MODEL: string;
+    GEMINI_TIMEOUT_MS: number;
+    GEMINI_MAX_COMPLETION_TOKENS: number;
+    OPENROUTER_API_KEY?: string;
+    OPENROUTER_MODEL: string;
+    OPENROUTER_BASE_URL: string;
+    OPENROUTER_TIMEOUT_MS: number;
+    OPENROUTER_MAX_COMPLETION_TOKENS: number;
+    CLOUDFLARE_API_TOKEN?: string;
+    CLOUDFLARE_ACCOUNT_ID?: string;
+    CLOUDFLARE_AI_MODEL?: string;
+    AI_DAILY_LIMIT: number;
     CLOUDFLARE_AI_TIMEOUT_MS: number;
     CLOUDFLARE_AI_MAX_COMPLETION_TOKENS: number;
     CLOUDFLARE_AI_VECTOR_MAX_COMPLETION_TOKENS: number;
@@ -89,12 +199,13 @@ export const serverEnv = () => {
     WS_MESSAGE_RATE_WINDOW_MS: number;
     NODE_ENV: "development" | "test" | "production";
   };
+  const AI_PROVIDERS_IN_ORDER = chooseProviders(env);
   if (env.NODE_ENV === "production" && env.CORS_ORIGINS.trim() === "*") {
     throw new Error(
       "Invalid HTTP server environment: CORS_ORIGINS must list trusted origins in production",
     );
   }
-  return env;
+  return { ...env, AI_PROVIDERS_IN_ORDER };
 };
 
 export const websocketEnv = () =>

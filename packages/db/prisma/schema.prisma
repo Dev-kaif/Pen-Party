@@ -25,6 +25,17 @@ model User {
   memberships RoomMember[]
   assets      Asset[]
   operations  CanvasOperation[]
+  aiUsage     AiUsage[]
+}
+
+/// AI requests per user and UTC day.
+model AiUsage {
+  userId Int
+  day    DateTime @db.Date
+  count  Int      @default(0)
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }
 
 model Room {

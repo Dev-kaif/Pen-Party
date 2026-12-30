@@ -224,7 +224,75 @@ const aiGeneratedElement = z.discriminatedUnion("type", [
     .strict(),
 ]);
 
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((value) => value || undefined);
+/** Boxes and connections only. The canvas works out where everything goes. */
+export const AIDiagramSchema = z
+  .object({
+    kind: z.literal("diagram"),
+    layout: z.enum(["flow", "mindmap", "cycle"]).catch("flow"),
+    direction: z.enum(["down", "right"]).catch("down"),
+    title: optionalText(120),
+    nodes: z
+      .array(
+        z.object({
+          id: z.coerce.string().min(1).max(64),
+          label: z.string().trim().min(1).max(200),
+          shape: z.enum(["box", "ellipse", "diamond"]).catch("box"),
+          color: z
+            .enum([
+              "gray",
+              "blue",
+              "green",
+              "amber",
+              "red",
+              "purple",
+              "teal",
+              "pink",
+            ])
+            .optional()
+            .catch(undefined),
+        }),
+      )
+      .min(1)
+      .max(60),
+    edges: z
+      .array(
+        z.object({
+          from: z.coerce.string(),
+          to: z.coerce.string(),
+          label: optionalText(80),
+          dashed: z.boolean().optional().catch(undefined),
+        }),
+      )
+      .max(120),
+  })
+  .superRefine((value, ctx) => {
+    const ids = new Set(value.nodes.map((node) => node.id));
+    if (ids.size !== value.nodes.length)
+      ctx.addIssue({
+        code: "custom",
+        message: "Node ids must be unique",
+        path: ["nodes"],
+      });
+    value.edges.forEach((edge, index) => {
+      for (const end of [edge.from, edge.to])
+        if (!ids.has(end))
+          ctx.addIssue({
+            code: "custom",
+            message: `There is no node with id "${end.slice(0, 64)}"`,
+            path: ["edges", index],
+          });
+    });
+  });
+
 export const AIVectorContentSchema = z.discriminatedUnion("kind", [
+  AIDiagramSchema,
   z
     .object({
       kind: z.literal("elements"),
@@ -236,7 +304,6 @@ export const AIVectorContentSchema = z.discriminatedUnion("kind", [
     .strict(),
   z.object({ kind: z.literal("math"), definition: aiMathDefinition }).strict(),
 ]);
-export type AIVectorContent = z.infer<typeof AIVectorContentSchema>;
 
 export const CreateUserSchema = z.object({
   email: z.string().email(),
