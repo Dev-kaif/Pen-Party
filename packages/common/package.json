@@ -11,7 +11,6 @@
     "@repo/typescript-config": "workspace:*"
   },
   "exports": {
-    "./type": "./dist/types.js",
     "./schemas": "./dist/schemas.js"
   },
   "keywords": [],

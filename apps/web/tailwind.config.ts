@@ -1,5 +1,4 @@
 // tailwind.config.ts
-import sharedConfig from "@repo/tailwind-config";
 import animate from "tailwindcss-animate";
 
 const config = {
@@ -9,7 +8,6 @@ const config = {
     "./Component/**/*.tsx",
     "../../packages/ui/src/**/*.{js,jsx,ts,tsx}",
   ],
-  presets: [sharedConfig],
   plugins: [animate],
   theme: {
     extend: {
@@ -52,35 +50,6 @@ const config = {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
-        chart: {
-          "1": "hsl(var(--chart-1))",
-          "2": "hsl(var(--chart-2))",
-          "3": "hsl(var(--chart-3))",
-          "4": "hsl(var(--chart-4))",
-          "5": "hsl(var(--chart-5))",
-        },
-      },
-      keyframes: {
-        "accordion-down": {
-          from: {
-            height: "0",
-          },
-          to: {
-            height: "var(--radix-accordion-content-height)",
-          },
-        },
-        "accordion-up": {
-          from: {
-            height: "var(--radix-accordion-content-height)",
-          },
-          to: {
-            height: "0",
-          },
-        },
-      },
-      animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
       },
     },
   },
