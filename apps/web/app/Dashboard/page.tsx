@@ -1,8 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import axios from "@/Component/axios/index";
-import { useEffect, useRef, useState, RefObject } from "react";
+import axios, { isSignedOutError } from "@/Component/axios/index";
+import { signOut } from "@/Component/auth/session";
+import { apiErrorMessage } from "@/Component/canvas-ui/errors";
+import { useCallback, useEffect, useRef, useState, RefObject } from "react";
 import { BACKEND_URL } from "@/Component/Config";
 import { useRouter } from "next/navigation";
 import { useNotification } from "@/Component/notification/notification";
@@ -51,6 +52,14 @@ export default function DashboardPage() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
 
+  const showError = useCallback(
+    (error: unknown, fallback: string) => {
+      if (!isSignedOutError(error))
+        addNotification("error", apiErrorMessage(error, fallback));
+    },
+    [addNotification],
+  );
+
   // --- API FUNCTIONS ---
   async function createRoom() {
     if (!roomRef.current?.value) {
@@ -65,11 +74,8 @@ export default function DashboardPage() {
       addNotification("success", "Room Created Successfully");
       setCallBackend((prev) => !prev);
       if (roomRef.current) roomRef.current.value = "";
-    } catch (error: any) {
-      addNotification(
-        "error",
-        error.response?.data?.message || "Error creating room",
-      );
+    } catch (error) {
+      showError(error, "Error creating room");
     } finally {
       setCreating(false);
     }
@@ -83,7 +89,7 @@ export default function DashboardPage() {
     setJoining(true);
     try {
       const res = await axios.get(
-        `${BACKEND_URL}/api/room/slug/${joinRoomRef.current.value}`,
+        `${BACKEND_URL}/api/room/slug/${encodeURIComponent(joinRoomRef.current.value.trim())}`,
       );
       if (!res.data.room) {
         addNotification("error", "Room doesn't exist");
@@ -92,11 +98,8 @@ export default function DashboardPage() {
       }
       joinRoom(res.data.room.slug);
       if (joinRoomRef.current) joinRoomRef.current.value = "";
-    } catch (error: any) {
-      addNotification(
-        "error",
-        error.response?.data?.message || "Error fetching room",
-      );
+    } catch (error) {
+      showError(error, "Error fetching room");
     } finally {
       setJoining(false);
     }
@@ -112,22 +115,18 @@ export default function DashboardPage() {
       const res = await axios.delete(`${BACKEND_URL}/api/room/delete/${id}`);
       addNotification("success", res.data.message);
       setCallBackend((prev) => !prev);
-    } catch (error: any) {
-      addNotification(
-        "error",
-        error.response?.data?.message || "Error deleting room",
-      );
+    } catch (error) {
+      showError(error, "Error deleting room");
     }
   }
 
   function joinRoom(slug: string) {
     addNotification("success", `Joining room: ${slug}`);
-    router.push(`/canvas/${slug}`);
+    router.push(`/canvas/${encodeURIComponent(slug)}`);
   }
 
   const handleLogout = () => {
-    localStorage.removeItem("authorization");
-    router.push("/");
+    signOut();
     addNotification("success", "You have been logged out.");
   };
 
@@ -137,17 +136,14 @@ export default function DashboardPage() {
       try {
         const res = await axios.get(`${BACKEND_URL}/api/rooms`);
         setRooms(res.data.rooms);
-      } catch (error: any) {
-        addNotification(
-          "error",
-          error.response?.data?.message || "Failed to fetch rooms",
-        );
+      } catch (error) {
+        showError(error, "Failed to fetch rooms");
       } finally {
         setLoading(false);
       }
     }
     fetchRooms();
-  }, [addNotification, callBackend]);
+  }, [showError, callBackend]);
 
   // --- RENDER ---
   return (

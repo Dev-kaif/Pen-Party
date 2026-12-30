@@ -1,14 +1,23 @@
 "use client";
 import { useState, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import Silder from "@/Component/auth/slider";
 import Signup from "@/Component/auth/signup";
 import Login from "@/Component/auth/login";
+import { returnPath, useToken } from "@/Component/auth/session";
 
 function AuthPage() {
   const [isLoginView, setIsLoginView] = useState(false);
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const token = useToken();
+  const next = searchParams.get("next");
+
+  // Covers logging in here, in another tab, and arriving already logged in.
+  useEffect(() => {
+    if (token) router.replace(returnPath(next));
+  }, [token, next, router]);
 
   // On component mount, check for the 'login=true' parameter
   useEffect(() => {

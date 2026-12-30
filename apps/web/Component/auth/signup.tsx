@@ -3,9 +3,10 @@ import Image from "next/image";
 import React, { useState } from "react";
 import Input from "@repo/ui/input";
 import { Button } from "@repo/ui/button";
-import axios from "axios";
+import axios from "../axios";
 import { useNotification } from "../notification/notification";
 import { BACKEND_URL } from "../Config";
+import { apiErrorMessage } from "../canvas-ui/errors";
 
 function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
   const { addNotification } = useNotification();
@@ -31,6 +32,14 @@ function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
       addNotification("error", "Fill all the required Fields");
       return;
     }
+    if ([name, userName].some(({ length }) => length < 3 || length > 30)) {
+      addNotification("error", "Name and username must be 3 to 30 characters");
+      return;
+    }
+    if (password.length < 8) {
+      addNotification("error", "Password must be at least 8 characters");
+      return;
+    }
 
     try {
       setProcessing(true);
@@ -44,8 +53,11 @@ function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
       addNotification("success", res.data.message);
       setProcessing(false);
       isLoginTrue(true);
-    } catch (error: any) {
-      addNotification("error", error.response?.data?.message);
+    } catch (error) {
+      addNotification(
+        "error",
+        apiErrorMessage(error, "Signing up failed. Try again."),
+      );
       setProcessing(false);
     }
   }
@@ -55,7 +67,10 @@ function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
       <div className="flex flex-col gap-3 mb-5">
         <div className="text-4xl font-bold ">Create an account</div>
       </div>
-      <div className="flex flex-col gap-5 w-full">
+      <form
+        className="flex flex-col gap-5 w-full"
+        onSubmit={(event) => event.preventDefault()}
+      >
         <div className="flex flex-col items-center gap-3">
           <div className=" h-20 w-20 bg-red-50 rounded-full overflow-hidden">
             <Image
@@ -115,6 +130,7 @@ function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
         <div className="flex gap-1 items-center justify-center">
           <div>Already have an account?</div>
           <button
+            type="button"
             className="text-[#89e5f5] font-bold"
             onClick={() => {
               isLoginTrue(true);
@@ -123,7 +139,7 @@ function Signup({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
             Login
           </button>
         </div>
-      </div>
+      </form>
     </>
   );
 }

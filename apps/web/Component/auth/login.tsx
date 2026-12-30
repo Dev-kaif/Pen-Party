@@ -2,17 +2,17 @@
 import React, { useState } from "react";
 import Input from "@repo/ui/input";
 import { Button } from "@repo/ui/button";
-import axios from "axios";
+import axios from "../axios";
 import { useNotification } from "../notification/notification";
 import { BACKEND_URL } from "../Config";
-import { useRouter } from "next/navigation";
+import { apiErrorMessage } from "../canvas-ui/errors";
+import { signIn } from "./session";
 
 function Login({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
   const { addNotification } = useNotification();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [processing, setProcessing] = useState(false);
-  const rounter = useRouter();
 
   async function handleLogin() {
     if (email == "" || password == "") {
@@ -29,11 +29,12 @@ function Login({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
       });
       addNotification("success", res.data.message);
       setProcessing(false);
-      const jwtToken = res.data.token;
-      localStorage.setItem("authorization", jwtToken);
-      rounter.push("/Dashboard");
-    } catch (error: any) {
-      addNotification("error", error.response?.data?.message || "");
+      signIn(res.data.token);
+    } catch (error) {
+      addNotification(
+        "error",
+        apiErrorMessage(error, "Logging in failed. Try again."),
+      );
       setProcessing(false);
     }
   }
@@ -43,7 +44,10 @@ function Login({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
       <div className="flex flex-col gap-3 mb-5 text-white">
         <div className="text-4xl font-bold ">Welcome Back,</div>
       </div>
-      <div className="flex flex-col gap-5 w-full">
+      <form
+        className="flex flex-col gap-5 w-full"
+        onSubmit={(event) => event.preventDefault()}
+      >
         <Input
           size="w-full"
           onChangeHandle={(email) => setEmail(email)}
@@ -70,6 +74,7 @@ function Login({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
         <div className="flex gap-1  items-center justify-center text-white">
           <div>Don&apos;t have an account?</div>
           <button
+            type="button"
             className="text-[#89e5f5] font-bold"
             onClick={() => {
               isLoginTrue(false);
@@ -78,7 +83,7 @@ function Login({ isLoginTrue }: { isLoginTrue: (e: boolean) => void }) {
             Sign Up Now
           </button>
         </div>
-      </div>
+      </form>
     </>
   );
 }

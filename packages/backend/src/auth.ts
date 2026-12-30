@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
+const TOKEN_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+
 const claimsSchema = z.object({
   id: z.number().int().positive(),
   iat: z.number().int().optional(),
@@ -50,7 +52,7 @@ export function verifyAccessToken(
       return null;
     if (
       claims.data.exp === undefined &&
-      now - claims.data.iat > 7 * 24 * 60 * 60
+      now - claims.data.iat > TOKEN_LIFETIME_SECONDS
     )
       return null;
     if (claims.data.iss !== undefined && claims.data.iss !== "sketchwiz")
@@ -66,6 +68,14 @@ export function verifyAccessToken(
   }
 }
 
+/** When a token that passed `verifyAccessToken` stops working, in milliseconds. */
+export function accessTokenExpiry(token: string): number {
+  const { exp, iat } = claimsSchema.parse(
+    JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")),
+  );
+  return (exp ?? iat! + TOKEN_LIFETIME_SECONDS) * 1000;
+}
+
 export function signAccessToken(id: number, secret: string): string {
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: unknown) =>
@@ -74,7 +84,7 @@ export function signAccessToken(id: number, secret: string): string {
   const payload = encode({
     id,
     iat: now,
-    exp: now + 7 * 24 * 60 * 60,
+    exp: now + TOKEN_LIFETIME_SECONDS,
     iss: "sketchwiz",
     aud: "sketchwiz-api",
   });

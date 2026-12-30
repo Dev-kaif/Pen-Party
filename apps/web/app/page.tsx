@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToken } from "@/Component/auth/session";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -49,15 +50,8 @@ export default function CleanSaaS_LandingPage() {
 }
 
 const Navbar = () => {
-  const [isLogged, setIsLogged] = useState(false);
+  const isLogged = !!useToken();
   const router = useRouter();
-
-  useEffect(() => {
-    const token = localStorage.getItem("authorization");
-    if (token) {
-      setIsLogged(true);
-    }
-  }, []);
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 backdrop-blur-lg bg-[#111111]/80 border-b border-[#333333]">
@@ -117,15 +111,8 @@ const sectionAnimation = {
 };
 
 const HeroSection = () => {
-  const [isLogged, setIsLogged] = useState(false);
+  const isLogged = !!useToken();
   const router = useRouter();
-
-  useEffect(() => {
-    const token = localStorage.getItem("authorization");
-    if (token) {
-      setIsLogged(true);
-    }
-  }, []);
 
   return (
     <section className="py-32 md:py-48 flex flex-col items-center justify-center text-center">
