@@ -1,3 +1,4 @@
+import { isLight, onLightBackground } from "./background.js";
 import { controlOf, type Line } from "./curve.js";
 import type { CanvasElement, PathCommand, Point } from "./elements.js";
 import { arrowHead } from "./arrow.js";
@@ -1209,6 +1210,10 @@ export function exportSvg(
     maxX: 1,
     maxY: 1,
   };
+  const shown =
+    options.background && isLight(options.background)
+      ? visible.map(onLightBackground)
+      : visible;
   const padding = options.padding ?? 16;
   const x = bounds.minX - padding;
   const y = bounds.minY - padding;
@@ -1217,7 +1222,7 @@ export function exportSvg(
   const background = options.background
     ? `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${esc(options.background)}"/>`
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${background}${visible.map(elementToSvg).join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${background}${shown.map(elementToSvg).join("")}</svg>`;
 }
 
 function elementToSvg(e: CanvasElement): string {

@@ -29,7 +29,7 @@ export class TextEditor {
     return this.element?.id ?? null;
   }
 
-  open(element: TextElement) {
+  open(element: TextElement, color: string) {
     this.commit();
     this.element = element;
     const input = document.createElement("textarea");
@@ -48,7 +48,7 @@ export class TextEditor {
       overflow: "hidden",
       background: "transparent",
       whiteSpace: "pre",
-      color: element.fillColor ?? element.strokeColor ?? "#fff",
+      color,
       caretColor: "#818cf8",
       opacity: String(element.opacity ?? 1),
     });

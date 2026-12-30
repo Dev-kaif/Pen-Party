@@ -20,6 +20,8 @@ import {
   geometryBoundsOf,
   hitFrameHandle,
   intersects,
+  isLight,
+  onLightBackground,
   moveEndpoint,
   bendLine,
   plotTraceDone,
@@ -54,6 +56,7 @@ import { emitCanvasEvent, type SelectionInfo } from "./events";
 import { TOOL_KEYS, isOverlayOpen, isTypingTarget } from "./keyboard";
 import { TextEditor } from "./textEditor";
 import {
+  DEFAULT_BACKGROUND,
   DEFAULT_STYLE,
   DRAW_SPEEDS,
   type CanvasCommand,
@@ -73,7 +76,6 @@ type ShapeMode = "rect" | "circle" | "triangle" | "line" | "arrow";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 8;
-const BACKGROUND = "#0d0d12";
 /** The server accepts at most this many operations per message. */
 const MAX_BATCH = 100;
 const PREVIEW_INTERVAL_MS = 50;
@@ -286,7 +288,10 @@ export default async function initDraw(
       {
         dimmed,
         traces,
-        grid: true,
+        grid: {
+          pattern: settingsRef.current.background.pattern,
+          light: isLight(settingsRef.current.background.color),
+        },
         handles:
           !readOnly &&
           modeRef.current === "select" &&
@@ -432,7 +437,7 @@ export default async function initDraw(
       ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     } else if (gesture?.kind === "erase" && gesture.precise) {
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      ctx.strokeStyle = "rgba(128, 128, 128, 0.35)";
       ctx.lineWidth = settingsRef.current.eraserSize;
       ctx.lineCap = ctx.lineJoin = "round";
       ctx.beginPath();
@@ -1465,6 +1470,13 @@ export default async function initDraw(
   // --------------------------------------------------
   // Text
   // --------------------------------------------------
+  function textColor(element: TextElement) {
+    const shown = isLight(settingsRef.current.background.color)
+      ? onLightBackground(element)
+      : element;
+    return shown.fillColor ?? shown.strokeColor ?? "#fff";
+  }
+
   const textEditor = new TextEditor(canvas, camera, (element, content) => {
     const existing = scene.get(element.id);
     if (existing) {
@@ -1487,14 +1499,14 @@ export default async function initDraw(
   function editText(element: TextElement) {
     if (readOnly) return;
     select([element.id]);
-    textEditor.open(element);
+    textEditor.open(element, textColor(element));
     renderer.invalidateScene();
     scheduleRender();
   }
 
   function startText(point: Point) {
     const { fontSize } = styleRef.current;
-    textEditor.open({
+    const element: TextElement = {
       ...newStyle("text"),
       id: crypto.randomUUID(),
       type: "text",
@@ -1502,7 +1514,8 @@ export default async function initDraw(
       // The click lands in the middle of the first line.
       y: point.y + fontSize * 0.35,
       content: "",
-    });
+    };
+    textEditor.open(element, textColor(element));
     if (!settingsRef.current.keepTool) {
       modeRef.current = "select";
       emitCanvasEvent("tool-change", "select");
@@ -2073,7 +2086,10 @@ export default async function initDraw(
   function eraserCursor() {
     const size = Math.max(6, Math.min(120, settingsRef.current.eraserSize));
     const box = size + 2;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}"><circle cx="${box / 2}" cy="${box / 2}" r="${size / 2}" fill="white" fill-opacity=".14" stroke="white" stroke-width="1.2"/></svg>`;
+    const ink = isLight(settingsRef.current.background.color)
+      ? "black"
+      : "white";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}"><circle cx="${box / 2}" cy="${box / 2}" r="${size / 2}" fill="${ink}" fill-opacity=".14" stroke="${ink}" stroke-width="1.2"/></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${box / 2} ${box / 2}, crosshair`;
   }
 
@@ -2519,9 +2535,14 @@ export default async function initDraw(
       : scene.all();
   }
 
-  function captureImage(selectionOnly = false, maxSize = 4096) {
+  /** The AI always gets the default background, whatever people look at. */
+  function captureImage(
+    selectionOnly = false,
+    maxSize = 4096,
+    background = DEFAULT_BACKGROUND.color,
+  ) {
     const surface = renderer.rasterize(elementsToExport(selectionOnly), {
-      background: BACKGROUND,
+      background,
       maxSize,
     });
     return new Promise<Blob | null>((resolve) => {
@@ -2847,7 +2868,10 @@ export default async function initDraw(
     setSocket: (socket: WebSocket | null) => collaboration.attach(socket),
     hasUnsavedChanges: () => !!liveEdit || collaboration.pendingCount > 0,
     setMode,
-    refreshCursor: () => updateCursor(),
+    refreshSettings: () => {
+      updateCursor();
+      scheduleRender();
+    },
     runCanvasCommand,
     editSelectionStyle,
     clearCanvas,
@@ -2856,8 +2880,8 @@ export default async function initDraw(
     resetZoom: () => zoomTo(1, canvas.clientWidth / 2, canvas.clientHeight / 2),
     setViewportCenter,
     insertFiles,
-    exportSvg: (selectionOnly = false) =>
-      exportSvg(elementsToExport(selectionOnly), { background: BACKGROUND }),
+    exportSvg: (selectionOnly: boolean, background: string) =>
+      exportSvg(elementsToExport(selectionOnly), { background }),
     captureImage,
     getSelectedShapesInfo: () =>
       selectedElements().map((shape: Shape) => {

@@ -13,6 +13,7 @@ import {
 import { fontOf, measureText } from "./text.js";
 import { mathematicalSegments, plotFrame } from "./math.js";
 import { arrowHead } from "./arrow.js";
+import { isLight, onLightBackground } from "./background.js";
 import { controlOf } from "./curve.js";
 import {
   plotTraceProgress,
@@ -26,19 +27,20 @@ export type RenderOptions = {
   dimmed?: ReadonlySet<string>;
   /** Hide the resize handles, for example while a drag is in progress. */
   handles?: boolean;
-  grid?: boolean;
+  /** The pattern behind the drawing, for a light or a dark background. */
+  grid?: { pattern: "dots" | "grid" | "plain"; light: boolean };
   /** Plots being drawn live. Pass their ids in `hidden` as well. */
   traces?: ReadonlyMap<string, PlotTraceFrame>;
 };
 
 const ACCENT = "#818cf8";
-const GRID_COLOR = "rgba(255, 255, 255, 0.11)";
 
 export class CanvasRenderer {
   private sceneCanvas = document.createElement("canvas");
   private overlayCanvas = document.createElement("canvas");
   private sceneDirty = true;
   private liftedKey = "";
+  private light = false;
   private resources: ImageResources;
   private paths = new Map<string, { element: CanvasElement; path: Path2D }>();
   constructor(
@@ -60,6 +62,9 @@ export class CanvasRenderer {
     simulationTimes: ReadonlyMap<string, number> = new Map(),
     options: RenderOptions = {},
   ) {
+    const light = options.grid?.light ?? false;
+    if (light !== this.light) this.sceneDirty = true;
+    this.light = light;
     const rect = this.canvas.getBoundingClientRect();
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const width = Math.max(1, Math.round(rect.width * dpr));
@@ -167,7 +172,8 @@ export class CanvasRenderer {
     const output = this.context;
     output.setTransform(1, 0, 0, 1, 0, 0);
     output.clearRect(0, 0, width, height);
-    if (options.grid) this.drawGrid(output, camera, width, height, dpr);
+    if (options.grid && options.grid.pattern !== "plain")
+      this.drawGrid(output, camera, width, height, dpr, options.grid);
     output.drawImage(this.sceneCanvas, 0, 0);
     output.drawImage(this.overlayCanvas, 0, 0);
   }
@@ -244,7 +250,10 @@ export class CanvasRenderer {
       (padding - bounds.minX) * ratio,
       (padding - bounds.minY) * ratio,
     );
+    const { light } = this;
+    this.light = !!background && isLight(background);
     for (const element of elements) this.drawElement(context, element);
+    this.light = light;
     if (!background) return layer;
     const output = createSurface();
     const outputContext = output.getContext("2d");
@@ -261,14 +270,25 @@ export class CanvasRenderer {
     width: number,
     height: number,
     dpr: number,
+    { pattern, light }: NonNullable<RenderOptions["grid"]>,
   ) {
     let step = 24 * camera.zoom;
     while (step < 18) step *= 2;
     while (step > 48) step /= 2;
     step *= dpr;
     const offset = (value: number) => (((value * dpr) % step) + step) % step;
+    const ink = light ? "0, 0, 0" : "255, 255, 255";
+    if (pattern === "grid") {
+      const line = Math.max(1, Math.round(dpr));
+      ctx.fillStyle = `rgba(${ink}, 0.07)`;
+      for (let x = offset(camera.x); x < width; x += step)
+        ctx.fillRect(Math.round(x), 0, line, height);
+      for (let y = offset(camera.y); y < height; y += step)
+        ctx.fillRect(0, Math.round(y), width, line);
+      return;
+    }
     const size = Math.max(1, Math.round(1.25 * dpr));
-    ctx.fillStyle = GRID_COLOR;
+    ctx.fillStyle = `rgba(${ink}, ${light ? 0.2 : 0.11})`;
     for (let x = offset(camera.x); x < width; x += step)
       for (let y = offset(camera.y); y < height; y += step)
         ctx.fillRect(Math.round(x), Math.round(y), size, size);
@@ -348,6 +368,7 @@ export class CanvasRenderer {
     time = 0,
     fade = 1,
   ) {
+    if (this.light) e = onLightBackground(e);
     ctx.save();
     if (e.rotation) {
       const { x, y } = centerOf(geometryBoundsOf(e));
@@ -466,7 +487,7 @@ export class CanvasRenderer {
           if (image.complete && image.naturalWidth)
             ctx.drawImage(image, e.x, e.y, e.width, e.height);
           else {
-            ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+            ctx.fillStyle = "rgba(128, 128, 128, 0.12)";
             ctx.fillRect(e.x, e.y, e.width, e.height);
           }
         }
@@ -492,9 +513,13 @@ export class CanvasRenderer {
     const height = frame.halfHeight * unit * progress;
     ctx.save();
     ctx.setLineDash([]);
-    ctx.lineWidth = 0.5 / Math.max(0.01, ctx.getTransform().a);
+    // Thin dark lines on white look fainter than light ones on black.
+    ctx.lineWidth =
+      (this.light ? 1 : 0.5) / Math.max(0.01, ctx.getTransform().a);
     if (grid) {
-      ctx.strokeStyle = "rgba(180, 190, 210, 0.18)";
+      ctx.strokeStyle = this.light
+        ? "rgba(71, 85, 105, 0.24)"
+        : "rgba(180, 190, 210, 0.18)";
       ctx.beginPath();
       const columns = frame.halfWidth / frame.step;
       for (let i = -columns; i <= columns; i++) {
@@ -509,7 +534,9 @@ export class CanvasRenderer {
       ctx.stroke();
     }
     if (axes) {
-      ctx.strokeStyle = "rgba(210, 220, 240, 0.55)";
+      ctx.strokeStyle = this.light
+        ? "rgba(51, 65, 85, 0.75)"
+        : "rgba(210, 220, 240, 0.55)";
       ctx.beginPath();
       ctx.moveTo(e.x - width, e.y);
       ctx.lineTo(e.x + width, e.y);
@@ -527,6 +554,7 @@ export class CanvasRenderer {
     traceFrame: PlotTraceFrame,
     dpr: number,
   ) {
+    if (this.light) e = onLightBackground(e);
     const progress = plotTraceProgress(traceFrame);
     const { drawn, ahead, tip } = splitPlotTrace(
       traceFrame.trace,
@@ -577,7 +605,7 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = this.light ? "#4f46e5" : "#ffffff";
       ctx.beginPath();
       ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
       ctx.fill();
@@ -601,6 +629,7 @@ export class CanvasRenderer {
     time: number,
     dpr: number,
   ) {
+    if (this.light) element = onLightBackground(element);
     if (
       element.type !== "mathematical" ||
       !element.definition.animation?.positionExpressions

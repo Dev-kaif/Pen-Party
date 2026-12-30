@@ -23,6 +23,31 @@ export type CanvasStyle = {
   fontSize: number;
 };
 
+export type CanvasBackground = {
+  color: string;
+  pattern: "dots" | "grid" | "plain";
+};
+
+export const DEFAULT_BACKGROUND: CanvasBackground = {
+  color: "#0d0d12",
+  pattern: "dots",
+};
+
+/** A saved background, or the default for anything that is not one. */
+export function readBackground(value: unknown): CanvasBackground {
+  const { color, pattern } = (value ?? {}) as Partial<CanvasBackground>;
+  return {
+    color:
+      typeof color === "string" && /^#[\da-f]{6}$/i.test(color)
+        ? color
+        : DEFAULT_BACKGROUND.color,
+    pattern:
+      pattern === "grid" || pattern === "plain" || pattern === "dots"
+        ? pattern
+        : DEFAULT_BACKGROUND.pattern,
+  };
+}
+
 export type ToolSettings = {
   /** Eraser diameter in screen pixels. */
   eraserSize: number;
@@ -30,6 +55,8 @@ export type ToolSettings = {
   keepTool: boolean;
   /** How fast plots draw themselves, where 1 takes about four seconds. */
   drawSpeed: number;
+  /** Personal: other people in the room keep their own. */
+  background: CanvasBackground;
 };
 
 export const DEFAULT_STYLE: CanvasStyle = {

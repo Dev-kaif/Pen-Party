@@ -17,6 +17,7 @@ import {
   Trash2,
   WandSparkles,
   Calculator,
+  Grid3x3,
 } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -88,6 +89,7 @@ export function TopBar({
   onImport,
   onExport,
   onClear,
+  onBackground,
   onShortcuts,
   onGenerate,
   onImprove,
@@ -109,6 +111,7 @@ export function TopBar({
   onImport: (file: File) => void;
   onExport: (format: "png" | "svg") => void;
   onClear: () => void;
+  onBackground: () => void;
   onShortcuts: () => void;
   onGenerate: () => void;
   onImprove: () => void;
@@ -175,6 +178,9 @@ export function TopBar({
               onSelect={() => onExport("svg")}
             >
               Export {hasSelection ? "selection as " : ""}SVG
+            </Item>
+            <Item icon={<Grid3x3 size={15} />} onSelect={onBackground}>
+              Background…
             </Item>
             <Item icon={<Keyboard size={15} />} hint="?" onSelect={onShortcuts}>
               Keyboard shortcuts

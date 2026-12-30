@@ -8,14 +8,19 @@ import {
   isOverlayOpen,
   isTypingTarget,
 } from "../../../Component/canvas Logic/keyboard";
+import { isLight } from "@repo/canvas-engine";
 import {
+  DEFAULT_BACKGROUND,
   DEFAULT_STYLE,
+  readBackground,
+  type CanvasBackground,
   type CanvasStyle,
   type DrawingMode,
   type RoomRole,
   type ToolSettings,
 } from "../../../Component/canvas Logic/types";
 import { AiResult, parseAnalysis } from "../../../Component/canvas-ui/AiResult";
+import { BackgroundPanel } from "../../../Component/canvas-ui/BackgroundPanel";
 import {
   CollaboratorCursors,
   useCollaborators,
@@ -89,6 +94,7 @@ export default function CanvasPage({
     eraserSize: 28,
     keepTool: false,
     drawSpeed: 1,
+    background: DEFAULT_BACKGROUND,
   });
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [panel, setPanel] = useState<SidePanel>(null);
@@ -97,6 +103,7 @@ export default function CanvasPage({
   const [keyDialog, setKeyDialog] = useState<{ reason?: string } | null>(null);
   const openedByPlot = useRef(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [solution, setSolution] =
@@ -152,7 +159,11 @@ export default function CanvasPage({
     settingsRef.current = next;
     setSettings(next);
     savePreferences();
-    controls?.refreshCursor();
+    controls?.refreshSettings();
+  };
+  const updateBackground = (change: Partial<CanvasBackground>) => {
+    const background = { ...settingsRef.current.background, ...change };
+    updateSettings({ background });
   };
   const savePreferences = () => {
     try {
@@ -173,7 +184,11 @@ export default function CanvasPage({
     try {
       const saved = JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? "{}");
       styleRef.current = { ...DEFAULT_STYLE, ...saved.style };
-      settingsRef.current = { ...settingsRef.current, ...saved.settings };
+      settingsRef.current = {
+        ...settingsRef.current,
+        ...saved.settings,
+        background: readBackground(saved.settings?.background),
+      };
       setStyle(styleRef.current);
       setSettings(settingsRef.current);
     } catch {
@@ -340,10 +355,15 @@ export default function CanvasPage({
     if (!controls) return;
     try {
       const selectionOnly = !!selection?.count;
+      const { background } = settingsRef.current;
       const blob =
         format === "png"
-          ? await controls.captureImage(selectionOnly)
-          : new Blob([controls.exportSvg(selectionOnly)], {
+          ? await controls.captureImage(
+              selectionOnly,
+              undefined,
+              background.color,
+            )
+          : new Blob([controls.exportSvg(selectionOnly, background.color)], {
               type: "image/svg+xml",
             });
       if (!blob) {
@@ -361,6 +381,7 @@ export default function CanvasPage({
       file.type ? file : new File([file], file.name, { type: "image/svg+xml" }),
     ]);
 
+  const light = isLight(settings.background.color);
   if (failure)
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#0d0d12] px-6 text-center text-zinc-100">
@@ -374,7 +395,10 @@ export default function CanvasPage({
 
   return (
     <TooltipProvider delayDuration={450} skipDelayDuration={300}>
-      <main className="fixed inset-0 select-none overflow-hidden [color-scheme:dark] bg-[#0d0d12] text-zinc-100">
+      <main
+        style={{ backgroundColor: settings.background.color }}
+        className="fixed inset-0 select-none overflow-hidden text-zinc-100 [color-scheme:dark]"
+      >
         <canvas
           ref={canvasRef}
           aria-label="Drawing canvas"
@@ -418,6 +442,7 @@ export default function CanvasPage({
                 "Canvas cleared. Undo brings it back.",
               );
           }}
+          onBackground={() => setBackgroundOpen(true)}
           onShortcuts={() => setShortcutsOpen(true)}
           onGenerate={() => openPanel("generate")}
           onImprove={() => openPanel("improve")}
@@ -431,6 +456,7 @@ export default function CanvasPage({
             style={style}
             selection={selection}
             eraserSize={settings.eraserSize}
+            light={light}
             className={styleOpen ? "" : "max-md:hidden"}
             onStyle={updateStyle}
             onEraserSize={(eraserSize) => updateSettings({ eraserSize })}
@@ -453,6 +479,7 @@ export default function CanvasPage({
           controls={controls}
           readOnly={readOnly}
           showHint={!panel}
+          light={light}
           stylePanelHeight={stylePanelHeight}
         />
 
@@ -507,6 +534,13 @@ export default function CanvasPage({
               />
             )}
           </>
+        )}
+        {backgroundOpen && (
+          <BackgroundPanel
+            background={settings.background}
+            onChange={updateBackground}
+            onClose={() => setBackgroundOpen(false)}
+          />
         )}
         {keyDialog && (
           <AiKeyDialog

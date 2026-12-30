@@ -173,6 +173,7 @@ _Add visuals of canvas, AI solutions, and real-time collab here_
 - **Bring things in:** paste or drop images, SVG files and text. Images are scaled down to at most 1400 px before they are saved.
 - **Plot:** the equation shows as a dotted preview that you can drag into place. **Plot** then draws the curve live for everyone in the room; click or press Esc to skip, and pick a drawing speed from 0.25× to 4×. Click a plot to edit its equation or replay the drawing.
 - **Erase:** the eraser removes whole elements; the scissors cut parts out of strokes and outlines.
+- **Background:** pick dots, a grid or no pattern, and a color, from the menu. It is saved in the browser and only changes your own view and exports.
 
 Press `?` on the canvas for every keyboard shortcut. Viewers can look around, copy and export, but not edit.
 

@@ -100,11 +100,14 @@ export function ViewControls({
   controls,
   readOnly,
   showHint,
+  light,
   stylePanelHeight,
 }: {
   controls: CanvasControls | null;
   readOnly: boolean;
   showHint: boolean;
+  /** Whether the background is a light color. */
+  light: boolean;
   stylePanelHeight: number;
 }) {
   const viewport = useViewport();
@@ -200,7 +203,9 @@ export function ViewControls({
       </div>
       {viewport && !viewport.content && !readOnly && showHint && (
         <div className="pointer-events-none fixed inset-0 z-[5] flex flex-col items-center justify-center gap-1.5 px-6 text-center">
-          <p className="text-lg font-medium text-zinc-300">
+          <p
+            className={`text-lg font-medium ${light ? "text-zinc-700" : "text-zinc-300"}`}
+          >
             This canvas is empty
           </p>
           <p className="max-w-sm text-sm text-zinc-500">

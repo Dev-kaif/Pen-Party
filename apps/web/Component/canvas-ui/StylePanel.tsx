@@ -19,9 +19,13 @@ import type {
   CanvasStyle,
   DrawingMode,
 } from "../canvas Logic/types";
+import { isLight } from "@repo/canvas-engine";
 import { Button, Choices, IconButton } from "./controls";
 
-const COLORS: Array<[string, string]> = [
+/** Color, name, and how it looks when that differs. */
+type Swatch = [color: string, name: string, look?: string];
+
+const COLORS: Swatch[] = [
   ["#ffffff", "White"],
   ["#9ca3af", "Gray"],
   ["#ff6b6b", "Red"],
@@ -30,6 +34,10 @@ const COLORS: Array<[string, string]> = [
   ["#69db7c", "Green"],
   ["#4dabf7", "Blue"],
   ["#b197fc", "Purple"],
+];
+const COLORS_ON_LIGHT: Swatch[] = [
+  ["#ffffff", "Black", "#1e1e24"],
+  ...COLORS.slice(1),
 ];
 const LAYERS = [
   ["back", "Send behind everything", "To back", "⇧⌘[", SendToBack],
@@ -59,7 +67,13 @@ const FILLABLE = [
 ];
 const DASHABLE = [...FILLABLE, "line", "arrow", "polyline", "mathematical"];
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <div role="group" aria-label={title}>
       <p className="mb-1.5 text-xs font-medium text-zinc-400">{title}</p>
@@ -68,17 +82,22 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function ColorRow({
+export function ColorRow({
   value,
   onChange,
   allowNone = false,
+  colors = COLORS,
+  picker = true,
 }: {
   value: string | null | undefined;
   onChange: (color: string | null) => void;
   allowNone?: boolean;
+  colors?: Swatch[];
+  /** Offers any color besides the listed ones. */
+  picker?: boolean;
 }) {
   const known =
-    value === null || COLORS.some(([color]) => color === value?.toLowerCase());
+    value === null || colors.some(([color]) => color === value?.toLowerCase());
   const ring = "ring-2 ring-indigo-400 ring-offset-2 ring-offset-[#17171f]";
   return (
     <div className="grid grid-cols-5 gap-2">
@@ -95,7 +114,7 @@ function ColorRow({
           )}
         />
       )}
-      {COLORS.slice(0, allowNone ? 8 : 9).map(([color, name]) => (
+      {colors.map(([color, name, look = color]) => (
         <button
           key={color}
           type="button"
@@ -103,30 +122,34 @@ function ColorRow({
           title={name}
           aria-pressed={value?.toLowerCase() === color}
           onClick={() => onChange(color)}
-          style={{ backgroundColor: color }}
+          style={{ backgroundColor: look }}
           className={cn(
             "canvas-press size-7 rounded-lg",
+            // Dark swatches need an edge to stand out from the panel.
+            isLight(look) || "border border-white/20",
             value?.toLowerCase() === color && ring,
           )}
         />
       ))}
-      <label
-        title="Custom color"
-        style={!known && value ? { backgroundColor: value } : undefined}
-        className={cn(
-          "canvas-press relative flex size-7 cursor-pointer items-center justify-center rounded-lg border border-white/20 text-zinc-300",
-          !known && value && ring,
-        )}
-      >
-        {(known || !value) && <Pipette size={13} />}
-        <input
-          type="color"
-          aria-label="Custom color"
-          value={/^#[\da-f]{6}$/i.test(value ?? "") ? value! : "#ffffff"}
-          onChange={(event) => onChange(event.target.value)}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-        />
-      </label>
+      {picker && (
+        <label
+          title="Custom color"
+          style={!known && value ? { backgroundColor: value } : undefined}
+          className={cn(
+            "canvas-press relative flex size-7 cursor-pointer items-center justify-center rounded-lg border border-white/20 text-zinc-300",
+            !known && value && ring,
+          )}
+        >
+          {(known || !value) && <Pipette size={13} />}
+          <input
+            type="color"
+            aria-label="Custom color"
+            value={/^#[\da-f]{6}$/i.test(value ?? "") ? value! : "#ffffff"}
+            onChange={(event) => onChange(event.target.value)}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+          />
+        </label>
+      )}
     </div>
   );
 }
@@ -179,12 +202,15 @@ export function StylePanel({
   onStyle,
   onEraserSize,
   onCommand,
+  light,
   onHeight,
 }: {
   mode: DrawingMode;
   style: CanvasStyle;
   selection: SelectionInfo | null;
   eraserSize: number;
+  /** Whether the background is light, which turns the default color dark. */
+  light: boolean;
   className?: string;
   onStyle: (style: Partial<CanvasStyle>) => void;
   onEraserSize: (size: number) => void;
@@ -237,6 +263,7 @@ export function StylePanel({
           {!only(["image"]) && (
             <Section title={only(["text"]) ? "Color" : "Stroke"}>
               <ColorRow
+                colors={light ? COLORS_ON_LIGHT : COLORS}
                 value={shown.strokeColor}
                 onChange={(color) => onStyle({ strokeColor: color! })}
               />
