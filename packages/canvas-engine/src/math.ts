@@ -37,6 +37,37 @@ export function mathematicalSegments(
   return segments;
 }
 
+type PlotFrame = { halfWidth: number; halfHeight: number; step: number };
+const frames = new WeakMap<object, PlotFrame>();
+
+/** How far the axes and grid of a plot reach from its origin, in its units. */
+export function plotFrame(
+  element: Extract<CanvasElement, { type: "mathematical" }>,
+): PlotFrame {
+  const known = frames.get(element.definition);
+  if (known) return known;
+  const { domain, settings } = element.definition;
+  const least = Math.min(100, Math.max(5, (domain[1] - domain[0]) / 2));
+  const scale = settings.scale ?? 30;
+  let x = 0;
+  let y = 0;
+  for (const point of mathematicalSegments(element).flat()) {
+    x = Math.max(x, Math.abs(point.x - element.x) / scale);
+    y = Math.max(y, Math.abs(point.y - element.y) / scale);
+  }
+  // Around the whole curve, unless it shoots up like a tangent does.
+  const reach = (size: number) => Math.max(least, Math.min(size, least * 4));
+  const width = reach(x);
+  const height = reach(y);
+  const step =
+    [1, 2, 5, 10, 20].find((size) => Math.max(width, height) / size <= 12) ??
+    50;
+  const whole = (size: number) => Math.ceil(size / step - 1e-6) * step;
+  const frame = { halfWidth: whole(width), halfHeight: whole(height), step };
+  frames.set(element.definition, frame);
+  return frame;
+}
+
 export function mathematicalPathCommands(
   element: Extract<CanvasElement, { type: "mathematical" }>,
 ): PathCommand[] {

@@ -11,7 +11,7 @@ import {
   unionBounds,
 } from "./geometry.js";
 import { fontOf, measureText } from "./text.js";
-import { mathematicalSegments } from "./math.js";
+import { mathematicalSegments, plotFrame } from "./math.js";
 import { arrowHead } from "./arrow.js";
 import { controlOf } from "./curve.js";
 import {
@@ -486,31 +486,35 @@ export class CanvasRenderer {
   ) {
     const { grid, axes, scale: unit = 30 } = e.definition.settings;
     if ((!grid && !axes) || progress <= 0) return;
-    const [low, high] = e.definition.domain;
-    const extent =
-      Math.min(100, Math.max(5, (high - low) / 2)) * unit * progress;
+    const frame = plotFrame(e);
+    const step = frame.step * unit * progress;
+    const width = frame.halfWidth * unit * progress;
+    const height = frame.halfHeight * unit * progress;
     ctx.save();
     ctx.setLineDash([]);
     ctx.lineWidth = 0.5 / Math.max(0.01, ctx.getTransform().a);
     if (grid) {
       ctx.strokeStyle = "rgba(180, 190, 210, 0.18)";
       ctx.beginPath();
-      for (let i = -10; i <= 10; i++) {
-        const p = i * unit * progress;
-        ctx.moveTo(e.x + p, e.y - extent);
-        ctx.lineTo(e.x + p, e.y + extent);
-        ctx.moveTo(e.x - extent, e.y + p);
-        ctx.lineTo(e.x + extent, e.y + p);
+      const columns = frame.halfWidth / frame.step;
+      for (let i = -columns; i <= columns; i++) {
+        ctx.moveTo(e.x + i * step, e.y - height);
+        ctx.lineTo(e.x + i * step, e.y + height);
+      }
+      const rows = frame.halfHeight / frame.step;
+      for (let i = -rows; i <= rows; i++) {
+        ctx.moveTo(e.x - width, e.y + i * step);
+        ctx.lineTo(e.x + width, e.y + i * step);
       }
       ctx.stroke();
     }
     if (axes) {
       ctx.strokeStyle = "rgba(210, 220, 240, 0.55)";
       ctx.beginPath();
-      ctx.moveTo(e.x - extent, e.y);
-      ctx.lineTo(e.x + extent, e.y);
-      ctx.moveTo(e.x, e.y - extent);
-      ctx.lineTo(e.x, e.y + extent);
+      ctx.moveTo(e.x - width, e.y);
+      ctx.lineTo(e.x + width, e.y);
+      ctx.moveTo(e.x, e.y - height);
+      ctx.lineTo(e.x, e.y + height);
       ctx.stroke();
     }
     ctx.restore();
