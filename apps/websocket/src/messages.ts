@@ -1,12 +1,12 @@
 import { WebSocketMessageSchema } from "@repo/common/schemas";
-import { client, joinPublicRoom, type RoomRole } from "@repo/db/access";
+import { client, roomRoleForUser, type RoomRole } from "@repo/db/access";
 import {
   getCanvasSync,
   persistCanvasMutations,
   type CanvasMutation,
 } from "@repo/db/canvas";
 import type { Connection, RoomMembership } from "./rooms.js";
-import { broadcast } from "./broadcast.js";
+import { broadcast, denyAccess } from "./broadcast.js";
 import type { RawData } from "ws";
 
 type RawQueryTransaction = {
@@ -179,13 +179,9 @@ export async function handleMessage(
   const message = result.data;
 
   if (message.type === "join_room") {
-    const role = await joinPublicRoom(message.roomId, connection.userId);
+    const role = await roomRoleForUser(message.roomId, connection.userId);
     if (!role) {
-      memberships.leave(connection, message.roomId);
-      send(connection.socket, {
-        type: "room:access-denied",
-        roomId: message.roomId,
-      });
+      denyAccess(memberships, connection, message.roomId);
       return;
     }
     // The socket may have closed while the database was answering.
@@ -235,7 +231,7 @@ export async function handleMessage(
     const roles = await currentRoomRoles(message.roomId, activeUserIds);
     const role = roles.get(connection.userId);
     if (!role) {
-      memberships.leave(connection, message.roomId);
+      denyAccess(memberships, connection, message.roomId);
       return;
     }
     connection.roles.set(message.roomId, role);
@@ -266,7 +262,7 @@ export async function handleMessage(
     );
     const role = roles.get(connection.userId);
     if (!role) {
-      memberships.leave(connection, message.roomId);
+      denyAccess(memberships, connection, message.roomId);
       return;
     }
     connection.roles.set(message.roomId, role);
@@ -313,7 +309,7 @@ export async function handleMessage(
     const roles = await currentRoomRoles(message.roomId, activeUserIds);
     const role = roles.get(connection.userId);
     if (!role) {
-      memberships.leave(connection, message.roomId);
+      denyAccess(memberships, connection, message.roomId);
       return;
     }
     connection.roles.set(message.roomId, role);
@@ -355,7 +351,7 @@ export async function handleMessage(
       legacyMessage: message.message,
     });
     if (!persisted.allowed) {
-      if (!persisted.role) memberships.leave(connection, message.roomId);
+      if (!persisted.role) denyAccess(memberships, connection, message.roomId);
       return;
     }
     connection.roles.set(message.roomId, persisted.role!);
@@ -405,7 +401,7 @@ export async function handleMessage(
       message.type === "canvas:batch" ? message.expectedRevision : undefined,
   });
   if (!persisted.allowed) {
-    if (!persisted.role) memberships.leave(connection, message.roomId);
+    if (!persisted.role) denyAccess(memberships, connection, message.roomId);
     send(connection.socket, {
       type: "canvas:ack",
       roomId: message.roomId,

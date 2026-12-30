@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 
@@ -16,7 +17,6 @@ globalForPrisma.prisma = client;
 export const disconnectDatabase = () => client.$disconnect();
 
 export type RoomRole = "OWNER" | "EDITOR" | "VIEWER";
-export type RoomVisibility = "PUBLIC" | "PRIVATE";
 
 export async function roomRoleForUser(roomId: number, userId: number) {
   const membership = await client.roomMember.findUnique({
@@ -26,25 +26,36 @@ export async function roomRoleForUser(roomId: number, userId: number) {
   return membership?.role ?? null;
 }
 
-/** Public rooms are joinable by signed-in users; private rooms require membership. */
-export async function joinPublicRoom(roomId: number, userId: number) {
+/** Without I, L, O and U, as in `JoinCodeSchema`: they are easily misread. */
+const JOIN_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/** A random code out of 32^8, about a trillion, so a repeat is not expected. */
+export function createJoinCode() {
+  return Array.from(
+    { length: 8 },
+    () => JOIN_CODE_ALPHABET[randomInt(JOIN_CODE_ALPHABET.length)],
+  ).join("");
+}
+
+/** Makes the user a member of the room with this code, if there is one. */
+export async function joinRoomWithCode(joinCode: string, userId: number) {
   return client.$transaction(async (tx) => {
-    const rows = await tx.$queryRawUnsafe<
-      Array<{ visibility: RoomVisibility }>
-    >('SELECT "visibility" FROM "Room" WHERE "id" = $1 FOR SHARE', roomId);
-    const room = rows[0];
+    // Locked, so that a code being replaced right now cannot be used anymore.
+    const [room] = await tx.$queryRaw<
+      Array<{ id: number; name: string; joinRole: RoomRole }>
+    >`SELECT "id", "name", "joinRole"::text FROM "Room" WHERE "joinCode" = ${joinCode} FOR SHARE`;
     if (!room) return null;
-    const existing = await tx.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
+    // People who are in already keep what they may do. Skipping duplicates also
+    // covers the same person joining twice at once.
+    await tx.roomMember.createMany({
+      data: { roomId: room.id, userId, role: room.joinRole },
+      skipDuplicates: true,
+    });
+    const { role } = await tx.roomMember.findUniqueOrThrow({
+      where: { roomId_userId: { roomId: room.id, userId } },
       select: { role: true },
     });
-    if (existing) return existing.role;
-    if (room.visibility !== "PUBLIC") return null;
-    const membership = await tx.roomMember.create({
-      data: { roomId, userId, role: "EDITOR" },
-      select: { role: true },
-    });
-    return membership.role;
+    return { id: room.id, name: room.name, role };
   });
 }
 

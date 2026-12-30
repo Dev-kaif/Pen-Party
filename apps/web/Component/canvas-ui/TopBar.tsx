@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   ArrowLeft,
   Check,
@@ -68,6 +68,8 @@ export function TopBar({
   onImport,
   onExport,
   onClear,
+  shareOpen,
+  onShare,
   onBackground,
   onShortcuts,
   onGenerate,
@@ -93,6 +95,8 @@ export function TopBar({
   onImport: (file: File) => void;
   onExport: (format: "png" | "svg") => void;
   onClear: () => void;
+  shareOpen: boolean;
+  onShare: () => void;
   onBackground: () => void;
   onShortcuts: () => void;
   onGenerate: () => void;
@@ -103,7 +107,6 @@ export function TopBar({
   onStylePanel: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
   const status = !connected
     ? pending
       ? `Offline, ${pending} unsaved`
@@ -111,15 +114,6 @@ export function TopBar({
     : pending
       ? "Saving…"
       : "Saved";
-  const share = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      window.prompt("Copy this link", window.location.href);
-    }
-  };
   const marker = (name: AiTask) =>
     aiTask === name ? (
       <LoaderCircle
@@ -264,12 +258,17 @@ export function TopBar({
             <Palette size={16} />
           </IconButton>
         )}
-        <Button className="max-sm:w-8 max-sm:px-0" onClick={share}>
-          {copied ? <Check size={14} /> : <Link2 size={14} />}
-          <span className="max-sm:sr-only">
-            {copied ? "Link copied" : "Share"}
-          </span>
-        </Button>
+        {!readOnly && (
+          <Button
+            className="max-sm:w-8 max-sm:px-0"
+            disabled={!ready}
+            aria-expanded={shareOpen}
+            onClick={onShare}
+          >
+            <Link2 size={14} />
+            <span className="max-sm:sr-only">Share</span>
+          </Button>
+        )}
         <Dropdown.Root modal={false}>
           <Dropdown.Trigger asChild>
             <Button tone="primary" disabled={!ready}>

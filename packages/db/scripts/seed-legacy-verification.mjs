@@ -1,4 +1,4 @@
-import { client as prisma } from "../dist/index.js";
+import { client as prisma, createJoinCode } from "../dist/index.js";
 
 const suffix = Date.now();
 try {
@@ -11,7 +11,11 @@ try {
     },
   });
   const room = await prisma.room.create({
-    data: { slug: `legacy-room-${suffix}`, adminId: user.id },
+    data: {
+      name: `legacy-room-${suffix}`,
+      joinCode: createJoinCode(),
+      adminId: user.id,
+    },
   });
   const drawings = [
     {

@@ -316,7 +316,22 @@ export const SigninSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
 });
-export const RoomSchema = z.object({ roomName: z.string().min(3).max(30) });
+export const RoomSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+});
+
+/** The code of a room, the way people type it: any case, dashes, O for 0. */
+export const JoinCodeSchema = z
+  .string()
+  .max(40)
+  .transform((value) =>
+    value
+      .toUpperCase()
+      .replace(/[\s-]/g, "")
+      .replace(/O/g, "0")
+      .replace(/[IL]/g, "1"),
+  )
+  .pipe(z.string().regex(/^[0-9A-HJKMNP-TV-Z]{8}$/));
 const socketPayload = z.union([
   z.string().min(1).max(100_000),
   z.record(z.string(), z.unknown()),

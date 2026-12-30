@@ -16,7 +16,6 @@ import {
   type CanvasBackground,
   type CanvasStyle,
   type DrawingMode,
-  type RoomRole,
   type ToolSettings,
 } from "../../../Component/canvas Logic/types";
 import { AiResult, parseAnalysis } from "../../../Component/canvas-ui/AiResult";
@@ -26,7 +25,6 @@ import {
   useCollaborators,
 } from "../../../Component/canvas-ui/Collaborators";
 import {
-  Button,
   TooltipProvider,
   StatusBar,
 } from "../../../Component/canvas-ui/controls";
@@ -53,13 +51,14 @@ import { StylePanel } from "../../../Component/canvas-ui/StylePanel";
 import { Toolbar } from "../../../Component/canvas-ui/Toolbar";
 import { TopBar } from "../../../Component/canvas-ui/TopBar";
 import { ViewControls } from "../../../Component/canvas-ui/ViewControls";
-import { BACKEND_URL } from "../../../Component/Config";
 import { getUserId } from "../../../Component/auth/session";
 import axios, { isSignedOutError } from "../../../Component/axios";
 import { useNotification } from "../../../Component/notification/notification";
+import { getRoom, type Room } from "../../../Component/rooms/api";
+import { JoinScreen } from "../../../Component/rooms/JoinScreen";
+import { SharePanel } from "../../../Component/rooms/SharePanel";
 import useSocket from "../../../Component/socket/useSocket";
 
-type Room = { id: number; slug: string; role: RoomRole };
 type SidePanel = "math" | "generate" | "improve" | "solution" | null;
 
 const PREFERENCES_KEY = "sketchwiz:tools";
@@ -76,9 +75,9 @@ function download(blob: Blob, name: string) {
 export default function CanvasPage({
   params,
 }: {
-  params: Promise<{ slug: string }>;
+  params: Promise<{ roomId: string }>;
 }) {
-  const { slug } = use(params);
+  const { roomId } = use(params);
   const router = useRouter();
   const socket = useSocket();
   const { addNotification } = useNotification();
@@ -109,6 +108,7 @@ export default function CanvasPage({
   const openedByPlot = useRef(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [solution, setSolution] =
@@ -152,7 +152,7 @@ export default function CanvasPage({
   useCanvasEvent("context-menu", setMenu);
   useCanvasEvent("error", (message) => addNotification("error", message));
   useCanvasEvent("access-denied", () =>
-    setFailure("You no longer have access to this canvas."),
+    setFailure("You are no longer a member of this canvas."),
   );
 
   const updateStyle = (change: Partial<CanvasStyle>) => {
@@ -212,15 +212,8 @@ export default function CanvasPage({
     let attempt = 0;
     const open = async () => {
       try {
-        const { data } = await axios.get(
-          `${BACKEND_URL}/api/room/slug/${encodeURIComponent(slug)}`,
-        );
+        const found = await getRoom(roomId);
         if (stopped) return;
-        const found: Room = {
-          id: data.room.id,
-          slug: data.room.slug,
-          role: data.role,
-        };
         setRoom(found);
         const created = await initDraw(canvasRef.current!, {
           modeRef,
@@ -244,9 +237,10 @@ export default function CanvasPage({
           ? error.response?.status
           : undefined;
         if (isSignedOutError(error)) return;
-        if (status === 404 || status === 403) {
+        // 400 is an address that is no room at all, such as an old link.
+        if (status === 400 || status === 403 || status === 404) {
           setFailure(
-            "This canvas does not exist, or you do not have access to it.",
+            "Ask someone in the room for its code, or for an invite link.",
           );
           return;
         }
@@ -265,7 +259,7 @@ export default function CanvasPage({
       current?.cleanup();
       setControls(null);
     };
-  }, [slug, addNotification]);
+  }, [roomId, addNotification]);
 
   useEffect(() => {
     socketRef.current = socket;
@@ -384,7 +378,7 @@ export default function CanvasPage({
         addNotification("info", "There is nothing to export yet.");
         return;
       }
-      download(blob, `${slug}.${format}`);
+      download(blob, `${room?.name ?? "canvas"}.${format}`);
     } catch (error) {
       addNotification("error", apiErrorMessage(error, "The export failed."));
     }
@@ -398,13 +392,10 @@ export default function CanvasPage({
   const light = isLight(settings.background.color);
   if (failure)
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#0d0d12] px-6 text-center text-zinc-100">
-        <h1 className="text-xl font-semibold">Canvas unavailable</h1>
-        <p className="max-w-sm text-sm text-zinc-400">{failure}</p>
-        <Button tone="primary" onClick={() => router.push("/Dashboard")}>
-          Back to your canvases
-        </Button>
-      </main>
+      <JoinScreen
+        title="You don't have access to this canvas"
+        message={failure}
+      />
     );
 
   return (
@@ -428,7 +419,7 @@ export default function CanvasPage({
           </p>
         )}
         <TopBar
-          title={room?.slug ?? slug}
+          title={room?.name ?? ""}
           connected={connection.connection === "connected"}
           pending={connection.pending}
           readOnly={readOnly}
@@ -457,6 +448,8 @@ export default function CanvasPage({
                 "Canvas cleared. Undo brings it back.",
               );
           }}
+          shareOpen={shareOpen}
+          onShare={() => setShareOpen((open) => !open)}
           onBackground={() => setBackgroundOpen(true)}
           onShortcuts={() => setShortcutsOpen(true)}
           onGenerate={() => openPanel("generate")}
@@ -504,6 +497,9 @@ export default function CanvasPage({
 
         {controls && room && (
           <>
+            {shareOpen && (
+              <SharePanel room={room} onClose={() => setShareOpen(false)} />
+            )}
             {panel === "math" && (
               <MathPanel
                 controls={controls}

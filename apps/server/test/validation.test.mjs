@@ -20,7 +20,7 @@ test("shared request schemas accept valid signup and room inputs", () => {
     }).success,
     true,
   );
-  assert.equal(RoomSchema.safeParse({ roomName: "my-room" }).success, true);
+  assert.equal(RoomSchema.safeParse({ name: "my-room" }).success, true);
 });
 
 test("shared request schemas reject invalid inputs", () => {
@@ -33,7 +33,7 @@ test("shared request schemas reject invalid inputs", () => {
     }).success,
     false,
   );
-  assert.equal(RoomSchema.safeParse({ roomName: "x" }).success, false);
+  assert.equal(RoomSchema.safeParse({ name: "  " }).success, false);
 });
 
 test("HTTP error middleware returns safe application and internal error responses", () => {
@@ -60,7 +60,12 @@ test("HTTP error middleware returns safe application and internal error response
     message: "Room not found",
     code: "ROOM_NOT_FOUND",
   });
-  errorHandler(new Error("private stack detail"), {}, response, () => {});
+  errorHandler(
+    new Error("private stack detail"),
+    { method: "GET", originalUrl: "/api/rooms" },
+    response,
+    () => {},
+  );
   assert.equal(response.statusCode, 500);
   assert.deepEqual(response.body, { message: "Internal server error" });
 });

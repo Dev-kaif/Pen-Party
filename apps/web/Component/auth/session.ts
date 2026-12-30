@@ -121,7 +121,7 @@ export function useToken(): string | null | undefined {
   );
 }
 
-const PROTECTED = /^\/(Dashboard|canvas)(\/|$)/;
+const PROTECTED = /^\/(Dashboard|canvas|join)(\/|$)/;
 
 export function isProtected(path: string) {
   return PROTECTED.test(path);

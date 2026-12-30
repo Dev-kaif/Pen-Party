@@ -13,7 +13,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 ## 🚀 Features
 
 - 🔁 **Real-Time Collaboration**
-  Join or create rooms using unique room names and collaborate with others. All drawings and interactions are **instantly synced** across all clients in the room using WebSockets.
+  Create a room, share its code or invite link, and collaborate with others. All drawings and interactions are **instantly synced** across all clients in the room using WebSockets.
 
 - ✏️ **Infinite Canvas**
   A seamless, Excalidraw-style infinite canvas for freehand drawing, writing, and more.
@@ -25,7 +25,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 
 - 🏠 **Room-Based Architecture**
 
-  - Create, join, or delete uniquely named rooms.
+  - Create, rename, or delete rooms. Only people with the room's code can join.
   - Each room stores its own canvas state and persists data, allowing users to pick up where they left off.
 
 - 💾 **Persistent Drawing Storage**
@@ -59,7 +59,7 @@ SketchWiz is a real-time, AI-enhanced collaborative canvas built using cutting-e
 ## 🔗 How It Works
 
 1. **Create/Join Room:**
-   Navigate to the app, enter a room name to create or join an existing one.
+   Create a room with any name, or join one with the code or invite link someone shared with you.
 
 2. **Collaborate in Real-Time:**
    All participants see the canvas updates live.
@@ -281,57 +281,46 @@ The API validates input, looks up the user by email, compares the password with 
 
 #### `POST /api/room` (protected)
 
-Creates a room owned by the authenticated user. The request body is `{ "roomName": "my-room" }`; room names must be 3–30 characters. The authenticated user ID becomes `adminId`; an OWNER membership and empty canvas are created with the room.
+Creates a room owned by the authenticated user. The request body is `{ "name": "Physics" }`; names have 1–50 characters and do not have to be unique. An OWNER membership, an empty canvas, and a random join code are created with the room.
 
-- `200`: `{ "message": "Joined room", "room": { ... } }` (the implementation creates a room despite the message saying “Joined”).
+- `201`: `{ "room": { "id", "name", "createdAt", "role" } }`
 - `400`: invalid room name.
-- `403`: duplicate room slug.
 - `401`: missing, invalid, or expired token.
 
 #### `GET /api/rooms` (protected)
 
-Lists rooms owned by or joined by the authenticated user.
+Lists the rooms the authenticated user is a member of, with their role in each, as `{ "rooms": [ ... ] }`.
+
+#### Joining a room (protected)
+
+Knowing a room's name or address gives no access. People join with its code, which has eight characters without I, L, O and U. Case, spaces and dashes are ignored.
+
+- `POST /api/room/join` with `{ "code": "K7PM-4XQD" }` returns `{ "room": { "id", "name", "role" } }`. Unknown codes return `404`, and each user has 10 attempts a minute before `429`.
+- The web page `/join/:code` does the same for invite links, after logging in.
 
 #### Room access and membership (protected)
 
-Rooms have `OWNER`, `EDITOR`, and `VIEWER` memberships. Owners can change visibility, add existing users by ID as editors/viewers, remove non-owner members, clear a room, and delete a room. Editors can read and draw. Viewers can read and receive room updates but cannot submit drawing mutations. Private room lookups return `404` for nonmembers so room existence is not revealed.
+Rooms have `OWNER`, `EDITOR`, and `VIEWER` memberships. Editors can read and draw. Viewers can read and receive room updates but cannot submit drawing mutations. Lookups return `404` for nonmembers so room existence is not revealed.
 
-New rooms are public to authenticated SketchWiz users for compatibility with the current share-by-slug client flow. The first authenticated request to a public room's slug creates an editor membership; no anonymous room access is granted. Owners can make a room private with:
-
-```http
-PATCH /api/room/:roomId/visibility
-Content-Type: application/json
-Authorization: Bearer <token>
-
-{ "visibility": "PRIVATE" }
-```
-
-Add an existing user with `POST /api/room/:roomId/members` and `{ "userId": 123, "role": "VIEWER" }`. Remove a non-owner with `DELETE /api/room/:roomId/members/:userId`. The existing frontend contract remains unchanged; room IDs/slugs that the old API exposed to every signed-in user are now protected by membership and visibility.
+| Route                                      | Who            | What it does                                                                   |
+| ------------------------------------------ | -------------- | ------------------------------------------------------------------------------ |
+| `GET /api/room/:roomId/details`            | Members        | The room's name and the caller's role                                          |
+| `PATCH /api/room/:roomId`                  | Owner          | Changes `name`, or `joinRole` (`EDITOR` or `VIEWER`) for people who join later |
+| `GET /api/room/:roomId/invite`             | Owner, editor  | The code and the role it gives                                                 |
+| `POST /api/room/:roomId/invite/reset`      | Owner          | Replaces the code. The old code and links stop working; members stay           |
+| `GET /api/room/:roomId/members`            | Owner          | Lists members and their roles                                                  |
+| `POST /api/room/:roomId/members`           | Owner          | Adds a user or changes a role: `{ "userId": 123, "role": "VIEWER" }`           |
+| `DELETE /api/room/:roomId/members/:userId` | Owner, or self | Removes someone, or leaves the room. The owner cannot leave                    |
 
 #### AI routes (protected)
 
 `POST /api/analyze/ai` returns `{ "analysisResult": [...] }`; `POST /api/improve/ai` returns generated image bytes with an image content type. Both require an authenticated user and a PNG, JPEG, or WebP `image` upload up to 10 MiB. If a multipart `roomId` is supplied, it must be a room member. Calls have a per-user request limit, concurrency ceiling, and 60-second provider timeout. Current frontend calls omit `roomId`, so these calls are authenticated and rate-limited but cannot be associated with a specific room.
-
-Lists rooms whose `adminId` matches the authenticated user. This is not a list of every room the user may have joined.
-
-- `200`: `{ "rooms": [ ... ] }`
-- `500`: database errors return a safe generic error response.
-- `401`: missing, invalid, or expired token.
 
 #### `GET /api/room/:roomId` (protected)
 
 Returns up to 2,000 persisted chat rows in ID order for the numeric room ID as `{ "messages": [ ... ] }`. The caller must be an owner, editor, or viewer member.
 
 - `200`: `{ "messages": [ ... ] }`
-- `500`: database errors return a safe generic error response.
-- `401`: missing, invalid, or expired token.
-
-#### `GET /api/room/slug/:slug` (protected)
-
-Looks up one room by its slug and returns `{ "room": room }`. Existing members can access private rooms; authenticated users can join public rooms as editors.
-
-- `200`: `{ "room": room }`.
-- `404`: room does not exist or is private to another user.
 - `500`: database errors return a safe generic error response.
 - `401`: missing, invalid, or expired token.
 
@@ -342,7 +331,7 @@ Deletes all chat rows for a room and then deletes the room in a Prisma transacti
 - `200`: success message and deleted `room` object.
 - `500`: deletion or database error.
 - `401`: missing, invalid, or expired token.
-- `403` or `404`: caller is not the room owner or the room is private to another user.
+- `403` or `404`: caller is not the room owner or not a member.
 
 #### `DELETE /api/room/delete/content/:roomId` (protected)
 
@@ -351,7 +340,7 @@ Deletes chat, canvas element, operation, and snapshot rows for the specified roo
 - `200`: `{ "message": "Content deleted successfully.", "response": { ...deleteMany count... } }`
 - `500`: deletion or database error.
 - `401`: missing, invalid, or expired token.
-- `403` or `404`: caller is not the room owner or the room is private to another user.
+- `403` or `404`: caller is not the room owner or not a member.
 
 #### `POST /api/analyze/ai` (protected multipart image upload)
 
@@ -383,7 +372,7 @@ Client message types:
 
 | Type         | Required fields     | Behavior                                                                                                                                                                                                                      |
 | ------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `join_room`  | `roomId` number     | Adds this connection to the in-memory room only after database membership or public-room access is confirmed.                                                                                                                 |
+| `join_room`  | `roomId` number     | Adds this connection to the in-memory room only after database membership is confirmed.                                                                                                                                       |
 | `leave_room` | `roomId` number     | Removes this connection from that room.                                                                                                                                                                                       |
 | `chat`       | `roomId`, `message` | Owner/editor role is checked and locked in the persistence transaction. It stores the legacy chat row and, for supported shapes, updates canvas state and creates an operation record; then it broadcasts to current members. |
 | `ai`         | `roomId`, `message` | Requires current membership, then broadcasts `{ type, message, roomId }` to active room members, including the sender. It does not persist the message.                                                                       |
@@ -408,7 +397,7 @@ Remaining concerns:
 
 - The per-minute and simultaneous AI limits are in-memory and per process. The daily limit is shared through PostgreSQL.
 - WebSocket tokens remain in the query string to preserve the existing client contract. Ensure any external proxy/access logging omits query strings.
-- Existing legacy rooms remain private until their owner shares them or adds members. Owners can still use public visibility to preserve authenticated share-by-slug behavior.
+- The limit on join attempts is in-memory and per process.
 - Cloudflare model capabilities vary. Image analysis and screenshot context require a vision-capable configured model; JSON-mode constraints are enabled only for models documented to support them, with server validation always applied.
 
 ### Batch 01 architecture update
@@ -482,8 +471,8 @@ Rollback: stop the new app version and restore the pre-migration database backup
 
 #### Query and performance notes
 
-- Room listing is filtered by `adminId`, which is already unique owner lookup access; membership uses a unique `(roomId,userId)` constraint and `(userId,roomId)` index.
-- Room slug has an existing unique index; chat history lookup uses `roomId`, and now requests rows in ID order with a bounded page of 2,000 rows. The legacy API does not yet expose a cursor, so very large history needs a follow-up compatible paging contract.
+- Room listing goes through memberships, which use a unique `(roomId,userId)` constraint and `(userId,roomId)` index.
+- Join codes have a unique index; chat history lookup uses `roomId`, and now requests rows in ID order with a bounded page of 2,000 rows. The legacy API does not yet expose a cursor, so very large history needs a follow-up compatible paging contract.
 - Canvas state has a unique room key; element, operation, and snapshot access are indexed by canvas and revision/time. Operation IDs are unique for duplicate prevention.
 - Image uploads are held in memory and limited to 10 MiB. AI requests are synchronous from the HTTP caller's perspective and can consume substantial memory/latency. Large-scale jobs/queues are not introduced.
 - WebSocket connection membership uses room-indexed sets. Each drawing event performs one indexed membership query for the sender and current recipients, down from separate sender and fan-out queries. The fan-out query is not repeated per recipient. This still adds one database membership query to each event; no performance gain is claimed or measured here.
@@ -492,13 +481,12 @@ Rollback: stop the new app version and restore the pre-migration database backup
 #### Batch 02 security implementation
 
 - HTTP and WebSocket services now use one shared HS256 token verifier. New JWTs expire after seven days. Previous tokens without `exp` are accepted only until seven days after their `iat`.
-- HTTP room history, slug lookup, clearing, deletion, membership changes, and visibility changes enforce room access and role checks. Public rooms require authentication and create a membership on first slug access. Private rooms hide existence from nonmembers.
-- WebSocket joins verify a room membership or public-room eligibility. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
+- HTTP room history, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
+- WebSocket joins verify a room membership. People who are removed while connected are told so at the next event in the room. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Production startup rejects wildcard CORS configuration.
-- Existing migrations already contain `RoomMember` and `Room.visibility`; this batch adds no schema migration and does not alter production data.
 
-The access control change intentionally tightens the old behavior: preexisting rooms have `PRIVATE` visibility and only their migrated members can access them. Owners can change visibility or add members through the endpoints above. This is a server-side authorization change; frontend routes and WebSocket message names are unchanged.
+The `room_codes` migration turns `Room.slug` into a plain `name`, gives every existing room a code, and removes `Room.visibility`. Members keep their access; links with a room name stop working.
 
 ### Running backend packages locally
 

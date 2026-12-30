@@ -39,15 +39,19 @@ model AiUsage {
 }
 
 model Room {
-  id         Int            @id @default(autoincrement())
-  slug       String         @unique
-  createdAt  DateTime       @default(now())
-  adminId    Int
-  visibility RoomVisibility @default(PRIVATE)
-  admin      User           @relation(fields: [adminId], references: [id])
-  Chat       Chat[]
-  members    RoomMember[]
-  canvas     Canvas?
+  id        Int          @id @default(autoincrement())
+  /// A label. Different rooms can have the same one.
+  name      String
+  createdAt DateTime     @default(now())
+  adminId   Int
+  /// Lets people in. Only owners and editors may see it.
+  joinCode  String       @unique
+  /// What people become when they join with the code.
+  joinRole  RoomRole     @default(EDITOR)
+  admin     User         @relation(fields: [adminId], references: [id])
+  Chat      Chat[]
+  members   RoomMember[]
+  canvas    Canvas?
 }
 
 model Chat {
@@ -65,11 +69,6 @@ enum RoomRole {
   OWNER
   EDITOR
   VIEWER
-}
-
-enum RoomVisibility {
-  PRIVATE
-  PUBLIC
 }
 
 model RoomMember {

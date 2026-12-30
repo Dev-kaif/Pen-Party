@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { client as prisma } from "../dist/index.js";
+import { client as prisma, createJoinCode } from "../dist/index.js";
 
 const execFileAsync = promisify(execFile);
 let user;
@@ -20,7 +20,8 @@ before(async () => {
   });
   room = await prisma.room.create({
     data: {
-      slug: `migration-${Date.now()}`,
+      name: "Migration fixture",
+      joinCode: createJoinCode(),
       adminId: user.id,
       members: { create: { userId: user.id, role: "OWNER" } },
       canvas: { create: {} },

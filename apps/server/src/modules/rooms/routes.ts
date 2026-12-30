@@ -1,14 +1,25 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { client, joinPublicRoom, roomRoleForUser } from "@repo/db/access";
+import {
+  client,
+  createJoinCode,
+  joinRoomWithCode,
+  roomRoleForUser,
+  type RoomRole,
+} from "@repo/db/access";
+import { FixedWindowLimiter } from "@repo/backend/config";
 import { getCanvasSync } from "@repo/db/canvas";
-import { RoomSchema } from "@repo/common/schemas";
+import { JoinCodeSchema, RoomSchema } from "@repo/common/schemas";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
 
 const router: ExpressRouter = Router();
 router.use(auth);
+
+const MEMBERS: RoomRole[] = ["OWNER", "EDITOR", "VIEWER"];
+/** What every member may know about a room. The code is not part of it. */
+const roomFields = { id: true, name: true, createdAt: true } as const;
 
 function roomIdFrom(value: string) {
   const id = Number(value);
@@ -20,7 +31,7 @@ function roomIdFrom(value: string) {
 async function requireRole(
   roomId: number,
   userId: number,
-  allowed: Array<"OWNER" | "EDITOR" | "VIEWER">,
+  allowed: RoomRole[],
 ) {
   const role = await roomRoleForUser(roomId, userId);
   if (!role) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
@@ -46,53 +57,149 @@ router.post("/room", async (req, res, next) => {
     const room = await client.room.create({
       data: {
         adminId: userId,
-        slug: input.data.roomName,
-        visibility: "PUBLIC",
+        name: input.data.name,
+        joinCode: createJoinCode(),
         members: { create: { userId, role: "OWNER" } },
         canvas: { create: {} },
       },
+      select: roomFields,
     });
-    res.status(200).json({ message: "Joined room", room });
+    res.status(201).json({ room: { ...room, role: "OWNER" } });
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
-      res.status(403).json({ message: "Room ALready exist" });
-      return;
-    }
     next(error);
   }
 });
 
 router.get("/rooms", async (req, res, next) => {
   try {
-    const rooms = await client.room.findMany({
-      where: {
-        OR: [
-          { adminId: req.user!.id },
-          { members: { some: { userId: req.user!.id } } },
-        ],
-      },
-      orderBy: { createdAt: "desc" },
+    const memberships = await client.roomMember.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { room: { createdAt: "desc" } },
+      select: { role: true, room: { select: roomFields } },
     });
-    res.json({ rooms });
+    res.json({
+      rooms: memberships.map(({ role, room }) => ({ ...room, role })),
+    });
   } catch (error) {
     next(error);
   }
 });
 
-router.get("/room/slug/:slug", async (req, res, next) => {
+// Slows down guessing. A person needs a few attempts at most.
+const joinLimiter = new FixedWindowLimiter(10, 60_000);
+
+router.post("/room/join", async (req, res, next) => {
   try {
-    const room = await client.room.findUnique({
-      where: { slug: req.params.slug },
+    const attempt = joinLimiter.consume(String(req.user!.id));
+    if (!attempt.allowed) {
+      res.setHeader(
+        "Retry-After",
+        String(Math.ceil(attempt.retryAfterMs / 1000)),
+      );
+      throw new AppError(
+        429,
+        "Too many attempts. Wait a minute and try again.",
+        "TOO_MANY_ATTEMPTS",
+      );
+    }
+    const code = JoinCodeSchema.safeParse(req.body?.code);
+    const room = code.success
+      ? await joinRoomWithCode(code.data, req.user!.id)
+      : null;
+    if (!room)
+      throw new AppError(
+        404,
+        "No room has this code. Check it, or ask for a new one.",
+        "INVALID_CODE",
+      );
+    res.json({ room });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/room/:roomId/details", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    const role = await requireRole(roomId, req.user!.id, MEMBERS);
+    const room = await client.room.findUniqueOrThrow({
+      where: { id: roomId },
+      select: roomFields,
     });
-    if (!room) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
-    const role = await joinPublicRoom(room.id, req.user!.id);
-    if (!role) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
-    res.json({ room, role });
+    res.json({ room: { ...room, role } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/room/:roomId", async (req, res, next) => {
+  const input = RoomSchema.extend({ joinRole: z.enum(["EDITOR", "VIEWER"]) })
+    .partial()
+    .safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: "Use a name of 1 to 50 characters." });
+    return;
+  }
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, ["OWNER"]);
+    const room = await client.room.update({
+      where: { id: roomId },
+      data: input.data,
+      select: { ...roomFields, joinRole: true },
+    });
+    res.json({ room });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/room/:roomId/invite", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, ["OWNER", "EDITOR"]);
+    const { joinCode, joinRole } = await client.room.findUniqueOrThrow({
+      where: { id: roomId },
+      select: { joinCode: true, joinRole: true },
+    });
+    res.json({ code: joinCode, joinRole });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Replaces the code. The old one and its links stop working. */
+router.post("/room/:roomId/invite/reset", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, ["OWNER"]);
+    const { joinCode, joinRole } = await client.room.update({
+      where: { id: roomId },
+      data: { joinCode: createJoinCode() },
+      select: { joinCode: true, joinRole: true },
+    });
+    res.json({ code: joinCode, joinRole });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/room/:roomId/members", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, ["OWNER"]);
+    const members = await client.roomMember.findMany({
+      where: { roomId },
+      orderBy: { createdAt: "asc" },
+      select: { userId: true, role: true, user: { select: { name: true } } },
+    });
+    res.json({
+      members: members.map(({ userId, role, user }) => ({
+        userId,
+        role,
+        name: user.name,
+      })),
+    });
   } catch (error) {
     next(error);
   }
@@ -101,7 +208,7 @@ router.get("/room/slug/:slug", async (req, res, next) => {
 router.get("/room/:roomId", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
-    await requireRole(roomId, req.user!.id, ["OWNER", "EDITOR", "VIEWER"]);
+    await requireRole(roomId, req.user!.id, MEMBERS);
     const messages = await client.chat.findMany({
       where: { roomId },
       orderBy: { id: "asc" },
@@ -117,7 +224,7 @@ router.get("/room/:roomId", async (req, res, next) => {
 router.get("/room/:roomId/canvas", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
-    await requireRole(roomId, req.user!.id, ["OWNER", "EDITOR", "VIEWER"]);
+    await requireRole(roomId, req.user!.id, MEMBERS);
     const rawRevision = req.query.afterRevision;
     let afterRevision: number | undefined;
     if (rawRevision !== undefined) {
@@ -176,37 +283,19 @@ router.delete("/room/delete/:roomId", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, ["OWNER"]);
-    const room = await client.room.findUnique({ where: { id: roomId } });
+    const room = await client.room.findUnique({
+      where: { id: roomId },
+      select: roomFields,
+    });
     if (!room) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
     await client.$transaction([
       client.chat.deleteMany({ where: { roomId } }),
       client.room.delete({ where: { id: roomId } }),
     ]);
     res.json({
-      message: `Room ${room.slug} and data associated content items deleted successfully.`,
+      message: `"${room.name}" was deleted.`,
       room,
     });
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.patch("/room/:roomId/visibility", async (req, res, next) => {
-  const body = z
-    .object({ visibility: z.enum(["PUBLIC", "PRIVATE"]) })
-    .safeParse(req.body);
-  if (!body.success) {
-    res.status(400).json({ message: "Invalid visibility" });
-    return;
-  }
-  try {
-    const roomId = roomIdFrom(req.params.roomId);
-    await requireRole(roomId, req.user!.id, ["OWNER"]);
-    const room = await client.room.update({
-      where: { id: roomId },
-      data: body.data,
-    });
-    res.json({ room });
   } catch (error) {
     next(error);
   }
@@ -252,7 +341,12 @@ router.delete("/room/:roomId/members/:userId", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     const userId = roomIdFrom(req.params.userId);
-    await requireRole(roomId, req.user!.id, ["OWNER"]);
+    // Everyone can leave. Only the owner can remove someone else.
+    await requireRole(
+      roomId,
+      req.user!.id,
+      userId === req.user!.id ? MEMBERS : ["OWNER"],
+    );
     const member = await client.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
       select: { role: true },
@@ -262,7 +356,7 @@ router.delete("/room/:roomId/members/:userId", async (req, res, next) => {
     if (member.role === "OWNER")
       throw new AppError(
         400,
-        "The room owner cannot be removed",
+        "The owner cannot leave a room. Delete it instead.",
         "OWNER_REQUIRED",
       );
     await client.roomMember.delete({

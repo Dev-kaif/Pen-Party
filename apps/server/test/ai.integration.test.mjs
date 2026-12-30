@@ -98,7 +98,7 @@ before(async () => {
   const signin = await send("signin", { email, password });
   token = signin.token ?? signin.authorization;
   userId = (await client.user.findUnique({ where: { email } })).id;
-  roomId = (await send("room", { roomName: `ai-${Date.now()}` })).room.id;
+  roomId = (await send("room", { name: `ai-${Date.now()}` })).room.id;
 });
 
 beforeEach(async () => {

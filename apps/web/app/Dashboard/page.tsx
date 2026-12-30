@@ -1,10 +1,19 @@
 "use client";
 
-import axios, { isSignedOutError } from "@/Component/axios/index";
-import { signOut } from "@/Component/auth/session";
+import { isSignedOutError } from "@/Component/axios/index";
+import { getUserId, signOut } from "@/Component/auth/session";
 import { apiErrorMessage } from "@/Component/canvas-ui/errors";
-import { useCallback, useEffect, useRef, useState, RefObject } from "react";
-import { BACKEND_URL } from "@/Component/Config";
+import { useCallback, useEffect, useState } from "react";
+import {
+  createRoom,
+  deleteRoom,
+  joinRoom,
+  listRooms,
+  removeMember,
+  updateRoom,
+  type RoomEntry,
+} from "@/Component/rooms/api";
+import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { useNotification } from "@/Component/notification/notification";
 import { motion, AnimatePresence } from "motion/react";
@@ -16,7 +25,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -32,25 +40,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 
 // Icons
-import { LogOut, PlusCircle, Loader2, Trash2, DoorOpen } from "lucide-react";
-
-interface RoomInterface {
-  id: number;
-  slug: string;
-  createdAt: string;
-  adminId: number;
-}
+import {
+  LogOut,
+  DoorOpen,
+  Loader2,
+  Pencil,
+  PlusCircle,
+  Trash2,
+} from "lucide-react";
 
 export default function DashboardPage() {
-  const roomRef = useRef<HTMLInputElement>(null);
-  const joinRoomRef = useRef<HTMLInputElement>(null);
-  const [rooms, setRooms] = useState<RoomInterface[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [callBackend, setCallBackend] = useState(false);
-  const router = useRouter();
-  const { addNotification } = useNotification();
+  const [rooms, setRooms] = useState<RoomEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
+  const router = useRouter();
+  const { addNotification } = useNotification();
 
   const showError = useCallback(
     (error: unknown, fallback: string) => {
@@ -59,70 +64,61 @@ export default function DashboardPage() {
     },
     [addNotification],
   );
+  const openRoom = (id: number) => router.push(`/canvas/${id}`);
 
-  // --- API FUNCTIONS ---
-  async function createRoom() {
-    if (!roomRef.current?.value) {
-      addNotification("error", "Room name cannot be empty");
-      return;
-    }
+  async function create(name: string) {
     setCreating(true);
     try {
-      await axios.post(`${BACKEND_URL}/api/room`, {
-        roomName: roomRef.current.value,
-      });
-      addNotification("success", "Room Created Successfully");
-      setCallBackend((prev) => !prev);
-      if (roomRef.current) roomRef.current.value = "";
+      openRoom((await createRoom(name)).id);
     } catch (error) {
-      showError(error, "Error creating room");
-    } finally {
+      showError(error, "The room could not be created.");
       setCreating(false);
     }
   }
 
-  async function getRoomId() {
-    if (!joinRoomRef.current?.value) {
-      addNotification("error", "Room name cannot be empty");
-      return;
-    }
+  async function join(code: string) {
     setJoining(true);
     try {
-      const res = await axios.get(
-        `${BACKEND_URL}/api/room/slug/${encodeURIComponent(joinRoomRef.current.value.trim())}`,
-      );
-      if (!res.data.room) {
-        addNotification("error", "Room doesn't exist");
-        setJoining(false);
-        return;
-      }
-      joinRoom(res.data.room.slug);
-      if (joinRoomRef.current) joinRoomRef.current.value = "";
+      openRoom((await joinRoom(code)).id);
     } catch (error) {
-      showError(error, "Error fetching room");
-    } finally {
+      showError(error, "Joining failed. Try again.");
       setJoining(false);
     }
   }
 
-  async function deleteRoom(id: number, slug: string) {
-    if (
-      !window.confirm(`Are you sure you want to delete the room "${slug}"?`)
-    ) {
-      return;
-    }
+  async function rename(room: RoomEntry, name: string) {
     try {
-      const res = await axios.delete(`${BACKEND_URL}/api/room/delete/${id}`);
-      addNotification("success", res.data.message);
-      setCallBackend((prev) => !prev);
+      await updateRoom(room.id, { name });
+      setRooms((all) =>
+        all.map((other) => (other.id === room.id ? { ...other, name } : other)),
+      );
     } catch (error) {
-      showError(error, "Error deleting room");
+      showError(error, "The room could not be renamed.");
     }
   }
 
-  function joinRoom(slug: string) {
-    addNotification("success", `Joining room: ${slug}`);
-    router.push(`/canvas/${encodeURIComponent(slug)}`);
+  /** Owners delete the room for everyone. Others only leave it. */
+  async function remove(room: RoomEntry) {
+    const isOwner = room.role === "OWNER";
+    if (
+      !window.confirm(
+        isOwner
+          ? `Delete "${room.name}" and everything in it, for everyone?`
+          : `Leave "${room.name}"? You need its code to come back.`,
+      )
+    )
+      return;
+    try {
+      if (isOwner) await deleteRoom(room.id);
+      else await removeMember(room.id, getUserId()!);
+      setRooms((all) => all.filter(({ id }) => id !== room.id));
+      addNotification(
+        "success",
+        isOwner ? `Deleted "${room.name}".` : `You left "${room.name}".`,
+      );
+    } catch (error) {
+      showError(error, "That did not work. Try again.");
+    }
   }
 
   const handleLogout = () => {
@@ -131,19 +127,11 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    async function fetchRooms() {
-      setLoading(true);
-      try {
-        const res = await axios.get(`${BACKEND_URL}/api/rooms`);
-        setRooms(res.data.rooms);
-      } catch (error) {
-        showError(error, "Failed to fetch rooms");
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchRooms();
-  }, [showError, callBackend]);
+    listRooms()
+      .then(setRooms)
+      .catch((error) => showError(error, "Your rooms could not be loaded."))
+      .finally(() => setLoading(false));
+  }, [showError]);
 
   // --- RENDER ---
   return (
@@ -168,25 +156,28 @@ export default function DashboardPage() {
           <div className="flex flex-col md:flex-row items-start gap-8">
             <aside className="w-full md:w-1/3 md:sticky md:top-24 space-y-8">
               <ActionCard
-                title="Create a New Room"
-                description="Start a new collaborative canvas."
-                inputRef={roomRef}
-                placeholder="Enter new room name"
+                title="Create a Room"
+                description="Start a new canvas. You can invite people later."
+                label="Room name"
+                placeholder="Physics homework"
+                maxLength={50}
                 buttonText="Create Room"
                 loadingText="Creating..."
                 isLoading={creating}
-                onClick={createRoom}
+                onSubmit={create}
                 Icon={PlusCircle}
               />
               <ActionCard
                 title="Join a Room"
-                description="Enter an existing room name to join."
-                inputRef={joinRoomRef}
-                placeholder="Enter room name to join"
+                description="Enter the code someone shared with you."
+                label="Room code"
+                placeholder="K7PM-4XQD"
+                maxLength={20}
+                inputClassName="font-mono uppercase tracking-widest placeholder:tracking-widest"
                 buttonText="Join Room"
                 loadingText="Joining..."
                 isLoading={joining}
-                onClick={getRoomId}
+                onSubmit={join}
                 Icon={DoorOpen}
               />
             </aside>
@@ -196,15 +187,16 @@ export default function DashboardPage() {
                 <CardHeader>
                   <CardTitle className="text-white">Your Rooms</CardTitle>
                   <CardDescription>
-                    Here are all the rooms you have created or have access to.
+                    Rooms you created or joined.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <RoomsTable
                     rooms={rooms}
                     isLoading={loading}
-                    onJoin={joinRoom}
-                    onDelete={deleteRoom}
+                    onOpen={openRoom}
+                    onRename={rename}
+                    onRemove={remove}
                   />
                 </CardContent>
               </Card>
@@ -240,67 +232,146 @@ const UserMenu = ({ handleLogout }: { handleLogout: () => void }) => {
 interface ActionCardProps {
   title: string;
   description: string;
-  inputRef: RefObject<HTMLInputElement | null>;
+  label: string;
   placeholder: string;
+  maxLength: number;
+  inputClassName?: string;
   buttonText: string;
   loadingText: string;
   isLoading: boolean;
-  onClick: () => void;
+  onSubmit: (value: string) => void;
   Icon: React.ElementType;
 }
 
 const ActionCard = ({
   title,
   description,
-  inputRef,
+  label,
   placeholder,
+  maxLength,
+  inputClassName,
   buttonText,
   loadingText,
   isLoading,
-  onClick,
+  onSubmit,
   Icon,
-}: ActionCardProps) => (
-  <Card className="bg-[#1C1C1C] border-[#333333]">
-    <CardHeader>
-      <CardTitle className="flex items-center gap-2 text-white">
-        <Icon className="w-5 h-5" />
-        {title}
-      </CardTitle>
-      <CardDescription>{description}</CardDescription>
-    </CardHeader>
-    <CardContent>
-      <Input
-        ref={inputRef}
-        type="text"
-        placeholder={placeholder}
-        className="bg-[#111111] border-[#333333] focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-[#00A3FF]"
-      />
-    </CardContent>
-    <CardFooter>
-      <Button
-        onClick={onClick}
-        disabled={isLoading}
-        className="w-full bg-[#00A3FF] hover:bg-[#00A3FF]/90 flex justify-center items-center gap-3"
-      >
-        {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        {isLoading ? loadingText : buttonText}
-      </Button>
-    </CardFooter>
-  </Card>
-);
+}: ActionCardProps) => {
+  const [value, setValue] = useState("");
+  return (
+    <Card className="bg-[#1C1C1C] border-[#333333]">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-white">
+          <Icon className="w-5 h-5" />
+          {title}
+        </CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="space-y-6"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!isLoading && value.trim()) onSubmit(value.trim());
+          }}
+        >
+          <Input
+            type="text"
+            aria-label={label}
+            autoComplete="off"
+            placeholder={placeholder}
+            maxLength={maxLength}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            className={cn(
+              "bg-[#111111] border-[#333333] focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-[#00A3FF]",
+              inputClassName,
+            )}
+          />
+          <Button
+            type="submit"
+            disabled={isLoading || !value.trim()}
+            className="w-full bg-[#00A3FF] hover:bg-[#00A3FF]/90 flex justify-center items-center gap-3"
+          >
+            {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isLoading ? loadingText : buttonText}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+};
+
+const ROLE_NAMES = { OWNER: "Owner", EDITOR: "Can edit", VIEWER: "Can view" };
+
+/** A name that its owner can change in place. */
+const RoomName = ({
+  room,
+  onRename,
+}: {
+  room: RoomEntry;
+  onRename: (room: RoomEntry, name: string) => void;
+}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (draft === null)
+    return (
+      <span className="flex items-center gap-1">
+        <span
+          className="max-w-[30ch] truncate max-sm:max-w-[12ch]"
+          title={room.name}
+        >
+          {room.name}
+        </span>
+        {room.role === "OWNER" && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Rename ${room.name}`}
+            title="Rename"
+            onClick={() => setDraft(room.name)}
+            className="size-7 text-[#8a8a8a] hover:bg-white/10 hover:text-white"
+          >
+            <Pencil className="size-3.5" />
+          </Button>
+        )}
+      </span>
+    );
+  const save = () => {
+    const name = draft.trim();
+    setDraft(null);
+    if (name && name !== room.name) onRename(room, name);
+  };
+  return (
+    <Input
+      autoFocus
+      aria-label="New name"
+      maxLength={50}
+      value={draft}
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") save();
+        if (event.key === "Escape") setDraft(null);
+      }}
+      className="h-8 max-w-60 bg-[#111111] border-[#333333] text-white"
+    />
+  );
+};
 
 interface RoomsTableProps {
-  rooms: RoomInterface[];
+  rooms: RoomEntry[];
   isLoading: boolean;
-  onJoin: (slug: string) => void;
-  onDelete: (id: number, slug: string) => void;
+  onOpen: (id: number) => void;
+  onRename: (room: RoomEntry, name: string) => void;
+  onRemove: (room: RoomEntry) => void;
 }
 
 const RoomsTable = ({
   rooms,
   isLoading,
-  onJoin,
-  onDelete,
+  onOpen,
+  onRename,
+  onRemove,
 }: RoomsTableProps) => {
   if (isLoading) {
     return (
@@ -315,8 +386,8 @@ const RoomsTable = ({
   if (rooms.length === 0) {
     return (
       <div className="text-center py-12 text-[#b4b4b4]">
-        <p className="font-semibold">No rooms found.</p>
-        <p className="text-sm mt-1">Create a new room to get started.</p>
+        <p className="font-semibold">No rooms yet.</p>
+        <p className="text-sm mt-1">Create one, or join one with its code.</p>
       </div>
     );
   }
@@ -327,48 +398,65 @@ const RoomsTable = ({
         <TableHeader>
           <TableRow className="border-b-[#333333] hover:bg-transparent">
             <TableHead className="text-white">Room Name</TableHead>
-            <TableHead className="text-white">Created At</TableHead>
-            <TableHead className="text-right text-white flex justify-end mr-12 items-center ">
-              Actions
+            <TableHead className="text-white max-sm:hidden">Access</TableHead>
+            <TableHead className="text-white max-sm:hidden">Created</TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           <AnimatePresence>
-            {rooms.map((room) => (
-              <motion.tr
-                key={room.id}
-                layout
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-                className="border-b-0"
-              >
-                <TableCell className="font-medium">{room.slug}</TableCell>
-                <TableCell className="text-[#b4b4b4]">
-                  {new Date(room.createdAt).toLocaleDateString()}
-                </TableCell>
-                <TableCell className="text-right flex justify-end gap-5">
-                  <Button
-                    onClick={() => onJoin(room.slug)}
-                    variant="ghost"
-                    size="sm"
-                    className="mr-2 bg-blue-500 hover:bg-[#00A3FF]/20 hover:text-white"
-                  >
-                    Join
-                  </Button>
-                  <Button
-                    onClick={() => onDelete(room.id, room.slug)}
-                    variant="ghost"
-                    size="icon"
-                    className="text-red-500 hover:bg-red-500/10 hover:text-red-400 flex justify-center items-center"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </motion.tr>
-            ))}
+            {rooms.map((room) => {
+              const removeLabel = room.role === "OWNER" ? "Delete" : "Leave";
+              return (
+                <motion.tr
+                  key={room.id}
+                  layout
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={{ duration: 0.3 }}
+                  className="border-b-0"
+                >
+                  <TableCell className="font-medium text-white">
+                    <RoomName room={room} onRename={onRename} />
+                  </TableCell>
+                  <TableCell className="text-[#b4b4b4] max-sm:hidden">
+                    {ROLE_NAMES[room.role]}
+                  </TableCell>
+                  <TableCell className="text-[#b4b4b4] max-sm:hidden">
+                    {new Date(room.createdAt).toLocaleDateString()}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center justify-end gap-3">
+                      <Button
+                        onClick={() => onOpen(room.id)}
+                        variant="ghost"
+                        size="sm"
+                        className="bg-blue-500 text-white hover:bg-[#00A3FF]/20 hover:text-white"
+                      >
+                        Open
+                      </Button>
+                      <Button
+                        onClick={() => onRemove(room)}
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`${removeLabel} ${room.name}`}
+                        title={removeLabel}
+                        className="text-red-500 hover:bg-red-500/10 hover:text-red-400"
+                      >
+                        {room.role === "OWNER" ? (
+                          <Trash2 className="h-4 w-4" />
+                        ) : (
+                          <LogOut className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </motion.tr>
+              );
+            })}
           </AnimatePresence>
         </TableBody>
       </Table>

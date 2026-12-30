@@ -1,8 +1,21 @@
 import WebSocket from "ws";
 import type { RoomRole } from "@repo/db/access";
-import type { RoomMembership } from "./rooms.js";
+import type { Connection, RoomMembership } from "./rooms.js";
 
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+/** Takes someone who is no longer a member out of the room and tells them. */
+export function denyAccess(
+  memberships: RoomMembership,
+  connection: Connection,
+  roomId: number,
+) {
+  memberships.leave(connection, roomId);
+  if (connection.socket.readyState === WebSocket.OPEN)
+    connection.socket.send(
+      JSON.stringify({ type: "room:access-denied", roomId }),
+    );
+}
 
 export function broadcast(
   memberships: RoomMembership,
@@ -20,7 +33,7 @@ export function broadcast(
     if (!checkedUserIds.has(member.userId)) continue;
     const role = roles.get(member.userId);
     if (!role) {
-      memberships.leave(member, roomId);
+      denyAccess(memberships, member, roomId);
       continue;
     }
     member.roles.set(roomId, role);

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import WebSocket from "ws";
 import jwt from "jsonwebtoken";
 import { createWebSocketServer } from "../dist/server.js";
-import { client } from "@repo/db/client";
+import { client, createJoinCode } from "@repo/db/access";
 
 let user;
 let outsider;
@@ -42,7 +42,8 @@ before(async () => {
     rooms.push(
       await client.room.create({
         data: {
-          slug: `ws-${Date.now()}-${i}`,
+          name: "WS room",
+          joinCode: createJoinCode(),
           adminId: user.id,
           members: { create: { userId: user.id, role: "OWNER" } },
           canvas: { create: {} },
