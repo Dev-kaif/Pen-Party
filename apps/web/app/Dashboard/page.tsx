@@ -15,6 +15,7 @@ import {
 } from "@/Component/rooms/api";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/Component/confirm/confirm";
 import { useNotification } from "@/Component/notification/notification";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -56,6 +57,7 @@ export default function DashboardPage() {
   const [joining, setJoining] = useState(false);
   const router = useRouter();
   const { addNotification } = useNotification();
+  const confirm = useConfirm();
 
   const showError = useCallback(
     (error: unknown, fallback: string) => {
@@ -101,11 +103,22 @@ export default function DashboardPage() {
   async function remove(room: RoomEntry) {
     const isOwner = room.role === "OWNER";
     if (
-      !window.confirm(
+      !(await confirm(
         isOwner
-          ? `Delete "${room.name}" and everything in it, for everyone?`
-          : `Leave "${room.name}"? You need its code to come back.`,
-      )
+          ? {
+              title: `Delete "${room.name}"?`,
+              description:
+                "The room and everything drawn in it will be gone for everyone. This cannot be undone.",
+              action: "Delete room",
+              danger: true,
+            }
+          : {
+              title: `Leave "${room.name}"?`,
+              description: "You need the room's code to come back.",
+              action: "Leave room",
+              danger: true,
+            },
+      ))
     )
       return;
     try {
@@ -211,9 +224,15 @@ export default function DashboardPage() {
 // --- SUB-COMPONENTS ---
 
 const UserMenu = ({ handleLogout }: { handleLogout: () => void }) => {
-  // A simple logout button is cleaner than a modal inside a dropdown
-  const confirmLogout = () => {
-    if (window.confirm("Are you sure you want to log out?")) {
+  const confirm = useConfirm();
+  const confirmLogout = async () => {
+    if (
+      await confirm({
+        title: "Log out?",
+        description: "Your rooms stay here for when you log in again.",
+        action: "Log out",
+      })
+    ) {
       handleLogout();
     }
   };

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, RefreshCw, UserMinus } from "lucide-react";
 import { isSignedOutError } from "../axios";
 import { Button, Choices, IconButton, Panel } from "../canvas-ui/controls";
 import { apiErrorMessage } from "../canvas-ui/errors";
+import { useConfirm } from "../confirm/confirm";
 import { useNotification } from "../notification/notification";
 import {
   formatCode,
@@ -27,20 +28,30 @@ const ROLES: Array<{ value: JoinRole; label: string; content: string }> = [
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
+  const text = useRef<HTMLOutputElement>(null);
+  const { addNotification } = useNotification();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      window.prompt("Copy this", value);
+      // Some browsers block copying, so leave the text ready to copy by hand.
+      getSelection()?.selectAllChildren(text.current!);
+      addNotification(
+        "info",
+        "Your browser blocked copying. The text is selected, so you can copy it yourself.",
+      );
     }
   };
   return (
     <div>
       <p className="mb-1.5 text-xs text-zinc-400">{label}</p>
       <div className="flex items-center gap-1.5">
-        <output className="min-w-0 flex-1 select-text truncate rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[13px] text-zinc-200">
+        <output
+          ref={text}
+          className="min-w-0 flex-1 select-text truncate rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[13px] text-zinc-200"
+        >
           {value}
         </output>
         <Button aria-label={`Copy ${label.toLowerCase()}`} onClick={copy}>
@@ -60,6 +71,7 @@ export function SharePanel({
   onClose: () => void;
 }) {
   const isOwner = room.role === "OWNER";
+  const confirm = useConfirm();
   const { addNotification } = useNotification();
   const [invite, setInvite] = useState<Invite | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -161,12 +173,15 @@ export function SharePanel({
                 <Button
                   tone={removed ? "primary" : "default"}
                   disabled={busy}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
                       removed ||
-                      window.confirm(
-                        "Get a new code? The old code and link stop working. People who already joined stay.",
-                      )
+                      (await confirm({
+                        title: "Get a new code?",
+                        description:
+                          "The old code and link stop working. People who already joined stay.",
+                        action: "Get a new code",
+                      }))
                     )
                       void replaceCode();
                   }}
@@ -228,8 +243,16 @@ export function SharePanel({
                         label={`Remove ${member.name}`}
                         className="size-7"
                         disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(`Remove ${member.name}?`))
+                        onClick={async () => {
+                          if (
+                            await confirm({
+                              title: `Remove ${member.name}?`,
+                              description:
+                                "They lose access to this canvas. What they drew stays.",
+                              action: "Remove",
+                              danger: true,
+                            })
+                          )
                             void attempt(async () => {
                               await removeMember(room.id, member.userId);
                               setMembers((all) =>

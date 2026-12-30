@@ -53,6 +53,7 @@ import { TopBar } from "../../../Component/canvas-ui/TopBar";
 import { ViewControls } from "../../../Component/canvas-ui/ViewControls";
 import { getUserId } from "../../../Component/auth/session";
 import axios, { isSignedOutError } from "../../../Component/axios";
+import { useConfirm } from "../../../Component/confirm/confirm";
 import { useNotification } from "../../../Component/notification/notification";
 import { getRoom, type Room } from "../../../Component/rooms/api";
 import { JoinScreen } from "../../../Component/rooms/JoinScreen";
@@ -81,6 +82,7 @@ export default function CanvasPage({
   const router = useRouter();
   const socket = useSocket();
   const { addNotification } = useNotification();
+  const confirm = useConfirm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [room, setRoom] = useState<Room | null>(null);
@@ -430,12 +432,15 @@ export default function CanvasPage({
           aiTask={aiTask}
           openPanel={panel}
           stylePanelOpen={styleOpen}
-          onBack={() => {
+          onBack={async () => {
             if (
               !drawingAtRisk ||
-              window.confirm(
-                "Leave without your AI drawing? It is not on the canvas yet.",
-              )
+              (await confirm({
+                title: "Leave without your AI drawing?",
+                description: "It is not on the canvas yet, so it will be lost.",
+                action: "Leave",
+                danger: true,
+              }))
             )
               router.push("/Dashboard");
           }}

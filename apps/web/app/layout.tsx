@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { SessionGuard } from "../Component/auth/SessionGuard";
+import { ConfirmProvider } from "../Component/confirm/confirm";
 import { NotificationProvider } from "../Component/notification/notification";
 
 export const metadata: Metadata = {
@@ -17,7 +18,9 @@ export default function RootLayout({
     <html lang="en">
       <body className={`text-white `}>
         <NotificationProvider>
-          <SessionGuard>{children}</SessionGuard>
+          <ConfirmProvider>
+            <SessionGuard>{children}</SessionGuard>
+          </ConfirmProvider>
         </NotificationProvider>
       </body>
     </html>
