@@ -185,18 +185,6 @@ export const serverEnv = () => {
       AI_RATE_LIMIT: z.coerce.number().int().positive().default(10),
       AI_RATE_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
       AI_MAX_CONCURRENT_PER_USER: z.coerce.number().int().positive().default(2),
-      WS_MAX_PAYLOAD_BYTES: z.coerce
-        .number()
-        .int()
-        .positive()
-        .max(100 * 1024 * 1024)
-        .default(20 * 1024 * 1024),
-      WS_MESSAGE_RATE_LIMIT: z.coerce.number().int().positive().default(500),
-      WS_MESSAGE_RATE_WINDOW_MS: z.coerce
-        .number()
-        .int()
-        .positive()
-        .default(10_000),
     }),
     "HTTP server",
   ) as {
@@ -222,9 +210,6 @@ export const serverEnv = () => {
     AI_RATE_LIMIT: number;
     AI_RATE_WINDOW_MS: number;
     AI_MAX_CONCURRENT_PER_USER: number;
-    WS_MAX_PAYLOAD_BYTES: number;
-    WS_MESSAGE_RATE_LIMIT: number;
-    WS_MESSAGE_RATE_WINDOW_MS: number;
     NODE_ENV: "development" | "test" | "production";
   };
   const AI_PROVIDERS_IN_ORDER = chooseProviders(env);

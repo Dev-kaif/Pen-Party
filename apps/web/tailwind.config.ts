@@ -2,7 +2,6 @@
 import animate from "tailwindcss-animate";
 
 const config = {
-  darkMode: ["class"],
   content: [
     "./app/**/*.tsx",
     "./Component/**/*.tsx",
