@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import type { DrawingMode } from "../canvas Logic/types";
 import { IconButton } from "./controls";
 
-const GROUPS: Array<
+export const TOOL_GROUPS: Array<
   Array<{
     mode: DrawingMode;
     label: string;
@@ -90,7 +90,7 @@ export function Toolbar({
   onFiles: (files: File[]) => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const groups = readOnly ? GROUPS.slice(0, 1) : GROUPS;
+  const groups = readOnly ? TOOL_GROUPS.slice(0, 1) : TOOL_GROUPS;
   return (
     <div
       role="toolbar"

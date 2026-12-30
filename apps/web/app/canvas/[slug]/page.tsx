@@ -40,10 +40,8 @@ import { getOwnKey } from "../../../Component/ai/ownKey";
 import { requestSolution } from "../../../Component/ai/requests";
 import { useCanvasEvent } from "../../../Component/canvas-ui/hooks";
 import { MathPanel } from "../../../Component/canvas-ui/MathPanel";
-import {
-  ContextMenu,
-  ShortcutsDialog,
-} from "../../../Component/canvas-ui/menus";
+import { ContextMenu } from "../../../Component/canvas-ui/menus";
+import { ShortcutsDialog } from "../../../Component/canvas-ui/ShortcutsDialog";
 import { StylePanel } from "../../../Component/canvas-ui/StylePanel";
 import { Toolbar } from "../../../Component/canvas-ui/Toolbar";
 import { TopBar } from "../../../Component/canvas-ui/TopBar";

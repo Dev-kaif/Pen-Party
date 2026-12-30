@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import type { CanvasCommand } from "../canvas Logic/types";
 import { cn } from "@/lib/utils";
-import { Key } from "./controls";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 export const menuItemClass =
   "flex w-full cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-200 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 disabled:pointer-events-none disabled:opacity-40 hover:bg-white/10 focus:bg-white/10";
@@ -170,118 +169,5 @@ export function ContextMenu({
         </Dropdown.Content>
       </Dropdown.Portal>
     </Dropdown.Root>
-  );
-}
-
-const SHORTCUTS: Array<[string, Array<[string, string]>]> = [
-  [
-    "Tools",
-    [
-      ["Select", "V"],
-      ["Move around", "H"],
-      ["Pen", "P"],
-      ["Rectangle", "R"],
-      ["Ellipse", "O"],
-      ["Triangle", "Y"],
-      ["Line", "L"],
-      ["Arrow", "A"],
-      ["Text", "T"],
-      ["Eraser", "E"],
-      ["Cut parts of strokes", "X"],
-      ["Math", "M"],
-      ["Keep tool active", "Q"],
-    ],
-  ],
-  [
-    "View",
-    [
-      ["Move around", "Space + drag"],
-      ["Zoom", "⌘ + scroll"],
-      ["Zoom to 100%", "⌘0"],
-      ["Fit drawing", "⇧1"],
-      ["Fit selection", "⇧2"],
-    ],
-  ],
-  [
-    "Edit",
-    [
-      ["Undo", "⌘Z"],
-      ["Redo", "⇧⌘Z"],
-      ["Copy, cut, paste", "⌘C ⌘X ⌘V"],
-      ["Duplicate", "⌘D"],
-      ["Drag a copy", "Alt + drag"],
-      ["Select all", "⌘A"],
-      ["Group", "⌘G"],
-      ["Ungroup", "⇧⌘G"],
-      ["Bring forward", "⌘]"],
-      ["Send backward", "⌘["],
-      ["Nudge", "Arrow keys"],
-      ["Nudge further", "⇧ + arrows"],
-    ],
-  ],
-  [
-    "While drawing",
-    [
-      ["Square, circle, snapped angle", "⇧"],
-      ["Draw from the center", "Alt"],
-      ["Arrow without attaching", "⌘"],
-      ["Bend a line or arrow", "Drag its middle"],
-      ["Make it straight again", "Double-click its middle"],
-      ["Edit text", "Double-click"],
-      ["Cancel", "Esc"],
-    ],
-  ],
-];
-
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const node = dialog.current!;
-    if (!node.open) node.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      aria-modal="true"
-      aria-label="Keyboard shortcuts"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      className="canvas-panel m-auto max-h-[85dvh] w-[min(680px,calc(100vw-2rem))] overflow-y-auto rounded-2xl p-0 text-zinc-100 backdrop:bg-black/60"
-    >
-      <div className="p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Keyboard shortcuts</h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="canvas-press rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="gap-10 sm:columns-2">
-          {SHORTCUTS.map(([title, rows]) => (
-            <section key={title} className="mb-5 break-inside-avoid">
-              <h3 className="mb-1.5 text-xs font-medium text-zinc-500">
-                {title}
-              </h3>
-              <dl className="space-y-1.5 text-[13px]">
-                {rows.map(([label, key]) => (
-                  <div key={label} className="flex justify-between gap-4">
-                    <dt className="text-zinc-300">{label}</dt>
-                    <dd className="shrink-0">
-                      <Key>{key}</Key>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      </div>
-    </dialog>
   );
 }

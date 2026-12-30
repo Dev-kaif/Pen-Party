@@ -56,7 +56,7 @@ export function IconButton({
 
 export function Key({ children }: { children: ReactNode }) {
   return (
-    <kbd className="rounded bg-white/10 px-1.5 py-px font-sans text-[11px] text-zinc-300">
+    <kbd className="inline-block min-w-5 rounded bg-white/10 px-1.5 py-px text-center font-sans text-[11px] text-zinc-300">
       {children}
     </kbd>
   );
