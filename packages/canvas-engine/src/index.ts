@@ -14,3 +14,4 @@ export * from "./plotTrace.js";
 export * from "./text.js";
 export * from "./arrow.js";
 export * from "./curve.js";
+export * from "./diagram.js";
