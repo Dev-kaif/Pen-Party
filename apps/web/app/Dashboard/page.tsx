@@ -1,7 +1,7 @@
 "use client";
 
 import { isSignedOutError } from "@/Component/axios/index";
-import { getUserId, signOut } from "@/Component/auth/session";
+import { getUserId, signOut, useUser } from "@/Component/auth/session";
 import { apiErrorMessage } from "@/Component/canvas-ui/errors";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -134,9 +134,14 @@ export default function DashboardPage() {
     }
   }
 
-  const handleLogout = () => {
-    signOut();
-    addNotification("success", "You have been logged out.");
+  const handleLogout = async () => {
+    if (await signOut())
+      addNotification("success", "You have been logged out.");
+    else
+      addNotification(
+        "error",
+        "You are still logged in, as the server could not be reached. Try again.",
+      );
   };
 
   useEffect(() => {
@@ -224,6 +229,7 @@ export default function DashboardPage() {
 // --- SUB-COMPONENTS ---
 
 const UserMenu = ({ handleLogout }: { handleLogout: () => void }) => {
+  const user = useUser();
   const confirm = useConfirm();
   const confirmLogout = async () => {
     if (
@@ -237,14 +243,34 @@ const UserMenu = ({ handleLogout }: { handleLogout: () => void }) => {
     }
   };
   return (
-    <Button
-      onClick={confirmLogout}
-      variant="ghost"
-      className="hover:bg-[#1C1C1C] hover:text-white flex gap-2"
-    >
-      <LogOut className="mr-2 h-4 w-4" />
-      Logout
-    </Button>
+    <div className="flex min-w-0 items-center gap-3">
+      {user && (
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-500 text-sm font-semibold text-white"
+          >
+            {[...user.name][0]?.toUpperCase()}
+          </span>
+          <div className="min-w-0 leading-tight max-sm:hidden">
+            <p className="max-w-48 truncate text-sm font-medium text-white">
+              {user.name}
+            </p>
+            <p className="max-w-48 truncate text-xs text-zinc-400">
+              {user.email}
+            </p>
+          </div>
+        </div>
+      )}
+      <Button
+        onClick={confirmLogout}
+        variant="ghost"
+        className="flex gap-2 hover:bg-[#1C1C1C] hover:text-white max-sm:px-2"
+      >
+        <LogOut />
+        <span className="max-sm:sr-only">Log out</span>
+      </Button>
+    </div>
   );
 };
 
