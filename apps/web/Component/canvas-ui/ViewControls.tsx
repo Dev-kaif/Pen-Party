@@ -120,7 +120,7 @@ export function ViewControls({
     <>
       <div
         className={cn(
-          "pointer-events-none fixed z-20 flex items-stretch *:pointer-events-auto",
+          "canvas-from-bottom pointer-events-none fixed z-20 flex items-stretch *:pointer-events-auto",
           phone
             ? "inset-x-3 bottom-[92px] justify-between"
             : "bottom-3.5 left-3.5 gap-2.5",
@@ -168,7 +168,10 @@ export function ViewControls({
             <MessageSquare size={18} aria-hidden />
             Chat
             {chat.unread > 0 && (
-              <span className="min-w-6 bg-(--mark) px-1.5 text-center text-(--on-mark) tabular-nums">
+              <span
+                key={chat.unread}
+                className="canvas-badge min-w-6 bg-(--mark) px-1.5 text-center text-(--on-mark) tabular-nums"
+              >
                 {chat.unread > 99 ? "99+" : chat.unread}
               </span>
             )}
@@ -177,7 +180,7 @@ export function ViewControls({
       </div>
       {/* Phones pinch to zoom, and have no room for a map. */}
       {!phone && (
-        <div className="canvas-panel fixed right-3.5 bottom-3.5 z-20 w-[170px]">
+        <div className="canvas-panel canvas-from-bottom fixed right-3.5 bottom-3.5 z-20 w-[170px]">
           {mapOpen && viewport && (
             // Only where there is room for it beside the tools.
             <div className="canvas-map max-[1159px]:hidden [@media(max-height:560px)]:hidden">

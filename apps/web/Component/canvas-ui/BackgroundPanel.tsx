@@ -40,7 +40,7 @@ export function BackgroundPanel({
       title="Background"
       from="top left"
       onClose={onClose}
-      className="top-[70px] left-[calc(0.875rem+var(--side,0px))] w-64"
+      className="canvas-beside top-[70px] left-[calc(0.875rem+var(--side,0px))] w-64"
     >
       <div className="flex flex-col gap-4">
         <Section title="Pattern">

@@ -73,7 +73,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="canvas-panel m-auto max-h-[85dvh] w-[min(600px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-black/50"
+      className="canvas-panel canvas-pop m-auto max-h-[85dvh] w-[min(600px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-black/50"
     >
       <div className="p-5">
         <div className="mb-4 flex items-center justify-between">

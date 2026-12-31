@@ -1,5 +1,6 @@
 "use client";
 
+import { Leaving } from "../Leaving";
 import { useEffect, useRef, useState } from "react";
 import { CHAT_MAX_LENGTH } from "@repo/common/chat";
 import { useCanvasEvent } from "../canvas-ui/hooks";
@@ -9,7 +10,7 @@ type Place = { x: number; y: number };
 /** How long a quick message stays beside the cursor. */
 export const QUICK_MS = 5000;
 export const bubbleClass =
-  "ml-3 block w-max max-w-64 bg-(--mark) px-2 py-1 text-sm font-bold break-words whitespace-pre-wrap text-(--on-mark) line-clamp-5";
+  "canvas-pop ml-3 block w-max max-w-64 bg-(--mark) px-2 py-1 text-sm font-bold break-words whitespace-pre-wrap text-(--on-mark) line-clamp-5";
 
 /** Where the mouse is, without rendering when it moves. */
 export function usePointer() {
@@ -112,15 +113,18 @@ export function OwnQuickMessage({
       window.removeEventListener("pointermove", place);
     };
   }, [shown, pointer]);
-  if (!shown) return null;
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
-    >
-      <div ref={node} className="absolute top-0 left-0">
-        <span className={bubbleClass}>{shown.text}</span>
-      </div>
-    </div>
+    <Leaving>
+      {shown && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
+        >
+          <div ref={node} className="absolute top-0 left-0">
+            <span className={bubbleClass}>{shown.text}</span>
+          </div>
+        </div>
+      )}
+    </Leaving>
   );
 }

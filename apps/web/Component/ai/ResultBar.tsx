@@ -58,22 +58,24 @@ export function ResultBar({
       ref={node}
       role="group"
       aria-label="AI result"
-      className="fixed top-0 left-0 z-20 flex gap-[7px]"
+      className="fixed top-0 left-0 z-20"
     >
-      <button
-        type="button"
-        className={`${button} bg-(--mark) text-(--on-mark)`}
-        onClick={onKeep}
-      >
-        {keepLabel}
-      </button>
-      <button
-        type="button"
-        className={`${button} border border-(--line) bg-(--panel) text-(--ink)`}
-        onClick={onRemove}
-      >
-        Remove
-      </button>
+      <div className="canvas-rise flex gap-[7px]">
+        <button
+          type="button"
+          className={`${button} bg-(--mark) text-(--on-mark)`}
+          onClick={onKeep}
+        >
+          {keepLabel}
+        </button>
+        <button
+          type="button"
+          className={`${button} border border-(--line) bg-(--panel) text-(--ink)`}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
     </div>
   );
 }

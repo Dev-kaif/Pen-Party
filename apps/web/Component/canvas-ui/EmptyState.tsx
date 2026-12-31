@@ -20,12 +20,12 @@ export function EmptyState({
     strokeLinejoin: "round" as const,
   };
   return (
-    <div className="pointer-events-none fixed inset-y-0 right-0 left-(--side,0px) z-[5] text-(--ink)">
+    <div className="canvas-empty canvas-beside pointer-events-none fixed inset-y-0 right-0 left-(--side,0px) z-[5] text-(--ink)">
       <div className="flex h-full flex-col items-center justify-center px-6 pb-12 text-center [@media(max-height:560px)]:pb-4">
         <p className="text-[clamp(40px,5.3vw,76px)] leading-[0.95] font-bold tracking-[-0.06em] [@media(max-height:560px)]:text-4xl">
           Start something
           <br />
-          <span className="ink-mark inline-block">together</span>
+          <span className="ink-mark canvas-wipe inline-block">together</span>
         </p>
         <p className="mt-6 max-w-lg text-base text-(--hint) [@media(max-height:560px)]:hidden">
           Pick a tool below, paste an image or SVG, or invite people with Share.
@@ -64,7 +64,11 @@ export function EmptyState({
                 className="absolute top-[64px] right-[76px]"
                 {...arrow}
               >
-                <path d="M3 48c22 3 32-14 33-42M24 17 37 5l8 13" />
+                <path
+                  pathLength={1}
+                  className="canvas-ink"
+                  d="M3 48c22 3 32-14 33-42M24 17 37 5l8 13"
+                />
               </svg>
             </>
           )}
@@ -80,7 +84,11 @@ export function EmptyState({
             className="absolute bottom-[62px] left-[calc(50%-272px)]"
             {...arrow}
           >
-            <path d="M4 5c34-3 61 17 69 46M58 37l15 14 8-20" />
+            <path
+              pathLength={1}
+              className="canvas-ink"
+              d="M4 5c34-3 61 17 69 46M58 37l15 14 8-20"
+            />
           </svg>
         </div>
       )}

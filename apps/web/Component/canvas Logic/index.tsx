@@ -92,6 +92,11 @@ const MAX_ZOOM = 8;
 const MAX_BATCH = 100;
 const PREVIEW_INTERVAL_MS = 50;
 const MATH_PREVIEW_ID = "math-preview";
+/** How each part of an AI drawing comes in, and how far apart at most. */
+const APPEAR_MS = 220;
+const MAX_STAGGER_MS = 600;
+/** How long the line around something that was looked for stays. */
+const POINT_MS = 1400;
 const SHAPE_MODES: readonly DrawingMode[] = [
   "rect",
   "circle",
@@ -205,6 +210,8 @@ export default async function initDraw(
   const transformPreviews = new Map<string, CanvasElement>();
   let generatedPreview: CanvasElement[] = [];
   let previewReplaces: ReadonlySet<string> = new Set();
+  let previewShownAt = 0;
+  let pointedAt: { bounds: Bounds; at: number } | null = null;
   let mathPreview: MathElement | null = null;
   let mathPreviewTime = 0;
   /** Where the preview sits on the canvas, and so where it will be plotted. */
@@ -274,7 +281,15 @@ export default async function initDraw(
       hidden.add(id);
     }
     if (mathPreview) previews.set(MATH_PREVIEW_ID, mathPreview);
-    for (const element of generatedPreview) previews.set(element.id, element);
+    generatedPreview.forEach((element, index) => {
+      const shown = appeared(index);
+      previews.set(
+        element.id,
+        shown < 1
+          ? { ...element, opacity: (element.opacity ?? 1) * shown }
+          : element,
+      );
+    });
     for (const id of previewReplaces) hidden.add(id);
     if (textEditor.editingId) hidden.add(textEditor.editingId);
     const traces = currentTraces();
@@ -318,7 +333,48 @@ export default async function initDraw(
     );
     drawGestureOverlay();
     emitState();
-    if (traces.size) scheduleRender();
+    if (traces.size || appeared(generatedPreview.length - 1) < 1 || pointedAt)
+      scheduleRender();
+  }
+
+  /** How much there is to see of a part of the preview, which comes in bit by bit. */
+  function appeared(index: number) {
+    if (index < 0 || reducedMotion.matches) return 1;
+    const wait = Math.min(
+      index * 40,
+      (index / generatedPreview.length) * MAX_STAGGER_MS,
+    );
+    const passed = performance.now() - previewShownAt - wait;
+    return Math.max(0, Math.min(1, passed / APPEAR_MS));
+  }
+
+  /** A line around what the view just moved to, which fades away. */
+  function drawPointedAt() {
+    if (!pointedAt) return;
+    const passed = (performance.now() - pointedAt.at) / POINT_MS;
+    if (passed >= 1) {
+      pointedAt = null;
+      return;
+    }
+    const { bounds } = pointedAt;
+    const a = camera.worldToScreen(bounds.minX, bounds.minY);
+    const b = camera.worldToScreen(bounds.maxX, bounds.maxY);
+    // Closes in on it while the view arrives, then rests, then fades.
+    const near = reducedMotion.matches
+      ? 1
+      : 1 - (1 - Math.min(1, passed / 0.3)) ** 3;
+    const gap = 10 + (1 - near) * 22;
+    ctx.globalAlpha = Math.min(1, passed / 0.12, (1 - passed) / 0.35);
+    ctx.strokeStyle = "#ffeb3b";
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.strokeRect(
+      a.x - gap,
+      a.y - gap,
+      b.x - a.x + gap * 2,
+      b.y - a.y + gap * 2,
+    );
+    ctx.globalAlpha = 1;
   }
 
   /** Elapsed time of every live drawing, ending those that are finished. */
@@ -429,6 +485,7 @@ export default async function initDraw(
     const dpr = canvas.width / Math.max(1, canvas.clientWidth);
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawPointedAt();
     for (const id of attachmentTargets()) {
       const target = scene.get(id);
       if (!target) continue;
@@ -1164,11 +1221,16 @@ export default async function initDraw(
     if (!running) stopCamera();
     zoomTarget = { zoom: clampZoom(zoom), x, y };
     if (running) return;
+    let before = performance.now() - 16;
     const step = () => {
       if (!zoomTarget) return;
+      // By time and not by frame, so it is as fast on every screen.
+      const now = performance.now();
+      const share = 1 - Math.exp((before - now) / 47);
+      before = now;
       const ratio = zoomTarget.zoom / camera.zoom;
       const done = Math.abs(ratio - 1) < 0.002 || reducedMotion.matches;
-      camera.zoomAt(zoomTarget.x, zoomTarget.y, done ? ratio : ratio ** 0.3);
+      camera.zoomAt(zoomTarget.x, zoomTarget.y, done ? ratio : ratio ** share);
       scheduleRender();
       if (done) stopCamera();
       else cameraFrame = requestAnimationFrame(step);
@@ -2740,6 +2802,7 @@ export default async function initDraw(
     replaces: readonly string[] = [],
   ) {
     generatedPreview = elements ?? [];
+    previewShownAt = performance.now();
     previewReplaces = new Set(elements ? replaces : []);
     const bounds = unionBounds(generatedPreview.map(boundsOf));
     if (bounds) reveal(bounds);
@@ -2781,6 +2844,7 @@ export default async function initDraw(
       }),
     );
     if (!bounds) return false;
+    pointedAt = { bounds, at: performance.now() };
     showArea(bounds);
     return true;
   }

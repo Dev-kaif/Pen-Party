@@ -78,7 +78,7 @@ export function AiKeyDialog({
       aria-modal="true"
       aria-label="Your own AI key"
       onClose={onClose}
-      className="canvas-panel m-auto max-h-[85dvh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-[#111110]/60"
+      className="canvas-panel canvas-pop m-auto max-h-[85dvh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-[#111110]/60"
     >
       <form
         className="flex flex-col gap-4 p-6 text-[13px]"

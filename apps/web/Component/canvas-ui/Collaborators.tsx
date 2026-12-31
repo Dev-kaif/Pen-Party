@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Leaving } from "../Leaving";
 import { ARROW_PATH } from "../canvas Logic/cursors";
 import { onCanvasEvent } from "../canvas Logic/events";
 import { QUICK_MS, bubbleClass } from "../chat/QuickMessage";
@@ -32,6 +33,9 @@ export function useCollaborators(currentUserId: number | null) {
   return people;
 }
 
+/** A pointer covers two thirds of the way to its new place in this time. */
+const EASE_MS = 38;
+
 /** Other people's pointers, eased between updates and glued to the canvas while panning. */
 export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
   const nodes = useRef(new Map<number, HTMLDivElement>());
@@ -50,7 +54,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
     const hide = (userId: number) => {
       cursors.delete(userId);
       const node = nodes.current.get(userId);
-      if (node) node.style.visibility = "hidden";
+      if (node) delete node.dataset.here;
     };
     const hush = (userId: number) => {
       clearTimeout(speaking.get(userId));
@@ -58,12 +62,17 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
       setSaid(({ [userId]: _, ...rest }) => rest);
       if (away.delete(userId)) hide(userId);
     };
-    const draw = () => {
+    let drawnAt = 0;
+    const draw = (now: number) => {
       frame = 0;
+      // By time and not by frame, so it is as smooth on faster screens.
+      const passed = Math.min(50, now - drawnAt);
+      const share = 1 - Math.exp(-passed / EASE_MS);
+      drawnAt = now;
       let moving = false;
       for (const [userId, cursor] of cursors) {
-        cursor.x += (cursor.toX - cursor.x) * 0.35;
-        cursor.y += (cursor.toY - cursor.y) * 0.35;
+        cursor.x += (cursor.toX - cursor.x) * share;
+        cursor.y += (cursor.toY - cursor.y) * share;
         const distance = Math.hypot(
           cursor.toX - cursor.x,
           cursor.toY - cursor.y,
@@ -71,7 +80,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
         if (distance * camera.zoom > 0.3) moving = true;
         const node = nodes.current.get(userId);
         if (!node) continue;
-        node.style.visibility = "visible";
+        node.dataset.here = "";
         node.style.transform = `translate(${camera.offsetX + cursor.x * camera.zoom}px, ${camera.offsetY + cursor.y * camera.zoom}px)`;
       }
       if (moving) frame = requestAnimationFrame(draw);
@@ -139,7 +148,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
             if (node) nodes.current.set(userId, node);
             else nodes.current.delete(userId);
           }}
-          className="invisible absolute left-0 top-0"
+          className="canvas-peer absolute left-0 top-0"
         >
           <svg width="18" height="20" viewBox="0 0 18 20">
             <path
@@ -156,11 +165,13 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
           >
             {name}
           </span>
-          {said[userId] && (
-            <span style={{ backgroundColor: color }} className={bubbleClass}>
-              {said[userId]}
-            </span>
-          )}
+          <Leaving>
+            {said[userId] && (
+              <span style={{ backgroundColor: color }} className={bubbleClass}>
+                {said[userId]}
+              </span>
+            )}
+          </Leaving>
         </div>
       ))}
     </div>

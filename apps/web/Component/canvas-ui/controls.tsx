@@ -44,7 +44,7 @@ export function IconButton({
           side={side}
           sideOffset={8}
           collisionPadding={8}
-          className="pointer-events-none z-[90] flex items-center gap-2 bg-(--ink) px-2.5 py-1.5 text-xs font-bold text-(--paper)"
+          className="canvas-tip pointer-events-none z-[90] flex items-center gap-2 bg-(--ink) px-2.5 py-1.5 text-xs font-bold text-(--paper)"
         >
           {label}
           {shortcut && <Key>{shortcut}</Key>}
@@ -105,7 +105,7 @@ export function Panel({
       aria-label={title}
       style={{ "--from": from } as CSSProperties}
       className={cn(
-        "canvas-panel canvas-pop fixed z-40 flex flex-col overflow-hidden",
+        "canvas-panel canvas-pop canvas-sheet fixed z-40 flex flex-col overflow-hidden",
         className,
         // On phones every panel is a sheet from the bottom.
         "max-md:inset-x-0! max-md:top-auto! max-md:bottom-0! max-md:z-50 max-md:max-h-[70dvh]! max-md:w-full! max-md:max-w-full! max-md:border-x-0 max-md:border-b-0",

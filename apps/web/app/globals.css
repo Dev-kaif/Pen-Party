@@ -54,6 +54,26 @@
       transform: scale(0.97);
     }
   }
+  dialog.canvas-pop {
+    transition-property: opacity, transform, display, overlay;
+    transition-behavior: allow-discrete;
+  }
+  dialog.canvas-pop:not([open]) {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 120ms;
+  }
+  dialog.canvas-pop::backdrop {
+    opacity: 0;
+    transition: opacity 160ms ease;
+    transition-behavior: allow-discrete;
+  }
+  dialog.canvas-pop[open]::backdrop {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+  }
   .canvas-press {
     cursor: pointer;
     transition:
@@ -1084,12 +1104,18 @@
   }
   /* The chat on phones slides up from the bottom. */
   .chat-sheet {
-    transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
-    @starting-style {
-      transform: translateY(100%);
+    animation: dash-slide 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .chat-sheet[data-state="closed"] {
+    pointer-events: none;
+    animation: dash-slide-out 200ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-sheet {
+      animation: dash-shade 160ms ease;
     }
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
+    .chat-sheet[data-state="closed"] {
+      animation: dash-shade-out 160ms ease forwards;
     }
   }
   @media (max-width: 767px) {
@@ -1132,6 +1158,197 @@
 
 /* The canvas. */
 @layer components {
+  /* Once, as the canvas opens: the tools come in from their edges. */
+  .canvas-from-top {
+    --away: -14px;
+    animation: canvas-arrive 340ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  }
+  .canvas-from-bottom {
+    --away: 14px;
+    animation: canvas-arrive 340ms cubic-bezier(0.23, 1, 0.32, 1) 50ms backwards;
+  }
+  .canvas-rise {
+    --away: 8px;
+    animation: canvas-arrive 220ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  }
+  @keyframes canvas-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(var(--away));
+    }
+  }
+  .canvas-paper {
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+  .canvas-paper[data-ready] {
+    opacity: 1;
+  }
+  /* Only for those who really have to wait. */
+  .canvas-wait {
+    animation: canvas-fade 200ms ease 400ms backwards;
+  }
+  @keyframes canvas-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Moves aside when the chat opens. */
+  .canvas-beside {
+    transition: left 260ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .canvas-pop.canvas-beside {
+    transition:
+      opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+      left 260ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .canvas-empty {
+    animation: canvas-fade 240ms ease backwards;
+  }
+  .canvas-wipe {
+    animation: canvas-wipe 480ms cubic-bezier(0.77, 0, 0.175, 1) 260ms backwards;
+  }
+  @keyframes canvas-wipe {
+    from {
+      clip-path: polygon(
+        0 6%,
+        0 0,
+        0 3%,
+        0 0,
+        0 38%,
+        0 62%,
+        0 95%,
+        0 100%,
+        0 96%,
+        0 100%,
+        0 60%,
+        0 34%
+      );
+    }
+  }
+  .canvas-ink {
+    stroke-dasharray: 1;
+    animation: canvas-ink 620ms cubic-bezier(0.77, 0, 0.175, 1) 520ms backwards;
+  }
+  @keyframes canvas-ink {
+    from {
+      stroke-dashoffset: 1;
+      opacity: 0;
+    }
+    1% {
+      opacity: 1;
+    }
+  }
+  .canvas-badge {
+    animation: canvas-badge 240ms cubic-bezier(0.34, 1.5, 0.64, 1);
+  }
+  @keyframes canvas-badge {
+    from {
+      transform: scale(0.8);
+    }
+  }
+  /* The next tooltip is there at once, as the first one was waited for. */
+  .canvas-tip[data-state="delayed-open"] {
+    transform-origin: var(--radix-tooltip-content-transform-origin);
+    animation: canvas-tip 125ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @keyframes canvas-tip {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  .canvas-peer {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 160ms ease,
+      visibility 160ms;
+  }
+  .canvas-peer[data-here] {
+    opacity: 1;
+    visibility: visible;
+  }
+  .toast {
+    display: grid;
+    max-width: 100%;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      opacity 160ms ease,
+      transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+  .toast[data-leaving] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  /* Leaving is quicker than coming in. */
+  [data-leaving] :is(.canvas-pop, .canvas-rise, .canvas-empty) {
+    opacity: 0;
+    transition:
+      opacity 130ms ease,
+      transform 130ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  [data-leaving] .canvas-pop {
+    transform: scale(0.98);
+  }
+  [data-leaving] dialog.canvas-pop::backdrop {
+    opacity: 0;
+  }
+  @media (max-width: 767px) {
+    .canvas-sheet {
+      transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+      @starting-style {
+        opacity: 1;
+        transform: translateY(100%);
+      }
+    }
+    [data-leaving] .canvas-sheet {
+      opacity: 1;
+      transform: translateY(100%);
+      transition: transform 180ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .canvas-from-top,
+    .canvas-from-bottom,
+    .canvas-rise,
+    .canvas-tip[data-state="delayed-open"] {
+      animation-name: canvas-fade;
+    }
+    .canvas-wipe,
+    .canvas-ink,
+    .canvas-badge {
+      animation: none;
+    }
+    .canvas-beside,
+    .canvas-pop.canvas-beside {
+      transition: opacity 160ms ease;
+    }
+    .toast,
+    .canvas-sheet {
+      transition: opacity 160ms ease;
+      transform: none;
+      @starting-style {
+        grid-template-rows: 1fr;
+        opacity: 0;
+        transform: none;
+      }
+    }
+    [data-leaving] :is(.canvas-pop, .canvas-sheet),
+    .toast[data-leaving] {
+      opacity: 0;
+      transform: none;
+      transition: opacity 130ms ease;
+    }
+  }
   /* The paper behind a drawing in the chat. */
   .chat-paper {
     background:

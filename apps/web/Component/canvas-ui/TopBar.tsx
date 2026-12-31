@@ -63,7 +63,11 @@ function People({ people }: Pick<HeaderProps, "people">) {
   return (
     <ul aria-label="Here now" className="flex shrink-0 pl-2">
       {people.slice(0, most).map((person) => (
-        <li key={person.userId} title={person.name} className={face}>
+        <li
+          key={person.userId}
+          title={person.name}
+          className={cn(face, "canvas-pop")}
+        >
           {[...person.name][0]?.toUpperCase()}
         </li>
       ))}
@@ -91,7 +95,7 @@ function Share({ ready, shareOpen, onShare }: HeaderProps) {
 export function TopBar(props: HeaderProps & { menu: MenuActions }) {
   const { title, readOnly, people } = props;
   return (
-    <header className="pointer-events-none fixed inset-x-3.5 top-3.5 z-30 flex items-start justify-between gap-3 *:pointer-events-auto">
+    <header className="canvas-from-top pointer-events-none fixed inset-x-3.5 top-3.5 z-30 flex items-start justify-between gap-3 *:pointer-events-auto">
       <div className="canvas-panel flex h-[46px] min-w-0 items-center gap-1.5 pr-3.5 pl-1">
         <CanvasMenu {...props.menu} />
         <h1 className="max-w-[min(360px,30vw)] truncate text-[15px] font-bold tracking-[-0.02em]">
@@ -116,7 +120,7 @@ export function TopBar(props: HeaderProps & { menu: MenuActions }) {
 export function PhoneHeader(props: HeaderProps & { onBack: () => void }) {
   const { title, readOnly, people } = props;
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex h-[61px] items-center gap-2 border-b-2 border-(--line) bg-(--paper) pr-2.5 pl-1.5 text-(--ink)">
+    <header className="canvas-from-top fixed inset-x-0 top-0 z-30 flex h-[61px] items-center gap-2 border-b-2 border-(--line) bg-(--paper) pr-2.5 pl-1.5 text-(--ink)">
       <button
         type="button"
         aria-label="Back to all canvases"

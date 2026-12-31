@@ -20,6 +20,7 @@ import {
   type DrawingMode,
   type ToolSettings,
 } from "../../../Component/canvas Logic/types";
+import { Leaving } from "../../../Component/Leaving";
 import { BackgroundPanel } from "../../../Component/canvas-ui/BackgroundPanel";
 import {
   CollaboratorCursors,
@@ -622,14 +623,15 @@ export default function CanvasPage({
         <canvas
           ref={canvasRef}
           aria-label="Drawing canvas"
-          className="fixed inset-0 h-dvh w-screen touch-none"
+          data-ready={!!controls || undefined}
+          className="canvas-paper fixed inset-0 h-dvh w-screen touch-none"
         />
         <CollaboratorCursors people={people} />
         {!phone && <OwnQuickMessage userId={userId} pointer={pointer} />}
         {!controls && (
           <p
             role="status"
-            className="pointer-events-none fixed inset-0 flex items-center justify-center text-sm text-(--hint)"
+            className="canvas-wait pointer-events-none fixed inset-0 flex items-center justify-center text-sm text-(--hint)"
           >
             Opening canvas…
           </p>
@@ -670,141 +672,153 @@ export default function CanvasPage({
             onToggle: () => (chatOpen ? closeChat() : openChat()),
           }}
         />
-        {controls &&
-          viewport &&
-          !viewport.content &&
-          !readOnly &&
-          !mathOpen &&
-          !resultReady &&
-          !shareOpen && (
-            <EmptyState
-              phone={phone}
-              canShare={!readOnly}
-              onExample={openExample}
-              onGenerate={() => openCommands("draw")}
-            />
-          )}
+        <Leaving>
+          {controls &&
+            viewport &&
+            !viewport.content &&
+            !readOnly &&
+            !mathOpen &&
+            !resultReady &&
+            !shareOpen && (
+              <EmptyState
+                phone={phone}
+                canShare={!readOnly}
+                onExample={openExample}
+                onGenerate={() => openCommands("draw")}
+              />
+            )}
+        </Leaving>
 
         {controls && room && (
           <>
-            {shareOpen && (
-              <SharePanel room={room} onClose={() => setShareOpen(false)} />
-            )}
-            {mathOpen && (
-              <MathPanel
-                controls={controls}
-                selected={selection?.math ?? null}
-                drawSpeed={settings.drawSpeed}
-                onDrawSpeed={(drawSpeed) => updateSettings({ drawSpeed })}
-                onClose={() => setMathOpen(false)}
-              />
-            )}
-            {chatOpen && (
-              <ChatPanel
-                chat={chat}
-                ai={ai}
-                userId={userId}
-                userName={user?.name ?? ""}
-                people={people}
-                phone={phone}
-                readOnly={readOnly}
-                draft={draft}
-                onDraft={(next) => {
-                  setDraft(next);
-                  if (!readChatCommand(next)) setSuggested(false);
-                }}
-                suggested={suggested}
-                focus={chatFocus}
-                onSubmit={(text, retry) =>
-                  submitMessage(text, {
-                    clientId: retry?.clientId,
-                    about: retry ? retry.about : about?.id,
-                  })
-                }
-                about={about}
-                onAbout={(message) => {
-                  setAbout(message);
-                  setChatFocus((count) => count + 1);
-                }}
-                onAddSteps={addSteps}
-                light={light}
-                stuck={stuck}
-                onSendStuck={(elementIds) => {
-                  if (elementIds) controls.selectElements(elementIds);
-                  submitOrTell(stuck!.text);
-                }}
-                onEditStuck={() => {
-                  setDraft(stuck!.text.replace(/^(\/\w+)$/, "$1 "));
-                  setStuck(null);
-                  setChatFocus((count) => count + 1);
-                }}
-                onTryAgain={({ elementIds }, { text }) =>
-                  submitOrTell(text, { instead: elementIds })
-                }
-                onChange={(elementIds) => {
-                  if (!controls.selectElements(elementIds)) return;
-                  controls.showElements(elementIds);
-                  openCommands("improve");
-                }}
-                selection={selection}
-                onCapture={() =>
-                  controls.captureImage(true, 256, settings.background.color)
-                }
-                onShowSelection={() => {
-                  const bounds = controls.selectionBounds();
-                  if (bounds) controls.showArea(bounds);
-                  if (phone) closeChat();
-                }}
-                onSelect={
-                  phone
-                    ? () => {
-                        controls.setMode("select");
-                        closeChat();
-                      }
-                    : undefined
-                }
-                onShowPreview={() => {
-                  if (ai.previewBounds) controls.showArea(ai.previewBounds);
-                  if (phone) closeChat();
-                }}
-                isOnCanvas={controls.hasElements}
-                onShow={(elementIds) => {
-                  if (!controls.showElements(elementIds))
-                    addNotification(
-                      "info",
-                      "That drawing is no longer on the canvas.",
-                    );
-                  else if (phone) closeChat();
-                }}
-                onOwnKey={() => setKeyDialog({})}
-                onClose={closeChat}
-              />
-            )}
-            {resultReady && ai.previewBounds && viewport && (
-              <ResultBar
-                bounds={ai.previewBounds}
-                viewport={viewport}
-                inset={inset}
-                keepLabel={
-                  ai.preview?.command === "solve" ? "Keep answer" : "Keep"
-                }
-                onKeep={ai.keep}
-                onRemove={ai.remove}
-              />
-            )}
-            {!chatOpen && task && (
-              <div className="pointer-events-none fixed top-[70px] left-1/2 z-30 -translate-x-1/2 md:top-3.5">
-                <StatusBar
-                  busy={task.status === "running"}
-                  onShow={openChat}
-                  onDiscard={task.status === "failed" ? ai.stop : undefined}
-                >
-                  {task.status === "running"
-                    ? taskLabel(task)
-                    : "The AI command failed"}
-                </StatusBar>
-              </div>
-            )}
+            <Leaving>
+              {shareOpen && (
+                <SharePanel room={room} onClose={() => setShareOpen(false)} />
+              )}
+            </Leaving>
+            <Leaving>
+              {mathOpen && (
+                <MathPanel
+                  controls={controls}
+                  selected={selection?.math ?? null}
+                  drawSpeed={settings.drawSpeed}
+                  onDrawSpeed={(drawSpeed) => updateSettings({ drawSpeed })}
+                  onClose={() => setMathOpen(false)}
+                />
+              )}
+            </Leaving>
+            <Leaving ms={220}>
+              {chatOpen && (
+                <ChatPanel
+                  chat={chat}
+                  ai={ai}
+                  userId={userId}
+                  userName={user?.name ?? ""}
+                  people={people}
+                  phone={phone}
+                  readOnly={readOnly}
+                  draft={draft}
+                  onDraft={(next) => {
+                    setDraft(next);
+                    if (!readChatCommand(next)) setSuggested(false);
+                  }}
+                  suggested={suggested}
+                  focus={chatFocus}
+                  onSubmit={(text, retry) =>
+                    submitMessage(text, {
+                      clientId: retry?.clientId,
+                      about: retry ? retry.about : about?.id,
+                    })
+                  }
+                  about={about}
+                  onAbout={(message) => {
+                    setAbout(message);
+                    setChatFocus((count) => count + 1);
+                  }}
+                  onAddSteps={addSteps}
+                  light={light}
+                  stuck={stuck}
+                  onSendStuck={(elementIds) => {
+                    if (elementIds) controls.selectElements(elementIds);
+                    submitOrTell(stuck!.text);
+                  }}
+                  onEditStuck={() => {
+                    setDraft(stuck!.text.replace(/^(\/\w+)$/, "$1 "));
+                    setStuck(null);
+                    setChatFocus((count) => count + 1);
+                  }}
+                  onTryAgain={({ elementIds }, { text }) =>
+                    submitOrTell(text, { instead: elementIds })
+                  }
+                  onChange={(elementIds) => {
+                    if (!controls.selectElements(elementIds)) return;
+                    controls.showElements(elementIds);
+                    openCommands("improve");
+                  }}
+                  selection={selection}
+                  onCapture={() =>
+                    controls.captureImage(true, 256, settings.background.color)
+                  }
+                  onShowSelection={() => {
+                    const bounds = controls.selectionBounds();
+                    if (bounds) controls.showArea(bounds);
+                    if (phone) closeChat();
+                  }}
+                  onSelect={
+                    phone
+                      ? () => {
+                          controls.setMode("select");
+                          closeChat();
+                        }
+                      : undefined
+                  }
+                  onShowPreview={() => {
+                    if (ai.previewBounds) controls.showArea(ai.previewBounds);
+                    if (phone) closeChat();
+                  }}
+                  isOnCanvas={controls.hasElements}
+                  onShow={(elementIds) => {
+                    if (!controls.showElements(elementIds))
+                      addNotification(
+                        "info",
+                        "That drawing is no longer on the canvas.",
+                      );
+                    else if (phone) closeChat();
+                  }}
+                  onOwnKey={() => setKeyDialog({})}
+                  onClose={closeChat}
+                />
+              )}
+            </Leaving>
+            <Leaving>
+              {resultReady && ai.previewBounds && viewport && (
+                <ResultBar
+                  bounds={ai.previewBounds}
+                  viewport={viewport}
+                  inset={inset}
+                  keepLabel={
+                    ai.preview?.command === "solve" ? "Keep answer" : "Keep"
+                  }
+                  onKeep={ai.keep}
+                  onRemove={ai.remove}
+                />
+              )}
+            </Leaving>
+            <Leaving>
+              {!chatOpen && task && (
+                <div className="pointer-events-none fixed top-[70px] left-1/2 z-30 -translate-x-1/2 md:top-3.5">
+                  <StatusBar
+                    busy={task.status === "running"}
+                    onShow={openChat}
+                    onDiscard={task.status === "failed" ? ai.stop : undefined}
+                  >
+                    {task.status === "running"
+                      ? taskLabel(task)
+                      : "The AI command failed"}
+                  </StatusBar>
+                </div>
+              )}
+            </Leaving>
             {quick && (
               <QuickMessage
                 at={quick}
@@ -833,26 +847,32 @@ export default function CanvasPage({
             )}
           </>
         )}
-        {backgroundOpen && (
-          <BackgroundPanel
-            background={settings.background}
-            chosen={Object.keys(chosen.current).length > 0}
-            onChange={(change) =>
-              chooseBackground({ ...chosen.current, ...change })
-            }
-            onReset={() => chooseBackground({})}
-            onClose={() => setBackgroundOpen(false)}
-          />
-        )}
-        {keyDialog && (
-          <AiKeyDialog
-            reason={keyDialog.reason}
-            onClose={() => setKeyDialog(null)}
-          />
-        )}
-        {shortcutsOpen && (
-          <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
-        )}
+        <Leaving>
+          {backgroundOpen && (
+            <BackgroundPanel
+              background={settings.background}
+              chosen={Object.keys(chosen.current).length > 0}
+              onChange={(change) =>
+                chooseBackground({ ...chosen.current, ...change })
+              }
+              onReset={() => chooseBackground({})}
+              onClose={() => setBackgroundOpen(false)}
+            />
+          )}
+        </Leaving>
+        <Leaving>
+          {keyDialog && (
+            <AiKeyDialog
+              reason={keyDialog.reason}
+              onClose={() => setKeyDialog(null)}
+            />
+          )}
+        </Leaving>
+        <Leaving>
+          {shortcutsOpen && (
+            <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
+          )}
+        </Leaving>
       </main>
     </TooltipProvider>
   );

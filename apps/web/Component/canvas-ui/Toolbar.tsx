@@ -75,7 +75,6 @@ type ToolbarProps = {
   onKeepTool: (keep: boolean) => void;
   onMath: () => void;
   onFiles: (files: File[]) => void;
-  /** An AI command is under way. */
 };
 
 function useImagePicker(onFiles: (files: File[]) => void) {
@@ -108,7 +107,6 @@ const Shortcut = ({ children }: { children: string }) => (
   </span>
 );
 
-/** Opens the chat with the list of AI commands. */
 export function Toolbar(props: ToolbarProps) {
   const { mode, readOnly, disabled, keepTool, mathOpen } = props;
   const picker = useImagePicker(props.onFiles);
@@ -117,7 +115,7 @@ export function Toolbar(props: ToolbarProps) {
     <div
       role="toolbar"
       aria-label="Drawing tools"
-      className="canvas-panel fixed bottom-[76px] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center overflow-x-auto p-[3px] [scrollbar-width:none] min-[1160px]:bottom-3.5"
+      className="canvas-panel canvas-from-bottom fixed bottom-[76px] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center overflow-x-auto p-[3px] [scrollbar-width:none] min-[1160px]:bottom-3.5"
     >
       {groups.map((group, index) => (
         <Fragment key={index}>
@@ -248,7 +246,7 @@ export function PhoneToolbar(props: ToolbarProps & { menu: MenuActions }) {
     <div
       role="toolbar"
       aria-label="Drawing tools"
-      className="canvas-panel fixed inset-x-3 bottom-5 z-30 flex"
+      className="canvas-panel canvas-from-bottom fixed inset-x-3 bottom-5 z-30 flex"
     >
       {button("select")}
       {readOnly ? (
@@ -300,32 +298,30 @@ export function PhoneToolbar(props: ToolbarProps & { menu: MenuActions }) {
       >
         <Ellipsis size={22} />
       </button>
-      {moreOpen && (
-        <Dialog open onOpenChange={setMoreOpen}>
-          <DialogContent>
-            <DialogTitle>More</DialogTitle>
-            <ul className="border-t-2 border-(--soft)">
-              {more.map(([label, action, danger]) => (
-                <li key={label} className="border-b-2 border-(--soft)">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      action();
-                    }}
-                    className={cn(
-                      "w-full cursor-pointer py-3 text-left text-[17px] font-bold",
-                      danger && "text-(--danger)",
-                    )}
-                  >
-                    {label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </DialogContent>
-        </Dialog>
-      )}
+      <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+        <DialogContent>
+          <DialogTitle>More</DialogTitle>
+          <ul className="border-t-2 border-(--soft)">
+            {more.map(([label, action, danger]) => (
+              <li key={label} className="border-b-2 border-(--soft)">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    action();
+                  }}
+                  className={cn(
+                    "w-full cursor-pointer py-3 text-left text-[17px] font-bold",
+                    danger && "text-(--danger)",
+                  )}
+                >
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
       {picker.input}
       {svg.input}
     </div>

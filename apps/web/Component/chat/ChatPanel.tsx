@@ -1,5 +1,6 @@
 "use client";
 
+import { useLeaving } from "../Leaving";
 import {
   useEffect,
   useId,
@@ -126,6 +127,7 @@ function Entry({
   about,
   first = true,
   last = true,
+  fresh,
   children,
 }: {
   name: string;
@@ -141,6 +143,8 @@ function Entry({
   /** Whether it starts or ends a group of messages by one person. */
   first?: boolean;
   last?: boolean;
+  /** It came in while the chat was open. */
+  fresh?: boolean;
   children?: ReactNode;
 }) {
   const command = isCommand ? readChatCommand(text) : null;
@@ -148,6 +152,7 @@ function Entry({
     <li
       className={cn(
         "flex text-base leading-[1.4]",
+        fresh && "canvas-rise",
         first ? "mt-3.5 first:mt-0" : "mt-1",
         own ? "justify-end pl-9" : "gap-2 pr-4",
       )}
@@ -351,6 +356,7 @@ function Unsent({
       text={item.text}
       isCommand
       faded
+      fresh
     >
       {item.failed && (
         <p
@@ -398,6 +404,10 @@ function Messages(props: ChatPanelProps) {
   const [atBottom, setAtBottom] = useState(true);
   const drawn = useRef({ first: 0, height: 0, unsent: 0, stuck });
   const lastId = messages.at(-1)?.id;
+  // What was there when the chat opened does not have to come in.
+  const [opened, setOpened] = useState<number | null>(null);
+  if (opened === null && state !== "loading") setOpened(lastId ?? 0);
+  const isFresh = ({ id }: ChatMessage) => opened !== null && id > opened;
 
   useLayoutEffect(() => {
     const node = list.current!;
@@ -483,7 +493,13 @@ function Messages(props: ChatPanelProps) {
         <ul ref={content} className="flex flex-col">
           {messages.map((message, index) =>
             message.reply ? (
-              <li key={message.id} className="mt-3.5 first:mt-0">
+              <li
+                key={message.id}
+                className={cn(
+                  "mt-3.5 first:mt-0",
+                  isFresh(message) && "canvas-rise",
+                )}
+              >
                 <span className="sr-only">
                   AI, <Time iso={message.createdAt} />
                 </span>
@@ -514,6 +530,8 @@ function Messages(props: ChatPanelProps) {
               <Entry
                 key={message.id}
                 own={own(message)}
+                // Your own came in already, before it was sent.
+                fresh={isFresh(message) && !own(message)}
                 first={!together(messages[index - 1], message)}
                 last={!together(message, messages[index + 1])}
                 name={message.name}
@@ -536,7 +554,7 @@ function Messages(props: ChatPanelProps) {
             ),
           )}
           {ai.task && (
-            <li className="mt-3.5 first:mt-0">
+            <li className="canvas-rise mt-3.5 first:mt-0">
               <span className="sr-only">AI</span>
               <TaskStatus ai={ai} onOwnKey={onOwnKey} />
             </li>
@@ -588,7 +606,7 @@ function Messages(props: ChatPanelProps) {
             const node = list.current!;
             node.scrollTop = node.scrollHeight;
           }}
-          className="canvas-press absolute bottom-9 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 bg-(--mark) px-3 text-sm font-bold whitespace-nowrap text-(--on-mark) max-md:h-11"
+          className="canvas-rise canvas-press absolute bottom-9 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 bg-(--mark) px-3 text-sm font-bold whitespace-nowrap text-(--on-mark) max-md:h-11"
         >
           {unread} new
           <ArrowDown size={15} aria-hidden />
@@ -940,9 +958,12 @@ function PhoneSheet(props: ChatPanelProps) {
   const keyboard = useKeyboardHeight();
   const content = useRef<HTMLDivElement>(null);
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog.Root
+      open={!useLeaving()}
+      onOpenChange={(open) => !open && props.onClose()}
+    >
       <Dialog.Portal>
-        <Dialog.Overlay className="dash-fade fixed inset-0 z-50 bg-[#111110]/60" />
+        <Dialog.Overlay className="dash-shade fixed inset-0 z-50 bg-[#111110]/60" />
         <Dialog.Content
           ref={content}
           aria-describedby={undefined}
