@@ -110,3 +110,190 @@
     }
   }
 }
+
+/* Landing page. Follows the light or dark setting of the visitor's device. */
+@layer components {
+  body:has(.landing) {
+    --paper: #ffffff;
+    --ink: #111111;
+    --stage: #ffffff;
+    --rule: #111111;
+    --mark: #ffeb3b;
+    --on-mark: #111111;
+    --band: #111111;
+    --band-ink: #f5f5f2;
+    --band-text: #cfcfc8;
+    --band-rule: #6a6a64;
+    --cta: #ffeb3b;
+    --cta-ink: #111111;
+    --cta-button: #111111;
+    --cta-button-ink: #ffffff;
+    color-scheme: light dark;
+    background: var(--paper);
+  }
+  @media (prefers-color-scheme: dark) {
+    body:has(.landing) {
+      --paper: #111110;
+      --ink: #f5f5f2;
+      --stage: #1a1a18;
+      --rule: #55554f;
+      --band: #1e1e1c;
+      --cta: #111110;
+      --cta-ink: #ffeb3b;
+      --cta-button: #ffeb3b;
+      --cta-button-ink: #111111;
+    }
+  }
+  .landing {
+    overflow-x: clip;
+    font-family: var(--font-grotesk), system-ui, sans-serif;
+    color: var(--ink);
+  }
+  .landing :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+  }
+  .landing-wrap {
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+    padding-inline: clamp(20px, 5vw, 72px);
+  }
+  .landing-hand {
+    font-family: var(--font-hand), cursive;
+  }
+  .landing-h2 {
+    font-size: clamp(44px, 6.4vw, 92px);
+    line-height: 0.96;
+    font-weight: 700;
+    letter-spacing: -0.06em;
+  }
+  .landing-h3 {
+    font-size: 32px;
+    line-height: 38px;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+  }
+  .landing-text {
+    font-size: 20px;
+    line-height: 30px;
+  }
+  .landing-press,
+  .landing-button {
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .landing-press:active,
+  .landing-button:active {
+    transform: scale(0.97);
+  }
+  .landing-button {
+    display: inline-flex;
+    height: 66px;
+    align-items: center;
+    padding-inline: 30px;
+    font-size: 20px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .landing-choice {
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .landing-choice[aria-selected="true"],
+  .landing-choice[aria-pressed="true"] {
+    background: var(--mark);
+    color: var(--on-mark);
+  }
+  .landing-choice:focus-visible {
+    outline-offset: -6px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .landing-link:hover {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 5px;
+    }
+  }
+  /* The highlighter stroke behind a word, drawn from left to right. */
+  .landing-marker {
+    margin-left: -0.1em;
+    padding-inline: 0.16em 0.1em;
+    color: var(--on-mark);
+  }
+  .landing-marker::before {
+    content: "";
+    position: absolute;
+    inset: 0.115em 0 -0.14em;
+    background: var(--mark);
+    clip-path: polygon(
+      0.9% 9.5%,
+      33% 3%,
+      69% 6%,
+      98.5% 0,
+      99.8% 28%,
+      98.9% 60%,
+      100% 92.5%,
+      62% 97%,
+      26.5% 94%,
+      0.2% 100%,
+      1% 65%,
+      0 37%
+    );
+    transform-origin: left;
+    animation: landing-mark 700ms cubic-bezier(0.77, 0, 0.175, 1) 150ms
+      backwards;
+  }
+  .landing-cursor-in {
+    color: var(--ink);
+    animation: landing-cursor 700ms cubic-bezier(0.77, 0, 0.175, 1) 150ms
+      backwards;
+  }
+  .landing-scene {
+    transition: opacity 200ms ease;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .landing-faq summary {
+    list-style: none;
+  }
+  .landing-faq summary::-webkit-details-marker {
+    display: none;
+  }
+  .landing-faq summary svg {
+    transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .landing-faq[open] summary svg {
+    transform: rotate(45deg);
+  }
+  @keyframes landing-mark {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes landing-cursor {
+    from {
+      transform: translateX(-5em);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.landing) {
+      scroll-behavior: smooth;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .landing-marker::before,
+    .landing-cursor-in {
+      animation: none;
+    }
+    .landing-press:active,
+    .landing-button:active {
+      transform: none;
+    }
+    .landing-faq summary svg {
+      transition: none;
+    }
+  }
+}
