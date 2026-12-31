@@ -2,10 +2,13 @@
   "name": "websocket",
   "version": "1.0.0",
   "type": "module",
+  "exports": {
+    "./server": "./dist/server.js"
+  },
   "scripts": {
     "build": "tsc -b",
     "test": "node --test test/messages.test.mjs",
-    "test:integration": "node --test test/*.integration.test.mjs",
+    "test:integration": "node --test --test-concurrency=1 test/*.integration.test.mjs",
     "start": "node dist/index.js",
     "dev": "tsc -b && node dist/index.js"
   },

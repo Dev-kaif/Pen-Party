@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -b",
     "test": "node --test test/validation.test.mjs test/ai-providers.test.mjs test/activity.test.mjs",
-    "test:integration": "node --test test/*.integration.test.mjs",
+    "test:integration": "node --test --test-concurrency=1 test/*.integration.test.mjs",
     "start": "node dist/index.js",
     "dev": "tsc -b && node dist/index.js"
   },
@@ -22,6 +22,7 @@
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "multer": "2.5.0",
+    "websocket": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {},

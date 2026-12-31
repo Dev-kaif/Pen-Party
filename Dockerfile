@@ -1,5 +1,6 @@
 # One file for the whole repository. Each service is a target of its own:
-# web, server and websocket, and migrate, which only sets up the database.
+# web, server and websocket, migrate, which only sets up the database, and
+# together, which is server and websocket in one.
 
 FROM node:26-slim AS base
 WORKDIR /app
@@ -62,3 +63,8 @@ COPY --from=web-files --chown=node:node /app/apps/web/public apps/web/public
 USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
+
+# The API and the WebSocket service on one port. This is what runs on Azure.
+FROM services AS together
+WORKDIR /app/apps/server
+CMD ["node", "dist/together.js"]

@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { authEnv, websocketEnv } from "@repo/backend/env";
 import { logger } from "@repo/backend/logger";
@@ -102,13 +103,15 @@ function enqueueMessage(
 }
 
 export function createWebSocketServer(
-  options: { port?: number; host?: string } = {},
+  /** With a server, it uses the port of that one. */
+  options: { port?: number; host?: string; server?: Server } = {},
 ) {
   const env = websocketEnv();
   const origins = authEnv().CORS_ORIGINS;
   const wss = new WebSocketServer({
-    host: options.host ?? env.HOST,
-    port: options.port ?? env.PORT,
+    ...(options.server
+      ? { server: options.server }
+      : { host: options.host ?? env.HOST, port: options.port ?? env.PORT }),
     maxPayload: env.WS_MAX_PAYLOAD_BYTES,
     // Browsers send cookies along no matter which page connects, and say which
     // one it is. Other programs do not, but they have no cookies of anyone.
