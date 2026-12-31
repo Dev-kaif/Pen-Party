@@ -1,0 +1,14 @@
+# Using the canvas
+
+- **Draw:** pen, rectangle, ellipse, triangle, line, arrow and text. Hold Shift for squares, circles and snapped angles, or Alt to draw from the center. Arrows attach to the shapes at their ends and follow them; hold Command or Control to prevent that. Drag the middle of a selected line or arrow to bend it, and double-click it to make it straight again.
+- **One drawing at a time:** after each drawing the canvas goes back to the select tool. Press `Q`, or the lock in the toolbar, to keep a tool active, for example to write by hand.
+- **Move around:** scroll or use two fingers to pan; pinch or Cmd/Ctrl + scroll to zoom; hold Space and drag to pan with a mouse. Once a stylus is used, fingers only move the canvas.
+- **Edit:** select, move, resize, rotate, group, reorder, duplicate (or Alt + drag) and restyle. Double-click text to edit it. Changes made while disconnected are sent after reconnecting, as long as the page stays open.
+- **Bring things in:** paste or drop images, SVG files and text. Images are scaled down to at most 1400 px before they are saved.
+- **Plot:** the equation shows as a dotted preview that you can drag into place. **Plot** then draws the curve live for everyone in the room; click or press Esc to skip, and pick a drawing speed from 0.25× to 4×. Click a plot to edit its equation or replay the drawing.
+- **Erase:** the eraser removes whole elements; the scissors cut parts out of strokes and outlines.
+- **Background:** pick dots, a grid or no pattern, and a color, from the menu. It is saved in the browser and only changes your own view and exports.
+
+Press `?` on the canvas for every keyboard shortcut. Viewers can look around, copy and export, but not edit.
+
+**Chat and AI commands:** the Chat button opens the conversation of the canvas. Type `/` there, or press `/` on the canvas, for `/draw`, `/improve` and `/solve`. When a value is missing, `/solve` says which one instead of guessing. The last two work on what is selected, and the message box shows a picture of it. For `/improve`, the AI only decides what to add and to which part it belongs; `placeAdditions` in `packages/canvas-engine/src/additions.ts` works out where texts, arrows, angle marks and labels with pointers go. **Ask AI**, beside or on the menu of a selection, opens the chat with the likeliest of the two chosen. `/improve` changes the drawing in place: only what you ask for, or all of it when a rough sketch is to be cleaned up. It first works out what you want, in any words or language. Asked to add or complete something, it fills in what is missing and names what it made up. The result is a preview only you see until you choose Keep, and one you did not keep can be brought back from the chat. Press `C` for a quick message beside your cursor. Viewers can chat, but not use AI commands.
