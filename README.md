@@ -113,6 +113,15 @@ Open <http://localhost:3000>, create an account and start a canvas.
 
 `/solve` on a drawing needs a model that can read images.
 
+### Email and Google login
+
+Both are optional. Add them to `apps/server/.env` and restart the API server.
+
+- **Email** confirms new accounts and resets passwords. Create a key on [resend.com](https://resend.com), verify your domain there, then set `RESEND_API_KEY` and `EMAIL_FROM`. Without them no emails are sent, and new accounts work right away.
+- **Google login** needs an OAuth client of type "Web application" from the [Google Cloud console](https://console.cloud.google.com/apis/credentials). Add `http://localhost:5001/api/auth/callback/google` as a redirect URI, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+> **Accounts that exist before you turn on email** have to confirm their address the next time they log in.
+
 ---
 
 ## Using it
@@ -243,7 +252,20 @@ pnpm format:check  # only report files that are not formatted
 - Give both services the same `BETTER_AUTH_SECRET`. Make one with `openssl rand -base64 32`; do not use the one from the example file.
 - Put the web app and both services under one parent domain and set `COOKIE_DOMAIN` to it, or logins will not work.
 - Set `CORS_ORIGINS` to the address of the web app on both servers, and `BETTER_AUTH_URL` to the address of the API server.
+- To log in with Google, add `<address of the API server>/api/auth/callback/google` as a redirect URI. For emails, use a sender on your own domain.
+- Search results and link previews point to `https://penparty.app`. For your own copy, set `NEXT_PUBLIC_SITE_URL` before building.
 - Back up the database, then run `pnpm --filter @repo/db exec prisma migrate deploy` before starting a new version.
+
+For example, with everything under `penparty.app`:
+
+| Setting                   | Value                      |
+| ------------------------- | -------------------------- |
+| `NEXT_PUBLIC_BACKEND_URL` | `https://api.penparty.app` |
+| `NEXT_PUBLIC_WS_URL`      | `wss://ws.penparty.app`    |
+| `BETTER_AUTH_URL`         | `https://api.penparty.app` |
+| `CORS_ORIGINS`            | `https://penparty.app`     |
+| `COOKIE_DOMAIN`           | `penparty.app`             |
+| `NODE_ENV`                | `production`               |
 
 ## Known limits
 

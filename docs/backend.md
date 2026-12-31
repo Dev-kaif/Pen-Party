@@ -21,6 +21,9 @@ Set these on the service that uses them:
 | `BETTER_AUTH_SECRET`                                         | HTTP server and WebSocket service | Signs the session cookie. At least 32 random characters, the same in both services.                                                                                                                              |
 | `BETTER_AUTH_URL`                                            | HTTP server                       | Public address of the HTTP server, such as `https://api.example.com`. Defaults to `http://localhost:<PORT>`; set it in production.                                                                               |
 | `COOKIE_DOMAIN`                                              | HTTP server and WebSocket service | Parent domain of the web app and both services, such as `example.com`. Needed when they are on different subdomains.                                                                                             |
+| `RESEND_API_KEY` / `EMAIL_FROM`                              | HTTP server                       | Sends emails through [Resend](https://resend.com), from an address such as `Pen Party <hello@example.com>`. Set both or neither. Without them addresses are not confirmed and passwords cannot be reset.         |
+| `EMAIL_DAILY_LIMIT`                                          | HTTP server                       | Emails per day for everyone together; defaults to 100, which is what Resend's free plan allows.                                                                                                                  |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`                  | HTTP server                       | Turns on Google login. The redirect URI is `<BETTER_AUTH_URL>/api/auth/callback/google`. Set both or neither.                                                                                                    |
 | `AI_PROVIDER`                                                | HTTP server                       | `google`, `openrouter` or `cloudflare`. Add backups after a comma, such as `google,openrouter`. Without it, every provider with a key is used in the order OpenRouter, Google, Cloudflare.                       |
 | `GEMINI_API_KEY` / `GEMINI_MODEL`                            | HTTP server                       | Key and model for `google`, used through the `@google/genai` SDK; the model defaults to `gemini-3.5-flash-lite`.                                                                                                 |
 | `GEMINI_MAX_COMPLETION_TOKENS` / `GEMINI_TIMEOUT_MS`         | HTTP server                       | Longest answer (including thinking) and wait; default to 16384 tokens and 120 seconds.                                                                                                                           |
@@ -40,7 +43,7 @@ Set these on the service that uses them:
 | `WS_MESSAGE_RATE_LIMIT` / `WS_MESSAGE_RATE_WINDOW_MS`        | WebSocket service                 | Per-user message ceiling; defaults to 500 messages per 10 seconds.                                                                                                                                               |
 | `NODE_ENV`                                                   | Each service                      | `development`, `test`, or `production`; defaults to `development`.                                                                                                                                               |
 
-The web app also needs `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` at build time; those are frontend settings, not server secrets. Set `CORS_ORIGINS` to the deployed frontend origin in production.
+The web app also needs `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` at build time; those are frontend settings, not server secrets. `NEXT_PUBLIC_SITE_URL` is the address used in search results and link previews; it defaults to `https://penparty.app`, so set it when you host your own copy. Set `CORS_ORIGINS` to the deployed frontend origin in production.
 
 ## Authentication
 
@@ -50,7 +53,30 @@ Sessions last seven days and are extended while someone uses the web app. Loggin
 
 **When deploying,** the web app, the HTTP server and the WebSocket service must share a parent domain, such as `app.example.com`, `api.example.com` and `ws.example.com`, with `COOKIE_DOMAIN=example.com` on both services. Browsers do not send the login cookie between unrelated domains.
 
-Email verification and password resets are not set up, as they need a service that sends emails.
+### Emails
+
+`packages/auth/src/emails.ts` holds every email. **Nothing a visitor typed is ever part of one**, not even their name, so nobody can send their own words or links through this server. Links lead to `/auth/verify` and `/auth/reset` on the first address in `CORS_ORIGINS`. Those pages wait for a click, because mail scanners open every link.
+
+Every request that can lead to an email is counted first, in the `EmailRequest` table, as keyed hashes that are deleted after a day:
+
+| Limit               | Amount                                                      |
+| ------------------- | ----------------------------------------------------------- |
+| One inbox           | 1 a minute and 6 a day. `name+anything@` counts as `name@`. |
+| One network address | 40 an hour                                                  |
+| Everyone together   | `EMAIL_DAILY_LIMIT` a day                                   |
+
+Requests count whether or not the address has an account, and get the same answer. Too many are refused with `429`, the code `TOO_MANY_EMAILS` and `seconds` to wait. On top of that, all login and email routes together allow 20 attempts a minute per network address.
+
+### Who an account belongs to
+
+Anyone can sign up with an address that is not theirs, so:
+
+- With email turned on, an account cannot be used until its address is confirmed.
+- Google only joins an existing account if that address was confirmed before. Otherwise login ends with `account_not_linked`, and resetting the password makes the account theirs.
+- Signing up again with an address that was never confirmed sends a link to choose a new password, not one that confirms the first password.
+- Resetting a password confirms the address and ends every session.
+
+Names have 1–50 characters, without web addresses, control characters or marks that reorder text. Google's access tokens and photos are not stored.
 
 ## HTTP endpoints
 
@@ -62,12 +88,19 @@ Health check; no authentication or body required.
 
 - `200`: plain text `pong`.
 
+### `GET /api/auth-features`
+
+Returns `{ "email": true, "google": true }`: what the login page can offer. No login needed.
+
 ### `/api/auth/*`
 
 Better Auth's own endpoints. The web app uses:
 
-- `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. Names have 1–50 characters and passwords 8–128. Also logs in.
+- `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. Names have 1–50 characters and passwords 8–128. Logs in, or sends an email to confirm the address when emails are on.
 - `POST /api/auth/sign-in/email` with `{ "email", "password" }`
+- `POST /api/auth/sign-in/social` with `{ "provider": "google", "callbackURL", "errorCallbackURL" }` returns the `url` to go to
+- `POST /api/auth/send-verification-email` with `{ "email" }`, and `GET /api/auth/verify-email?token=`
+- `POST /api/auth/request-password-reset` with `{ "email" }`, and `POST /api/auth/reset-password` with `{ "token", "newPassword" }`
 - `GET /api/auth/get-session`
 - `POST /api/auth/sign-out`
 
