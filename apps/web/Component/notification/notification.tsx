@@ -21,9 +21,9 @@ type NotificationContextType = {
 };
 
 const icons: Record<NotificationType, ReactNode> = {
-  success: <CheckCircle size={18} className="text-emerald-400" />,
-  error: <XCircle size={18} className="text-red-400" />,
-  warning: <AlertCircle size={18} className="text-amber-400" />,
+  success: <CheckCircle size={18} className="text-(--ink)" />,
+  error: <XCircle size={18} className="text-(--danger)" />,
+  warning: <AlertCircle size={18} className="text-(--ink)" />,
   info: <Info size={18} className="text-sky-400" />,
 };
 
@@ -69,22 +69,22 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed left-1/2 top-16 z-[100] flex w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2"
+        className="pointer-events-none fixed left-1/2 top-16 z-100 flex w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2"
       >
         {notifications.map((item) => (
           <div
             key={item.id}
             role={item.type === "error" ? "alert" : "status"}
             style={{ "--from": "top" } as React.CSSProperties}
-            className="canvas-panel canvas-pop pointer-events-auto flex max-w-full items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100"
+            className="canvas-panel canvas-pop pointer-events-auto flex max-w-full items-start gap-2.5  px-3.5 py-2.5 text-sm text-(--ink)"
           >
             <span className="mt-px shrink-0">{icons[item.type]}</span>
-            <span className="min-w-0 break-words">{item.message}</span>
+            <span className="min-w-0 wrap-break-word">{item.message}</span>
             <button
               type="button"
               aria-label="Dismiss"
               onClick={() => removeNotification(item.id)}
-              className="canvas-press -mr-1 shrink-0 rounded p-0.5 text-zinc-400 hover:text-white"
+              className="canvas-press -mr-1 shrink-0  p-0.5 text-(--hint) hover:text-(--ink)"
             >
               <X size={16} />
             </button>

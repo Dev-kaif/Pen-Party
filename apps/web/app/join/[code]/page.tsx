@@ -35,7 +35,7 @@ export default function JoinPage({
   return (
     <main
       role="status"
-      className="flex min-h-dvh items-center justify-center bg-[#0d0d12] text-sm text-zinc-500"
+      className="flex min-h-dvh items-center justify-center bg-(--paper) text-sm text-(--hint)"
     >
       Joining the canvas…
     </main>

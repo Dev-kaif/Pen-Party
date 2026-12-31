@@ -74,7 +74,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         onClick={(event) => {
           if (event.target === dialog.current) settle(false);
         }}
-        className="canvas-panel canvas-pop m-auto w-[min(400px,calc(100vw-2rem))] rounded-2xl p-0 text-zinc-100 backdrop:bg-black/60"
+        className="canvas-panel canvas-pop m-auto w-[min(400px,calc(100vw-2rem))]  p-0 text-(--ink) backdrop:bg-[#111110]/60"
       >
         <div className="p-6">
           <h2
@@ -85,7 +85,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           </h2>
           <p
             id="confirm-description"
-            className="mt-2 text-[13px] leading-relaxed text-zinc-400"
+            className="mt-2 text-[13px] leading-relaxed text-(--hint)"
           >
             {question?.description}
           </p>

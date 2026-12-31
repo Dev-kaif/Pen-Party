@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, RefreshCw, UserMinus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 import { isSignedOutError } from "../axios";
-import { Button, Choices, IconButton, Panel } from "../canvas-ui/controls";
+import { Button, Choices, Panel } from "../canvas-ui/controls";
 import { apiErrorMessage } from "../canvas-ui/errors";
 import { useConfirm } from "../confirm/confirm";
 import { useNotification } from "../notification/notification";
@@ -21,14 +21,45 @@ import {
   type Room,
 } from "./api";
 
-const ROLES: Array<{ value: JoinRole; label: string; content: string }> = [
-  { value: "EDITOR", label: "Can edit", content: "Can edit" },
-  { value: "VIEWER", label: "Can view", content: "Can view" },
+const ROLES: Array<{ value: JoinRole; label: string }> = [
+  { value: "EDITOR", label: "Can edit" },
+  { value: "VIEWER", label: "Can view" },
 ];
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+/** The code, one box for each letter. The second half is highlighted. */
+function CodeBoxes({ code }: { code: string }) {
+  return (
+    <div>
+      <span className="sr-only">{formatCode(code)}</span>
+      <div aria-hidden className="canvas-hand grid grid-cols-4 gap-1">
+        {[...code].map((letter, i) => (
+          <span
+            key={i}
+            className={cn(
+              "flex aspect-[7/6] items-center justify-center border-2 border-(--line) text-4xl max-md:aspect-[83/78] max-md:text-5xl",
+              i >= 4 && "bg-(--mark) text-(--on-mark)",
+            )}
+          >
+            {letter}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CopyButton({
+  label,
+  value,
+  primary,
+  className,
+}: {
+  label: string;
+  value: string;
+  primary?: boolean;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
-  const text = useRef<HTMLOutputElement>(null);
   const { addNotification } = useNotification();
   const copy = async () => {
     try {
@@ -36,30 +67,18 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Some browsers block copying, so leave the text ready to copy by hand.
-      getSelection()?.selectAllChildren(text.current!);
-      addNotification(
-        "info",
-        "Your browser blocked copying. The text is selected, so you can copy it yourself.",
-      );
+      // Some browsers block copying, so show it to copy by hand.
+      addNotification("info", `Your browser blocked copying. It is ${value}`);
     }
   };
   return (
-    <div>
-      <p className="mb-1.5 text-xs text-zinc-400">{label}</p>
-      <div className="flex items-center gap-1.5">
-        <output
-          ref={text}
-          className="min-w-0 flex-1 select-text truncate rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[13px] text-zinc-200"
-        >
-          {value}
-        </output>
-        <Button aria-label={`Copy ${label.toLowerCase()}`} onClick={copy}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
-    </div>
+    <Button
+      tone={primary ? "primary" : "default"}
+      className={cn("h-11 flex-1", className)}
+      onClick={copy}
+    >
+      {copied ? "Copied" : label}
+    </Button>
   );
 }
 
@@ -122,39 +141,122 @@ export function SharePanel({
       );
     });
 
+  const newCode = async () => {
+    if (
+      removed ||
+      (await confirm({
+        title: "Get a new code?",
+        description:
+          "The old code and link stop working. People who already joined stay.",
+        action: "Get a new code",
+      }))
+    )
+      void replaceCode();
+  };
+  const changeMember = async (member: Member, choice: string) => {
+    if (choice === "REMOVE") {
+      if (
+        await confirm({
+          title: `Remove ${member.name}?`,
+          description: "They lose access to this canvas. What they drew stays.",
+          action: "Remove",
+          danger: true,
+        })
+      )
+        void attempt(async () => {
+          await removeMember(room.id, member.userId);
+          setMembers((all) =>
+            all.filter(({ userId }) => userId !== member.userId),
+          );
+          setRemoved(member.name);
+        });
+      return;
+    }
+    const role = choice as JoinRole;
+    void attempt(async () => {
+      await setMemberRole(room.id, member.userId, role);
+      setMembers((all) =>
+        all.map((other) =>
+          other.userId === member.userId ? { ...other, role } : other,
+        ),
+      );
+    });
+  };
+
   return (
-    <Panel
-      title="Share this canvas"
-      onClose={onClose}
-      from="top right"
-      className="right-4 top-[68px] max-h-[calc(100dvh-160px)] w-[340px] max-w-[calc(100vw-2rem)]"
-    >
-      <div className="flex flex-col gap-4 text-[13px]">
-        {error && (
-          <p role="alert" className="text-xs text-red-300">
-            {error}
-          </p>
-        )}
-        {!invite && !error && (
-          <p role="status" className="text-xs text-zinc-500">
-            Loading…
-          </p>
-        )}
-        {invite && (
-          <>
-            <CopyRow
-              label="Invite link"
-              value={`${window.location.origin}/join/${formatCode(invite.code)}`}
-            />
-            <CopyRow label="Room code" value={formatCode(invite.code)} />
-            {isOwner ? (
-              <>
+    <>
+      {/* Phones show this as a sheet over a dimmed canvas. */}
+      <div
+        aria-hidden
+        onClick={onClose}
+        className="fixed inset-0 z-40 bg-[#111110]/55 md:hidden"
+      />
+      <Panel
+        plain
+        title="Share this canvas"
+        onClose={onClose}
+        from="top right"
+        className="top-[66px] right-3.5 max-h-[calc(100dvh-90px)] w-[334px] max-w-[calc(100vw-2rem)] max-md:max-h-[85dvh]!"
+      >
+        <div className="flex flex-col gap-4 text-sm">
+          {error && (
+            <p role="alert" className="text-(--danger)">
+              {error}
+            </p>
+          )}
+          {!invite && !error && (
+            <p role="status" className="text-(--hint)">
+              Loading…
+            </p>
+          )}
+          {invite && (
+            <>
+              <CodeBoxes code={invite.code} />
+              {removed && (
+                <p className="bg-(--mark) p-3 text-(--on-mark)">
+                  {removed} still knows the code. Get a new one to keep them
+                  out.
+                </p>
+              )}
+              {isOwner && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={newCode}
+                  className="cursor-pointer self-start text-(--hint) underline underline-offset-4 max-md:hidden"
+                >
+                  Get a new code
+                </button>
+              )}
+              <div className="flex gap-2">
+                <CopyButton
+                  primary
+                  label="Copy link"
+                  value={`${window.location.origin}/join/${formatCode(invite.code)}`}
+                />
+                <CopyButton
+                  label="Copy code"
+                  value={formatCode(invite.code)}
+                  className={isOwner ? "max-md:hidden" : ""}
+                />
+                {isOwner && (
+                  <Button
+                    disabled={busy}
+                    onClick={newCode}
+                    className="h-11 flex-1 md:hidden"
+                  >
+                    New code
+                  </Button>
+                )}
+              </div>
+              {isOwner ? (
                 <div>
-                  <p className="mb-1.5 text-xs text-zinc-400">
-                    People who join
-                  </p>
+                  <p className="mb-2 text-(--hint)">People who join</p>
                   <Choices
-                    options={ROLES}
+                    options={ROLES.map((role) => ({
+                      ...role,
+                      content: role.label,
+                    }))}
                     value={invite.joinRole}
                     onChange={(joinRole) =>
                       void attempt(async () => {
@@ -164,116 +266,58 @@ export function SharePanel({
                     }
                   />
                 </div>
-                {removed && (
-                  <p className="rounded-lg bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-200">
-                    {removed} still knows the code. Get a new one to keep them
-                    out.
-                  </p>
-                )}
-                <Button
-                  tone={removed ? "primary" : "default"}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (
-                      removed ||
-                      (await confirm({
-                        title: "Get a new code?",
-                        description:
-                          "The old code and link stop working. People who already joined stay.",
-                        action: "Get a new code",
-                      }))
-                    )
-                      void replaceCode();
-                  }}
-                >
-                  <RefreshCw size={14} />
-                  Get a new code
-                </Button>
-              </>
-            ) : (
-              <p className="text-xs text-zinc-500">
-                People who join{" "}
-                {invite.joinRole === "EDITOR" ? "can edit." : "can only view."}
-              </p>
-            )}
-          </>
-        )}
-        {members.length > 0 && (
-          <div className="border-t border-white/[0.07] pt-3">
-            <p className="mb-1 text-xs text-zinc-400">People</p>
-            <ul>
+              ) : (
+                <p className="text-(--hint)">
+                  People who join{" "}
+                  {invite.joinRole === "EDITOR"
+                    ? "can edit."
+                    : "can only view."}
+                </p>
+              )}
+            </>
+          )}
+          {members.length > 0 && (
+            <ul className="border-t border-(--soft) pt-2">
               {members.map((member) => (
                 <li
                   key={member.userId}
-                  className="flex h-9 items-center gap-1.5"
+                  className="flex h-9 items-center gap-2.5 max-md:h-12"
                 >
-                  <span className="min-w-0 flex-1 truncate text-zinc-200">
+                  <span
+                    aria-hidden
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--ink) text-xs font-bold text-(--paper) max-md:hidden"
+                  >
+                    {[...member.name][0]?.toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate max-md:font-bold">
                     {member.name}
                   </span>
                   {member.role === "OWNER" ? (
-                    <span className="text-xs text-zinc-500">Owner</span>
+                    <span className="text-(--hint)">Owner</span>
                   ) : (
-                    <>
-                      <select
-                        aria-label={`What ${member.name} can do`}
-                        className="canvas-field w-auto py-1 text-xs"
-                        disabled={busy}
-                        value={member.role}
-                        onChange={(event) => {
-                          const role = event.target.value as JoinRole;
-                          void attempt(async () => {
-                            await setMemberRole(room.id, member.userId, role);
-                            setMembers((all) =>
-                              all.map((other) =>
-                                other.userId === member.userId
-                                  ? { ...other, role }
-                                  : other,
-                              ),
-                            );
-                          });
-                        }}
-                      >
-                        {ROLES.map(({ value, label }) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                      <IconButton
-                        label={`Remove ${member.name}`}
-                        className="size-7"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (
-                            await confirm({
-                              title: `Remove ${member.name}?`,
-                              description:
-                                "They lose access to this canvas. What they drew stays.",
-                              action: "Remove",
-                              danger: true,
-                            })
-                          )
-                            void attempt(async () => {
-                              await removeMember(room.id, member.userId);
-                              setMembers((all) =>
-                                all.filter(
-                                  ({ userId }) => userId !== member.userId,
-                                ),
-                              );
-                              setRemoved(member.name);
-                            });
-                        }}
-                      >
-                        <UserMinus size={14} />
-                      </IconButton>
-                    </>
+                    <select
+                      aria-label={`What ${member.name} can do`}
+                      className="field-sizing-content cursor-pointer appearance-none bg-(--panel) text-right text-(--hint) hover:underline"
+                      disabled={busy}
+                      value={member.role}
+                      onChange={(event) =>
+                        void changeMember(member, event.target.value)
+                      }
+                    >
+                      {ROLES.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                      <option value="REMOVE">Remove…</option>
+                    </select>
                   )}
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-      </div>
-    </Panel>
+          )}
+        </div>
+      </Panel>
+    </>
   );
 }

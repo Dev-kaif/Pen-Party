@@ -34,9 +34,9 @@ export function JoinScreen({
     }
   };
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#0d0d12] px-6 text-center text-zinc-100 [color-scheme:dark]">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-(--paper) px-6 text-center text-(--ink)">
       <h1 className="text-xl font-semibold">{title}</h1>
-      <p className="max-w-sm text-sm text-zinc-400">{message}</p>
+      <p className="max-w-sm text-sm text-(--hint)">{message}</p>
       <form
         className="flex w-full max-w-xs flex-col gap-2.5"
         onSubmit={(event) => {
@@ -57,7 +57,7 @@ export function JoinScreen({
           onChange={(event) => setCode(event.target.value)}
         />
         {error && (
-          <p role="alert" className="text-xs text-red-300">
+          <p role="alert" className="text-xs text-(--danger)">
             {error}
           </p>
         )}
