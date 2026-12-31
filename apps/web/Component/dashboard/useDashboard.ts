@@ -23,6 +23,9 @@ type Filter = (typeof FILTERS)[number];
 /** How often to look again at who is drawing. */
 const REFRESH_MS = 30_000;
 
+/** How long typing has to pause before the search looks. */
+const SEARCH_WAIT_MS = 250;
+
 /** Everything the dashboard does. The two layouts only show it. */
 export function useDashboard() {
   const [rooms, setRooms] = useState<RoomEntry[]>();
@@ -68,11 +71,20 @@ export function useDashboard() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const query = search.trim().toLowerCase();
+  // Each result loads a preview and a history, so not one for every letter.
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setQuery(search.trim().toLowerCase()),
+      SEARCH_WAIT_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const shown = (rooms ?? []).filter(
     (room) =>
       (filter === "All" || (room.role === "OWNER") === (filter === "Yours")) &&
-      room.name.toLowerCase().includes(query),
+      // Clearing the search shows everything at once.
+      (!search || room.name.toLowerCase().includes(query)),
   );
 
   const open = (id: number) => router.push(`/canvas/${id}`);
