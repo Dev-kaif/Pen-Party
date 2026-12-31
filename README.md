@@ -203,15 +203,15 @@ Set these on the service that uses them:
 | Variable                                                     | Used by                           | Purpose                                                                                                                                                                                    |
 | ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `DATABASE_URL`                                               | HTTP server and WebSocket service | PostgreSQL connection string used by Prisma.                                                                                                                                               |
-| `BETTER_AUTH_SECRET`                                         | HTTP server and WebSocket service | Signs the session cookie. At least 32 random characters, the same in both services. `JWT_SECRET`, its old name, still works.                                                               |
+| `BETTER_AUTH_SECRET`                                         | HTTP server and WebSocket service | Signs the session cookie. At least 32 random characters, the same in both services.                                                                                                        |
 | `BETTER_AUTH_URL`                                            | HTTP server                       | Public address of the HTTP server, such as `https://api.example.com`. Defaults to `http://localhost:<PORT>`; set it in production.                                                         |
 | `COOKIE_DOMAIN`                                              | HTTP server and WebSocket service | Parent domain of the web app and both services, such as `example.com`. Needed when they are on different subdomains.                                                                       |
 | `AI_PROVIDER`                                                | HTTP server                       | `google`, `openrouter` or `cloudflare`. Add backups after a comma, such as `google,openrouter`. Without it, every provider with a key is used in the order OpenRouter, Google, Cloudflare. |
 | `GEMINI_API_KEY` / `GEMINI_MODEL`                            | HTTP server                       | Key and model for `google`, used through the `@google/genai` SDK; the model defaults to `gemini-3.5-flash-lite`.                                                                           |
-| `GEMINI_MAX_COMPLETION_TOKENS` / `GEMINI_TIMEOUT_MS`         | HTTP server                       | Longest answer (including thinking) and wait; default to 16384 tokens and 120 seconds.                                                                                                      |
+| `GEMINI_MAX_COMPLETION_TOKENS` / `GEMINI_TIMEOUT_MS`         | HTTP server                       | Longest answer (including thinking) and wait; default to 16384 tokens and 120 seconds.                                                                                                     |
 | `OPENROUTER_API_KEY`                                         | HTTP server                       | Key for `openrouter`. Give the key a daily spending limit on OpenRouter.                                                                                                                   |
 | `OPENROUTER_MODEL`                                           | HTTP server                       | Model id; defaults to `deepseek/deepseek-v4.1-flash`. Solve requires a model that reads images.                                                                                            |
-| `OPENROUTER_MAX_COMPLETION_TOKENS` / `OPENROUTER_TIMEOUT_MS` | HTTP server                       | Longest answer and wait; default to 16384 tokens and 120 seconds.                                                                                                                           |
+| `OPENROUTER_MAX_COMPLETION_TOKENS` / `OPENROUTER_TIMEOUT_MS` | HTTP server                       | Longest answer and wait; default to 16384 tokens and 120 seconds.                                                                                                                          |
 | `AI_DAILY_LIMIT`                                             | HTTP server                       | AI requests per user and UTC day, stored in PostgreSQL; defaults to 30.                                                                                                                    |
 | `CLOUDFLARE_API_TOKEN`                                       | HTTP server                       | Key for `cloudflare`.                                                                                                                                                                      |
 | `CLOUDFLARE_ACCOUNT_ID`                                      | HTTP server                       | Selects the Cloudflare account that runs the configured model.                                                                                                                             |
@@ -299,17 +299,9 @@ Returns `{ "messages": [...], "hasMore": true, "unread": 2 }`: the newest 50 cha
 
 `POST /api/analyze/ai` returns `{ "problems": [...] }`. It requires a `roomId` the user can edit. Generate, improve and solve are refused with `403` for viewers. Calls have a per-user request limit, concurrency ceiling, and 60-second provider timeout.
 
-#### `GET /api/room/:roomId` (protected)
-
-Returns up to 2,000 persisted chat rows in ID order for the numeric room ID as `{ "messages": [ ... ] }`. The caller must be an owner, editor, or viewer member.
-
-- `200`: `{ "messages": [ ... ] }`
-- `500`: database errors return a safe generic error response.
-- `401`: not logged in, or the session has ended.
-
 #### `DELETE /api/room/delete/:roomId` (protected)
 
-Deletes all chat rows for a room and then deletes the room in a Prisma transaction. Only an owner can delete it.
+Deletes the room with its canvas and chat. Only an owner can delete it.
 
 - `200`: success message and deleted `room` object.
 - `500`: deletion or database error.
@@ -318,9 +310,9 @@ Deletes all chat rows for a room and then deletes the room in a Prisma transacti
 
 #### `DELETE /api/room/delete/content/:roomId` (protected)
 
-Deletes chat, canvas element, operation, and snapshot rows for the specified room, leaving the room in place and incrementing its revision. Only an owner can clear it.
+Deletes the elements and snapshots of the canvas and records the clearing as an operation. The room and its chat stay. Only an owner can clear it.
 
-- `200`: `{ "message": "Content deleted successfully.", "response": { ...deleteMany count... } }`
+- `200`: `{ "message": "Content deleted successfully." }`
 - `500`: deletion or database error.
 - `401`: not logged in, or the session has ended.
 - `403` or `404`: caller is not the room owner or not a member.
@@ -365,7 +357,6 @@ Client message types:
 | ------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `join_room`   | `roomId` number                                                                    | Adds this connection to the in-memory room only after database membership is confirmed.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `leave_room`  | `roomId` number                                                                    | Removes this connection from that room.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `chat`        | `roomId`, `message`                                                                | Owner/editor role is checked and locked in the persistence transaction. It stores the legacy chat row and, for supported shapes, updates canvas state and creates an operation record; then it broadcasts to current members.                                                                                                                                                                                                                                                                                   |
 | `chat:send`   | `roomId`, `clientId` (UUID), `text` (1–1000 characters), optional `at` and `about` | Saves a chat message and broadcasts `chat:message` to everyone in the room, including the sender. The same `clientId` is only saved once, so a retry is safe. `at` (canvas coordinates) also shows it beside the sender's cursor. `about` is the id of a solution the message asks the AI about. Limited to 10 messages per 10 seconds. A message that cannot be saved is answered with `chat:rejected` (`rate`, `forbidden` or `not_in_room`). Viewers can chat, but not send `/draw`, `/improve` or `/solve`. |
 | `chat:reply`  | `roomId`, `id`, `reply`                                                            | Saves what the AI answered to the sender's own `/solve` or question as a message from the AI, once per message, and broadcasts it as `chat:message`. `reply` is `{ kind: "solution", problems }`, `{ kind: "text", text }` or `{ kind: "drawing", title, elements, before }`. Not for viewers.                                                                                                                                                                                                                  |
 | `chat:result` | `roomId`, `id`, `elementIds`                                                       | Links the sender's own command to the elements it added, and broadcasts that.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -380,11 +371,10 @@ Room connection sets exist in process memory; authorization is stored in Postgre
 
 - `apps/server/src/app.ts` creates the Express app without listening, allowing API tests to attach a temporary HTTP server.
 - `packages/auth` configures Better Auth and looks up sessions for both services.
-- `apps/server/src/modules/rooms/` implements room creation/list/read/delete and compatibility history retrieval.
+- `apps/server/src/modules/rooms/` implements room creation/list/read/delete, and the chat history.
 - `apps/server/src/modules/ai/` handles validated image uploads, AI providers, request routing and the daily limit.
 - `apps/websocket/src/server.ts` owns connection lifecycle. `auth.ts`, `rooms.ts`, `messages.ts`, and `broadcast.ts` handle session checks, membership, validated messages and room broadcasts.
 - `packages/db/src/index.ts` creates the per-process Prisma singleton through Prisma's PostgreSQL adapter; `disconnectDatabase` closes its pool during shutdown.
-- The obsolete scheduled pinger was removed. Deployment health checks should use service health endpoints or platform health checks.
 
 ### Current implementation notes
 
@@ -394,9 +384,7 @@ Remaining concerns:
 - The limit on join attempts is in-memory and per process.
 - Cloudflare model capabilities vary. Image analysis and screenshot context require a vision-capable configured model; JSON-mode constraints are enabled only for models documented to support them, with server validation always applied.
 
-### Batch 01 architecture update
-
-The backend is being organized into small modules. These are implemented now:
+### Backend layout
 
 ```text
 apps/server/src/
@@ -425,7 +413,6 @@ packages/common/src/
 packages/db/
   prisma/schema.prisma     Canonical database schema
   prisma/migrations/       Canonical migration history
-  scripts/                 Repeatable legacy canvas import
 ```
 
 #### Database entities
@@ -440,44 +427,42 @@ erDiagram
   Canvas ||--o{ CanvasOperation : records
   Canvas ||--o{ CanvasSnapshot : snapshots
   User ||--o{ Asset : owns
-  Room ||--o{ Chat : legacy_compatibility
+  Room ||--o{ ChatMessage : discusses
 ```
 
 - `Room.adminId` remains the existing owner identifier, preserving existing room ownership and IDs. `RoomMember` adds unique per-room membership and owner/editor/viewer roles; existing owners are inserted as `OWNER` by the additive migration. Newly created rooms create their owner membership and empty canvas in the same database write.
 - `Canvas` is the current canvas record for a room and carries the latest monotonically increasing revision.
 - `CanvasElement` is the materialized current state. `CanvasOperation` stores durable, ordered changes with client operation IDs; both are updated in one transaction. `CanvasSnapshot` remains available for future compaction, but snapshots and operation pruning are not implemented.
-- New clients use `GET /api/room/:roomId/canvas` for current state and can request missed operations with `afterRevision`. The historical `GET /api/room/:roomId` response remains backed by Chat for compatibility.
-- New WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left. Legacy `chat` messages still write Chat and project supported shapes into canvas state during the compatibility period.
+- Clients use `GET /api/room/:roomId/canvas` for current state and can request missed operations with `afterRevision`.
+- WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left.
 - Inline image data sent by the existing AI flow is still carried in element JSONB and operation payloads. This can make rows and messages large; moving image bytes to object storage is a follow-up.
-- `Chat` remains the compatibility/history table. No legacy rows are deleted by the new migration or backfill.
+- `ChatMessage` holds the conversation of a room, with the replies of the AI.
 
 #### Persistence and synchronization strategy
 
-`CanvasElement` is authoritative for current state and `CanvasOperation` is the ordered recovery log. Chat remains historical data and is written only for legacy `chat` clients; new protocol events do not dual-write it. If no canvas operations exist yet, the state reader can project the most recent 2,000 legacy Chat rows for compatibility. Run and verify the repeatable backfill before relying on complete state for rooms with larger histories. There is no automatic operation compaction yet, so the operation log grows with persistent edits.
+`CanvasElement` is authoritative for current state and `CanvasOperation` is the ordered recovery log. There is no automatic operation compaction yet, so the operation log grows with persistent edits.
 
 Snapshots, compaction, incremental reconnect, and authoritative operation replay are intentionally deferred until the canvas protocol has stable operation IDs and explicit update/delete semantics. This avoids claiming recovery guarantees the existing protocol cannot provide.
 
-#### Migration and rollback
+#### Migrations
 
-All three original migration directories were byte-for-byte aligned. Their history is now retained once under `packages/db`; service-local Prisma copies have been removed. The new migration only adds membership/canvas/asset tables, indexes, enums and a `Room.visibility` column with a `PRIVATE` default. It also creates owner memberships and empty canvas rows for existing rooms. It does not change or delete existing users, passwords, room IDs, chat rows or room ownership.
+The history is in `packages/db/prisma/migrations`. Back up the database before running `prisma migrate deploy`.
 
-After applying the additive migration to a **backup or local development database**, run `pnpm --filter @repo/db backfill:legacy-canvas`. The script uses deterministic element and operation IDs, skips existing imports, increases revisions transactionally, and prints migrated/skipped/unsupported/failed counts. Malformed, unsupported, and inline base64 image rows are retained in `Chat` and counted as unsupported; the script does not invent a canvas representation for them. Review the counts and sample canvas contents before switching readers. Do not run the backfill before the schema migration.
-
-Rollback: stop the new app version and restore the pre-migration database backup if rollback is required. Do not roll back by dropping the new tables: live writes to those tables would be lost. Existing API reads continue using `Chat`, so an application rollback remains compatible with preserved legacy rows. The migration is additive, but removal of its schema objects requires a separately reviewed recovery plan.
+The `drop_legacy_chat` migration removes the `Chat` table, in which drawings were saved before `CanvasElement` existed. It stops without changing anything while that table still has rows, and says how to import them.
 
 #### Query and performance notes
 
 - Room listing goes through memberships, which use a unique `(roomId,userId)` constraint and `(userId,roomId)` index.
-- Join codes have a unique index; chat history lookup uses `roomId`, and now requests rows in ID order with a bounded page of 2,000 rows. The legacy API does not yet expose a cursor, so very large history needs a follow-up compatible paging contract.
+- Join codes have a unique index. The chat history is read in pages of 50 messages.
 - Canvas state has a unique room key; element, operation, and snapshot access are indexed by canvas and revision/time. Operation IDs are unique for duplicate prevention.
 - Image uploads are held in memory and limited to 10 MiB. AI requests are synchronous from the HTTP caller's perspective and can consume substantial memory/latency. Large-scale jobs/queues are not introduced.
 - WebSocket connection membership uses room-indexed sets. Each drawing event performs one indexed membership query for the sender and current recipients, down from separate sender and fan-out queries. The fan-out query is not repeated per recipient. This still adds one database membership query to each event; no performance gain is claimed or measured here.
 - HTTP AI limits and WebSocket message limits use bounded in-memory fixed-window counters. They protect one service process; replicas have independent counters.
 
-#### Batch 02 security implementation
+#### Security
 
 - HTTP and WebSocket services check the same Better Auth session. Logging out ends it for both.
-- HTTP room history, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
+- HTTP room reads, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
 - WebSocket joins verify a room membership. People who are removed while connected are told so at the next event in the room. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.
@@ -497,41 +482,3 @@ pnpm build:websocket
 ```
 
 Before running either service, configure its `.env` with `DATABASE_URL` and `BETTER_AUTH_SECRET`; the HTTP server also needs `AI_PROVIDER` and the settings of that provider. Run `prisma migrate deploy` in `packages/db` when the schema changes. `@repo/db` generates its shared Prisma client as part of its build. Each service starts from its compiled `dist/index.js`.
-
-### Batch 01.1 verification and performance baseline
-
-Local checks completed on Node `v26.5.0`, macOS ARM64, with the disposable PostgreSQL container:
-
-- Fresh database: all three migrations applied successfully; Prisma reports the schema up to date.
-- Legacy fixture: additive migration remains up to date and existing fixture data is present (users, room, three Chat rows, owner membership, and canvas). The migration does not update passwords or delete legacy data.
-- Backend integration tests: HTTP signup/signin/room/history/clear, WebSocket auth/room isolation/malformed message/concurrent drawing persistence, and repeatable legacy backfill all passed. Backfill imported 6 supported rows, counted 3 unsupported, and failed 0; a second run imported 0 and skipped 6.
-- Backend TypeScript project build passed using the installed TypeScript 6 compiler. Server and WebSocket ESLint completed with no errors.
-- Prisma 7 emits an explicit install warning that Node 26 is not among its listed supported Node versions (20.19+, 22.12+, 24+). The generated client and integration tests ran successfully under Node 26.5 here; deploy compatibility remains a separate check.
-- `pnpm install` succeeds with the lockfile and approved native build scripts. The Turbo package-script build did not complete in this environment because pnpm repeatedly started dependency verification/install subprocesses; direct Prisma generation and the affected TypeScript project build succeeded.
-
-The following measurements are a single local baseline, not a before/after comparison. They include application, Node, and local Docker overhead. Room API reads are capped at 2,000 rows, including the 10,000-row fixture. Percentiles for 15 or 20 samples are coarse; p99 often equals the maximum sample.
-
-| Scenario                                | Samples |      p50 |      p95 |      p99 |     Throughput |
-| --------------------------------------- | ------: | -------: | -------: | -------: | -------------: |
-| HTTP `/api/ping`                        |     100 |  1.47 ms |  1.74 ms |  2.29 ms |      642 req/s |
-| Chat insert                             |      30 |  0.61 ms |  1.51 ms |  3.28 ms | 1,275 writes/s |
-| Full canvas persistence transaction     |      30 |  3.66 ms |  4.71 ms | 13.75 ms |      254 ops/s |
-| Room read, 100 stored rows              |      15 |  2.85 ms | 11.33 ms | 11.33 ms |      295 req/s |
-| Room read, 1,000 stored rows            |      15 |  4.19 ms |  6.40 ms |  6.40 ms |      224 req/s |
-| Room read, 10,000 stored rows           |      15 |  5.40 ms |  7.34 ms |  7.34 ms |      178 req/s |
-| WS connection setup, 1 client           |       1 |  3.11 ms |  3.11 ms |  3.11 ms |              — |
-| WS connection setup, 10 clients         |      10 |  3.58 ms |  4.89 ms |  4.89 ms |              — |
-| WS connection setup, 50 clients         |      50 | 16.66 ms | 23.16 ms | 23.62 ms |              — |
-| WS broadcast, 1 client                  |      30 |  0.09 ms |  0.22 ms |  0.61 ms |    7,245 msg/s |
-| WS broadcast, 10 clients                |      30 |  0.27 ms |  0.31 ms |  0.32 ms |    3,667 msg/s |
-| WS broadcast, 50 clients                |      30 |  0.85 ms |  1.04 ms |  1.22 ms |    1,172 msg/s |
-| Persisted chat to broadcast, 10 clients |      20 |  4.65 ms | 12.96 ms | 17.76 ms |              — |
-| Persisted chat to broadcast, 50 clients |      20 |  4.62 ms |  6.36 ms |  7.66 ms |              — |
-
-`EXPLAIN (ANALYZE, BUFFERS)` for the 10,000-row chat room returned 2,000 rows through `Chat_roomId_id_idx`; measured execution was 0.338 ms with 35 shared-buffer hits and no reads. The Node process peaked at about 254 MiB RSS during the benchmark, versus about 95 MiB at the start. It used about 1.21 CPU-seconds in user space and 0.10 CPU-seconds in system time during the run. These are local observations, not a production capacity claim. No equivalent pre-refactor benchmark was retained, so this does not prove a speedup.
-
-Known bottlenecks and deferred work: legacy chat remains unbounded even though each response is limited to 2,000 rows; the endpoint has no cursor pagination. The backfill is row-transactional and may be slow for very large histories. Canvas operations grow without compaction; snapshots have no writer. Inline base64 image history remains in `Chat`, and there is no object storage integration. No load test with concurrent drawing workload across multiple simultaneously active rooms was run.
-
-Latest frontend dependency upgrades also surfaced existing source/API compatibility errors in the web app (`lucide-react` social icon exports, Motion transition typing, and Tailwind 4 `darkMode` typing). Frontend source and canvas code are outside this batch and were not changed; the backend-focused checks above do not imply the web app type-checks.
-
----
