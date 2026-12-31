@@ -69,11 +69,19 @@ az vm open-port --resource-group "$GROUP" --name "$VM" --port 80,443 --output no
 
 step "6/6 Letting GitHub deploy to it"
 # GitHub gets in as this identity, and it can only manage this one server.
+# GitHub names a repository with the numbers of its owner and itself, so that
+# nobody can take over the name later.
+subject=$(curl -fsSL "https://api.github.com/repos/$REPO" | python3 -c '
+import json, sys
+repo = json.load(sys.stdin)
+owner = repo["owner"]
+print("repo:%s@%s/%s@%s:environment:production"
+      % (owner["login"], owner["id"], repo["name"], repo["id"]))')
 az identity create --resource-group "$GROUP" --name "$IDENTITY" --output none
 az identity federated-credential create --resource-group "$GROUP" \
   --identity-name "$IDENTITY" --name github \
   --issuer https://token.actions.githubusercontent.com \
-  --subject "repo:$REPO:environment:production" \
+  --subject "$subject" \
   --audiences api://AzureADTokenExchange --output none
 principal=$(az identity show --resource-group "$GROUP" --name "$IDENTITY" \
   --query principalId --output tsv)
