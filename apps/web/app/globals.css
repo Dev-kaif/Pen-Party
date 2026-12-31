@@ -805,13 +805,23 @@
     --grid: #eeede8;
     --hint: #55554f;
     --error: #b3261e;
+    --rule: #dddddd;
+    --quiet: #cccccc;
   }
   [data-theme="dark"] body:has(.auth-page) {
     --grid: #232322;
     --hint: #b4b4ae;
     --error: #ff9b91;
+    --rule: #333333;
+    --quiet: #555555;
   }
+  /*
+   * Signing up fits on the screen without scrolling. From 0px on a short one
+   * to 1px on one with room for everything, for sizes to multiply.
+   */
   .auth-page {
+    --roomy: clamp(0px, (100svh - 600px) / 350, 1px);
+    --gap: calc(11px + 9 * var(--roomy));
     position: relative;
     min-height: 100dvh;
     background-image:
@@ -822,12 +832,44 @@
   }
   @media (min-width: 48rem) {
     .auth-page {
+      --roomy: clamp(0px, (100svh - 570px) / 310, 1px);
       background-position: 20px 30px;
+    }
+  }
+  .auth-main {
+    padding-block: 72px calc(16px + 24 * var(--roomy));
+  }
+  @media (min-width: 48rem) {
+    .auth-main {
+      padding-block: calc(23px + 73 * var(--roomy))
+        calc(23px + 37 * var(--roomy));
+    }
+  }
+  /* Narrow enough for the form to be under the logo and the switch. */
+  @media (min-width: 48rem) and (max-width: 53rem) {
+    .auth-page {
+      --roomy: clamp(0px, (100svh - 620px) / 310, 1px);
+    }
+    .auth-main {
+      padding-top: 84px;
+    }
+  }
+  /* Takes what the form leaves. Too little to see anything shows nothing. */
+  .auth-phone-scene {
+    flex: 1 1 0;
+    width: 100%;
+    max-width: 390px;
+    max-height: min(197px, 50.5vw);
+    container-type: size;
+  }
+  @container (max-height: 90px) {
+    .auth-phone-scene > svg {
+      display: none;
     }
   }
   .auth-field {
     width: 100%;
-    height: 56px;
+    height: calc(44px + 12 * var(--roomy));
     border: 3px solid var(--ink);
     background: transparent;
     padding-inline: 14px;
@@ -838,6 +880,23 @@
   }
   .auth-field[aria-invalid="true"] {
     border-color: var(--error);
+  }
+  /* Between two ways to log in. */
+  .auth-or {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-block: calc(7px + 14 * var(--roomy)) calc(8px + 9 * var(--roomy));
+    color: var(--hint);
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .auth-or::before,
+  .auth-or::after {
+    content: "";
+    flex: 1;
+    height: 2px;
+    background: var(--rule);
   }
   .auth-drift {
     animation: auth-drift 6s ease-in-out infinite alternate;

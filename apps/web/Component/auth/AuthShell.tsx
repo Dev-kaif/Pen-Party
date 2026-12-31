@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Logo } from "../Logo";
 import { landingTheme } from "../landing/fonts";
 import { order } from "../landing/order";
+import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { AuthPhoneScene, AuthScene } from "./AuthScene";
 
 /** The canvas around everything that has to do with an account. */
@@ -16,12 +17,13 @@ export function AuthShell({
   return (
     <div className={`${landingTheme} auth-page`}>
       <Logo className="absolute top-5 left-5 z-10 md:top-[27px] md:left-8" />
+      <ThemeSwitch className="absolute! top-4 right-5 z-10 h-11 w-19 border-3 md:top-5 md:right-8 md:h-12 md:w-22" />
       <AuthScene note={note} />
-      <main className="flex min-h-dvh flex-col items-center pb-14 md:justify-center md:pt-24">
+      <main className="auth-main flex min-h-dvh flex-col items-center md:justify-center">
         <AuthPhoneScene note={note} />
         <div className="w-full max-w-[520px] px-5">
-          <div className="auth-card relative md:top-[6px]">
-            <div className="border-3 border-(--ink) bg-(--paper) px-[22px] pt-6 pb-[26px] md:px-9 md:pt-8 md:pb-[29px]">
+          <div className="auth-card relative">
+            <div className="border-3 border-(--ink) bg-(--paper) px-[22px] pt-[calc(16px+8*var(--roomy))] pb-[calc(16px+10*var(--roomy))] md:px-9 md:pt-[calc(18px+14*var(--roomy))] md:pb-[calc(18px+13*var(--roomy))]">
               {children}
             </div>
             {[

@@ -6,6 +6,7 @@ import { Fold } from "../Fold";
 import type { SentEmail } from "./CheckEmail";
 import {
   authLink,
+  authQuietLink,
   AuthText,
   AuthTitle,
   explain,
@@ -147,10 +148,10 @@ export function AuthForm({
         noValidate
         onSubmit={submit}
         onChange={() => problem && setProblem(null)}
-        className="mt-7 flex flex-col gap-5 md:mt-[25px]"
+        className="mt-[calc(11px+14*var(--roomy))] flex flex-col gap-(--gap)"
       >
-        <Fold open={!isLogin} className="-mb-5">
-          <div className="pb-5">
+        <Fold open={!isLogin} className="-mb-(--gap)">
+          <div className="pb-(--gap)">
             <TextField
               id="name"
               label="Your name"
@@ -173,12 +174,24 @@ export function AuthForm({
           maxLength={254}
           problem={problem}
         />
-        <PasswordField
-          key={mode}
-          label="Password"
-          isNew={!isLogin}
-          problem={problem}
-        />
+        <div>
+          <PasswordField
+            key={mode}
+            label="Password"
+            isNew={!isLogin}
+            problem={problem}
+          />
+          <Fold open={isLogin && features.email}>
+            <p className="pt-2 text-right text-[16px] leading-[23px]">
+              <Link
+                href="/auth/forgot"
+                className={`${authQuietLink} text-(--hint)`}
+              >
+                Forgot your password?
+              </Link>
+            </p>
+          </Fold>
+        </div>
         <FormProblem problem={problem} />
         <SubmitButton busy={busy === "form"}>
           {isLogin
@@ -191,30 +204,22 @@ export function AuthForm({
         </SubmitButton>
       </form>
       {features.google && (
-        <div className="mt-3">
+        <div>
+          <p className="auth-or">or</p>
           <GoogleButton busy={!!busy} onClick={withGoogle} />
         </div>
       )}
-      <div className="mt-[22px] flex flex-col gap-2.5 text-[17px] leading-6">
-        {isLogin && features.email && (
-          <p>
-            <Link href="/auth/forgot" className={authLink}>
-              Forgot your password?
-            </Link>
-          </p>
-        )}
-        <p>
-          {isLogin ? "New here?" : "Already have an account?"}{" "}
-          <button
-            type="button"
-            disabled={!!busy}
-            onClick={onSwitch}
-            className={authLink}
-          >
-            {isLogin ? "Create an account" : "Log in"}
-          </button>
-        </p>
-      </div>
+      <p className="mt-[calc(12px+10*var(--roomy))] text-[17px] leading-6">
+        {isLogin ? "New here?" : "Already have an account?"}{" "}
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={onSwitch}
+          className={authLink}
+        >
+          {isLogin ? "Create an account" : "Log in"}
+        </button>
+      </p>
     </>
   );
 }

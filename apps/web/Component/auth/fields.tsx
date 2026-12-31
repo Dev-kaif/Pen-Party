@@ -77,7 +77,7 @@ export function TextField({
     <div>
       <label
         htmlFor={props.id}
-        className="mb-[9px] block text-[17px] leading-5 font-bold"
+        className="mb-[calc(4px+5*var(--roomy))] block text-[17px] leading-5 font-bold"
       >
         {label}
       </label>
@@ -142,10 +142,10 @@ export function FormProblem({ problem }: { problem: Problem | null }) {
   const general = problem && !problem.field ? problem.message : undefined;
   const message = useLast(general);
   return (
-    <Fold open={!!general} className="-mb-5">
+    <Fold open={!!general} className="-mb-(--gap)">
       <p
         role="alert"
-        className="mb-5 border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
+        className="mb-(--gap) border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
       >
         {message}
       </p>
@@ -162,7 +162,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={busy}
-      className="landing-button -mt-0.5 h-[62px]! w-full cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
+      className="landing-button -mt-0.5 h-[calc(48px+14*var(--roomy))]! w-full cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
       {...props}
     >
       {busy && (
@@ -181,6 +181,10 @@ export function SubmitButton({
 export const authLink =
   "auth-switch cursor-pointer px-1 -mx-1 font-bold underline decoration-2 underline-offset-[5px]";
 
+/** For what few people need. */
+export const authQuietLink =
+  "auth-switch cursor-pointer px-1 -mx-1 underline underline-offset-4";
+
 /** A title that fits on one line, however narrow the screen is. */
 export function AuthTitle({ children }: { children: string }) {
   // The width of a letter in this font is a little over half its height.
@@ -189,7 +193,7 @@ export function AuthTitle({ children }: { children: string }) {
     <h1
       className="leading-none font-bold tracking-[-0.062em] whitespace-nowrap"
       style={{
-        fontSize: `clamp(24px, calc((100vw - 90px) / ${(letters * 0.552).toFixed(2)}), ${Math.floor(732 / letters)}px)`,
+        fontSize: `clamp(24px, calc((100vw - 90px) / ${(letters * 0.552).toFixed(2)}), min(${Math.floor(732 / letters)}px, 40px + 24 * var(--roomy)))`,
       }}
     >
       <span key={children} className="auth-swap">

@@ -11,7 +11,7 @@ export function GoogleButton({
       type="button"
       disabled={busy}
       onClick={onClick}
-      className="landing-button h-[56px]! w-full px-2! text-[16px]! min-[360px]:text-[17px]! md:text-[20px]! border-3 border-(--ink) cursor-pointer justify-center gap-2 disabled:cursor-wait disabled:opacity-70"
+      className="landing-button h-[calc(44px+12*var(--roomy))]! w-full px-2! text-[16px]! min-[360px]:text-[18px]! border-3 border-(--quiet) cursor-pointer justify-center gap-2 disabled:cursor-wait disabled:opacity-70"
     >
       <svg
         viewBox="0 0 48 48"

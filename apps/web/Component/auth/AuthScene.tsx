@@ -51,10 +51,10 @@ const steps = [
 /*
  * The desktop canvas is drawn as on a 1440 by 900 screen, in two halves. Each
  * half stays beside the form and shrinks with the room there is, so the
- * drawings never slide under it.
+ * drawings never slide under it, and never make the page scroll.
  */
 const half =
-  "pointer-events-none absolute top-1/2 aspect-480/900 w-[min(480px,calc(50vw-240px))] -translate-y-1/2 max-md:hidden";
+  "pointer-events-none absolute top-1/2 aspect-480/900 w-[min(480px,calc(50vw-240px),53.3svh)] -translate-y-1/2 max-md:hidden";
 
 export function AuthScene({ note }: { note: string }) {
   return (
@@ -135,53 +135,55 @@ export function AuthScene({ note }: { note: string }) {
   );
 }
 
-/** The part of the canvas that fits above the form on smaller screens. */
+/** The part of the canvas for phones, if the form leaves room for it. */
 export function AuthPhoneScene({ note }: { note: string }) {
   return (
-    <Drawing
-      viewBox="0 0 390 267"
-      label="A note pointing at the form, and a rocket"
-      className="aspect-390/267 w-full max-w-97.5 shrink-0 md:hidden"
-    >
-      <g className="landing-note">
-        <path d="M20 86h126v116H20z" fill="var(--mark)" stroke="none" />
-      </g>
-      <Hand key={note} x={34} y={122} size={27} onMark>
-        {note}
-      </Hand>
-      <path
-        pathLength={1}
-        d="M156 156c28 7 40 33 43 63M186 207l13 13 10-15"
-        strokeWidth="3"
-      />
-      <g strokeWidth="3">
-        <path
-          pathLength={1}
-          d="M261 81c-18 19-26 39-26 69l6 38h41l6-38c0-30-9-50-27-69ZM236 150l-22 25v27l27-19M287 150l22 25v27l-27-19"
-        />
-        <circle pathLength={1} cx="261" cy="131" r="11" />
-        <path
-          pathLength={1}
-          d="M252 195h18c0 12-6 17-9 27-3-10-9-15-9-27Z"
-          fill="var(--mark)"
-        />
-      </g>
-      <path pathLength={1} d="M270 238c39-2 63-29 63-69v-8" />
-      <g className="landing-visitor">
-        <g stroke="none" fill="currentColor" className="auth-drift">
-          <path d="M318 116l26 10-12 4-5 12ZM310 138h61v27h-61z" />
-          <text
-            x="340.5"
-            y="157"
-            textAnchor="middle"
-            fontSize="16"
-            fontWeight="700"
-            fill="var(--paper)"
-          >
-            Arjun
-          </text>
+    <div className="auth-phone-scene md:hidden">
+      <Drawing
+        viewBox="0 70 390 197"
+        label="A note pointing at the form, and a rocket"
+        className="size-full"
+      >
+        <g className="landing-note">
+          <path d="M20 86h126v116H20z" fill="var(--mark)" stroke="none" />
         </g>
-      </g>
-    </Drawing>
+        <Hand key={note} x={34} y={122} size={27} onMark>
+          {note}
+        </Hand>
+        <path
+          pathLength={1}
+          d="M156 156c28 7 40 33 43 63M186 207l13 13 10-15"
+          strokeWidth="3"
+        />
+        <g strokeWidth="3">
+          <path
+            pathLength={1}
+            d="M261 81c-18 19-26 39-26 69l6 38h41l6-38c0-30-9-50-27-69ZM236 150l-22 25v27l27-19M287 150l22 25v27l-27-19"
+          />
+          <circle pathLength={1} cx="261" cy="131" r="11" />
+          <path
+            pathLength={1}
+            d="M252 195h18c0 12-6 17-9 27-3-10-9-15-9-27Z"
+            fill="var(--mark)"
+          />
+        </g>
+        <path pathLength={1} d="M270 238c39-2 63-29 63-69v-8" />
+        <g className="landing-visitor">
+          <g stroke="none" fill="currentColor" className="auth-drift">
+            <path d="M318 116l26 10-12 4-5 12ZM310 138h61v27h-61z" />
+            <text
+              x="340.5"
+              y="157"
+              textAnchor="middle"
+              fontSize="16"
+              fontWeight="700"
+              fill="var(--paper)"
+            >
+              Arjun
+            </text>
+          </g>
+        </g>
+      </Drawing>
+    </div>
   );
 }
