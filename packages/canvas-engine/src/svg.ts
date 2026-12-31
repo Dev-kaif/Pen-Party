@@ -9,7 +9,7 @@ import {
   unionBounds,
 } from "./geometry.js";
 import { mathematicalAsPath } from "./math.js";
-import { DEFAULT_FONT_FAMILY, measureText } from "./text.js";
+import { fontFamilyOf, measureText, usesDefaultFont } from "./text.js";
 import { freehandPathData } from "./tools.js";
 import { SaxesParser } from "saxes";
 
@@ -674,6 +674,13 @@ function parseClassStylesheet(css: string): SvgClassRule[] {
   while (index < css.length) {
     skipTrivia();
     if (index >= css.length) break;
+    // Our own exports bring their font. Text keeps its name only.
+    if (css.startsWith("@font-face", index)) {
+      const end = css.indexOf("}", index);
+      if (end < 0) throw new Error("Unterminated @font-face in SVG <style>");
+      index = end + 1;
+      continue;
+    }
     const open = css.indexOf("{", index);
     if (open < 0)
       throw new Error("Malformed SVG class stylesheet: expected a rule block");
@@ -781,7 +788,8 @@ function compileClassStyles(root: SvgNode) {
 /** Securely compiles supported SVG into editable elements and explicit cosmetic degradations. */
 export function compileSvg(
   source: string,
-  createId: () => string = () => crypto.randomUUID(),
+  /** Also gets the id in the source, of the shape or the group it is in. */
+  createId: (sourceId?: string) => string = () => crypto.randomUUID(),
 ): { elements: CanvasElement[]; warnings: string[] } {
   if (new TextEncoder().encode(source).byteLength > MAX_SVG_BYTES)
     throw new Error("SVG exceeds the 5 MB import limit");
@@ -866,14 +874,16 @@ export function compileSvg(
     node: SvgNode,
     matrix: Matrix,
     inherited: Record<string, string>,
+    group?: string,
   ) => {
+    const owner = node.getAttribute("id") ?? group;
     if (elements.length >= MAX_ELEMENTS)
       throw new Error("SVG contains too many vector elements");
     const tag = node.localName;
     if (tag === "g" || tag === "svg") {
       const style = elementStyle(node, inherited);
       const next = transformAttribute(node.getAttribute("transform"), matrix);
-      for (const child of node.children) walk(child, next, style);
+      for (const child of node.children) walk(child, next, style, owner);
       return;
     }
     if (tag === "tspan") return;
@@ -1067,7 +1077,7 @@ export function compileSvg(
         throw new Error("Unsupported SVG text styling");
       const opacity = Number(style.opacity ?? 1);
       elements.push({
-        id: createId(),
+        id: createId(owner),
         type: "text",
         x: transformed.x,
         y: transformed.y,
@@ -1142,7 +1152,7 @@ export function compileSvg(
     if (totalCommands > MAX_COMMANDS)
       throw new Error("SVG contains too much vector geometry");
     elements.push({
-      id: createId(),
+      id: createId(owner),
       type: "vectorPath",
       x: 0,
       y: 0,
@@ -1200,7 +1210,14 @@ const esc = (value: string) =>
 /** Exports editable vector elements; unsupported historical types are reported, never modified. */
 export function exportSvg(
   elements: readonly CanvasElement[],
-  options: { background?: string; padding?: number } = {},
+  options: {
+    background?: string;
+    padding?: number;
+    /** What it is shown on, when it has no background of its own. */
+    light?: boolean;
+    /** An `@font-face` rule, so that the file brings its font along. */
+    fontFace?: string;
+  } = {},
 ): string {
   // Strokes left by the removed pixel eraser have no SVG equivalent.
   const visible = elements.filter((e) => e.type !== "eraser");
@@ -1211,7 +1228,7 @@ export function exportSvg(
     maxY: 1,
   };
   const shown =
-    options.background && isLight(options.background)
+    (options.light ?? (options.background && isLight(options.background)))
       ? visible.map(onLightBackground)
       : visible;
   const padding = options.padding ?? 16;
@@ -1222,10 +1239,14 @@ export function exportSvg(
   const background = options.background
     ? `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${esc(options.background)}"/>`
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${background}${shown.map(elementToSvg).join("")}</svg>`;
+  const fontFace =
+    options.fontFace && usesDefaultFont(shown)
+      ? `<defs><style>${options.fontFace}</style></defs>`
+      : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${fontFace}${background}${shown.map(elementToSvg).join("")}</svg>`;
 }
 
-function elementToSvg(e: CanvasElement): string {
+export function elementToSvg(e: CanvasElement): string {
   const attributes: string[] = [];
   if (e.rotation) {
     const center = centerOf(geometryBoundsOf(e));
@@ -1244,7 +1265,7 @@ function elementToSvg(e: CanvasElement): string {
           : "start";
     attributes.push(
       `font-size="${fontSize}"`,
-      `font-family="${esc(e.fontFamily ?? DEFAULT_FONT_FAMILY)}"`,
+      `font-family="${esc(fontFamilyOf(e))}"`,
       `font-weight="${esc(e.fontWeight ?? "normal")}"`,
       `text-anchor="${anchor}"`,
       `fill="${esc(e.fillColor ?? e.strokeColor ?? "#fff")}"`,

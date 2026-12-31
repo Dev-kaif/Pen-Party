@@ -53,6 +53,9 @@ export function strokeSelection(ctx: CanvasRenderingContext2D) {
   ctx.restore();
 }
 
+/** The space around what a picture shows. */
+export const PICTURE_PADDING = 24;
+
 export class CanvasRenderer {
   private sceneCanvas = document.createElement("canvas");
   private overlayCanvas = document.createElement("canvas");
@@ -234,7 +237,7 @@ export class CanvasRenderer {
   rasterize(
     elements: readonly CanvasElement[],
     {
-      padding = 24,
+      padding = PICTURE_PADDING,
       scale = 2,
       background,
       maxSize = 4096,
