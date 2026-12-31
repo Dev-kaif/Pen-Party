@@ -38,19 +38,27 @@ export function createJoinCode() {
 }
 
 /** Makes the user a member of the room with this code, if there is one. */
-export async function joinRoomWithCode(joinCode: string, userId: number) {
+export async function joinRoomWithCode(code: string, userId: number) {
   return client.$transaction(async (tx) => {
     // Locked, so that a code being replaced right now cannot be used anymore.
     const [room] = await tx.$queryRaw<
-      Array<{ id: number; name: string; joinRole: RoomRole }>
-    >`SELECT "id", "name", "joinRole"::text FROM "Room" WHERE "joinCode" = ${joinCode} FOR SHARE`;
+      Array<{ id: number; name: string; inviteRole: RoomRole }>
+    >`SELECT room."id", room."name", invite."role"::text AS "inviteRole"
+      FROM "RoomInvite" invite JOIN "Room" room ON room."id" = invite."roomId"
+      WHERE invite."code" = ${code} FOR SHARE OF invite`;
     if (!room) return null;
-    // People who are in already keep what they may do. Skipping duplicates also
-    // covers the same person joining twice at once.
+    // Skipping duplicates covers people who are in already, and the same person
+    // joining twice at once.
     await tx.roomMember.createMany({
-      data: { roomId: room.id, userId, role: room.joinRole },
+      data: { roomId: room.id, userId, role: room.inviteRole },
       skipDuplicates: true,
     });
+    // The code for editing lifts a viewer. No code ever takes access away.
+    if (room.inviteRole === "EDITOR")
+      await tx.roomMember.updateMany({
+        where: { roomId: room.id, userId, role: "VIEWER" },
+        data: { role: "EDITOR" },
+      });
     const { role } = await tx.roomMember.findUniqueOrThrow({
       where: { roomId_userId: { roomId: room.id, userId } },
       select: { role: true },

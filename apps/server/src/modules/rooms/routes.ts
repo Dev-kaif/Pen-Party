@@ -19,8 +19,16 @@ const router: ExpressRouter = Router();
 router.use(auth);
 
 const MEMBERS: RoomRole[] = ["OWNER", "EDITOR", "VIEWER"];
-/** What every member may know about a room. The code is not part of it. */
+/** What every member may know about a room. The codes are not part of it. */
 const roomFields = { id: true, name: true, createdAt: true } as const;
+/** What a code can give. */
+const INVITE_ROLES = ["EDITOR", "VIEWER"] as const;
+
+/** The room's codes, by what they give. */
+async function inviteCodes(roomId: number) {
+  const invites = await client.roomInvite.findMany({ where: { roomId } });
+  return Object.fromEntries(invites.map(({ role, code }) => [role, code]));
+}
 
 function roomIdFrom(value: string) {
   const id = Number(value);
@@ -59,7 +67,12 @@ router.post("/room", async (req, res, next) => {
       data: {
         adminId: userId,
         name: input.data.name,
-        joinCode: createJoinCode(),
+        invites: {
+          create: INVITE_ROLES.map((role) => ({
+            role,
+            code: createJoinCode(),
+          })),
+        },
         members: { create: { userId, role: "OWNER" } },
         canvas: { create: {} },
       },
@@ -199,9 +212,7 @@ router.get("/room/:roomId/details", async (req, res, next) => {
 });
 
 router.patch("/room/:roomId", async (req, res, next) => {
-  const input = RoomSchema.extend({ joinRole: z.enum(["EDITOR", "VIEWER"]) })
-    .partial()
-    .safeParse(req.body);
+  const input = RoomSchema.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ message: "Use a name of 1 to 50 characters." });
     return;
@@ -212,7 +223,7 @@ router.patch("/room/:roomId", async (req, res, next) => {
     const room = await client.room.update({
       where: { id: roomId },
       data: input.data,
-      select: { ...roomFields, joinRole: true },
+      select: roomFields,
     });
     res.json({ room });
   } catch (error) {
@@ -224,27 +235,39 @@ router.get("/room/:roomId/invite", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, ["OWNER", "EDITOR"]);
-    const { joinCode, joinRole } = await client.room.findUniqueOrThrow({
-      where: { id: roomId },
-      select: { joinCode: true, joinRole: true },
-    });
-    res.json({ code: joinCode, joinRole });
+    res.json({ codes: await inviteCodes(roomId) });
   } catch (error) {
     next(error);
   }
 });
 
-/** Replaces the code. The old one and its links stop working. */
+/**
+ * Replaces the code for one role, or both codes when none is given. The old
+ * ones and their links stop working.
+ */
 router.post("/room/:roomId/invite/reset", async (req, res, next) => {
+  const input = z
+    .object({ role: z.enum(INVITE_ROLES).optional() })
+    .safeParse(req.body ?? {});
+  if (!input.success) {
+    res.status(400).json({ message: "Invalid invite role" });
+    return;
+  }
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, ["OWNER"]);
-    const { joinCode, joinRole } = await client.room.update({
-      where: { id: roomId },
-      data: { joinCode: createJoinCode() },
-      select: { joinCode: true, joinRole: true },
-    });
-    res.json({ code: joinCode, joinRole });
+    const roles = input.data.role ? [input.data.role] : INVITE_ROLES;
+    await client.$transaction(
+      roles.map((role) => {
+        const code = createJoinCode();
+        return client.roomInvite.upsert({
+          where: { roomId_role: { roomId, role } },
+          create: { roomId, role, code },
+          update: { code },
+        });
+      }),
+    );
+    res.json({ codes: await inviteCodes(roomId) });
   } catch (error) {
     next(error);
   }
@@ -371,7 +394,7 @@ router.post("/room/:roomId/members", async (req, res, next) => {
   const body = z
     .object({
       userId: z.number().int().positive(),
-      role: z.enum(["EDITOR", "VIEWER"]),
+      role: z.enum(INVITE_ROLES),
     })
     .safeParse(req.body);
   if (!body.success) {

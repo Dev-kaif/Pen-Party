@@ -97,14 +97,23 @@ model Room {
   name      String
   createdAt DateTime     @default(now())
   adminId   Int
-  /// Lets people in. Only owners and editors may see it.
-  joinCode  String       @unique
-  /// What people become when they join with the code.
-  joinRole  RoomRole     @default(EDITOR)
   admin     User         @relation(fields: [adminId], references: [id])
   Chat      Chat[]
   members   RoomMember[]
+  invites   RoomInvite[]
   canvas    Canvas?
+}
+
+/// A code that lets people in. A room has one for editors and one for viewers.
+/// Only owners and editors may see them.
+model RoomInvite {
+  code   String   @id
+  roomId Int
+  /// What people become when they join with it. Never OWNER.
+  role   RoomRole
+  room   Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, role])
 }
 
 model Chat {

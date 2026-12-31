@@ -158,7 +158,7 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   });
   const { room: detailed } = await details.json();
   assert.equal(detailed.role, "OWNER");
-  assert.equal("joinCode" in detailed, false);
+  assert.equal("invites" in detailed, false);
   const history = await fetch(`${baseUrl}/api/room/${roomId}`, { headers });
   assert.deepEqual((await history.json()).messages, []);
 
@@ -307,59 +307,80 @@ test("only the code lets people into a room, and only while it is valid", async 
       404,
     );
 
-    const { code } = await owner.call("GET", `/room/${id}/invite`);
-    assert.match(code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+    const { codes } = await owner.call("GET", `/room/${id}/invite`);
+    assert.deepEqual(Object.keys(codes).sort(), ["EDITOR", "VIEWER"]);
+    for (const each of Object.values(codes))
+      assert.match(each, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+    assert.notEqual(codes.EDITOR, codes.VIEWER);
+    const code = codes.EDITOR;
     const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `;
     const joined = await editor.call("POST", "/room/join", { code: typed });
     assert.equal(joined.status, 200);
     assert.deepEqual(joined.room, { id, name: "Physics", role: "EDITOR" });
-    assert.equal((await editor.call("GET", `/room/${id}/invite`)).code, code);
+    assert.deepEqual(
+      (await editor.call("GET", `/room/${id}/invite`)).codes,
+      codes,
+    );
 
-    // The owner decides what new people may do. Others keep their role.
-    assert.equal(
-      (await editor.call("PATCH", `/room/${id}`, { joinRole: "VIEWER" }))
-        .status,
-      403,
-    );
-    assert.equal(
-      (await owner.call("PATCH", `/room/${id}`, { joinRole: "OWNER" })).status,
-      400,
-    );
-    await owner.call("PATCH", `/room/${id}`, { joinRole: "VIEWER" });
+    // The code decides what new people may do.
     // Three times at once, as a double click can do.
     const joins = await Promise.all(
-      [1, 2, 3].map(() => viewer.call("POST", "/room/join", { code })),
+      [1, 2, 3].map(() =>
+        viewer.call("POST", "/room/join", { code: codes.VIEWER }),
+      ),
     );
     assert.deepEqual(
       joins.map(({ status, room }) => [status, room?.role]),
       Array(3).fill([200, "VIEWER"]),
     );
+    // No code takes access away.
     assert.equal(
-      (await editor.call("POST", "/room/join", { code })).room.role,
+      (await editor.call("POST", "/room/join", { code: codes.VIEWER })).room
+        .role,
       "EDITOR",
     );
-    assert.equal(
-      (await owner.call("POST", "/room/join", { code })).room.role,
-      "OWNER",
-    );
+    for (const each of Object.values(codes))
+      assert.equal(
+        (await owner.call("POST", "/room/join", { code: each })).room.role,
+        "OWNER",
+      );
     assert.equal((await viewer.call("GET", `/room/${id}/invite`)).status, 403);
     const listed = (await viewer.call("GET", "/rooms")).rooms;
     assert.equal(listed.length, 1);
     assert.equal(listed[0].role, "VIEWER");
-    assert.equal("joinCode" in listed[0], false);
+    assert.equal("invites" in listed[0], false);
 
-    // A new code replaces the old one, and members stay.
+    // The code for editing lifts a viewer.
+    assert.equal(
+      (await viewer.call("POST", "/room/join", { code })).room.role,
+      "EDITOR",
+    );
+    await owner.call("POST", `/room/${id}/members`, {
+      userId: viewer.id,
+      role: "VIEWER",
+    });
+
+    // A new code replaces only the old one for that role, and members stay.
     assert.equal(
       (await editor.call("POST", `/room/${id}/invite/reset`)).status,
       403,
     );
-    const reset = await owner.call("POST", `/room/${id}/invite/reset`);
-    assert.notEqual(reset.code, code);
+    const resetPath = `/room/${id}/invite/reset`;
+    assert.equal(
+      (await owner.call("POST", resetPath, { role: "OWNER" })).status,
+      400,
+    );
+    const reset = await owner.call("POST", resetPath, { role: "EDITOR" });
+    assert.notEqual(reset.codes.EDITOR, code);
+    assert.equal(reset.codes.VIEWER, codes.VIEWER);
     assert.equal(
       (await guesser.call("POST", "/room/join", { code })).status,
       404,
     );
     assert.equal((await editor.call("GET", `/room/${id}/details`)).status, 200);
+    const both = await owner.call("POST", resetPath);
+    assert.notEqual(both.codes.EDITOR, reset.codes.EDITOR);
+    assert.notEqual(both.codes.VIEWER, reset.codes.VIEWER);
 
     // Removing and leaving.
     const { members } = await owner.call("GET", `/room/${id}/members`);

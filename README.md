@@ -270,24 +270,24 @@ Lists the rooms the authenticated user is a member of, with their role in each, 
 
 #### Joining a room (protected)
 
-Knowing a room's name or address gives no access. People join with its code, which has eight characters without I, L, O and U. Case, spaces and dashes are ignored.
+Knowing a room's name or address gives no access. Each room has two codes, one for editing and one for viewing, and people join with either. A code has eight characters without I, L, O and U. Case, spaces and dashes are ignored.
 
-- `POST /api/room/join` with `{ "code": "K7PM-4XQD" }` returns `{ "room": { "id", "name", "role" } }`. Unknown codes return `404`, and each user has 10 attempts a minute before `429`.
+- `POST /api/room/join` with `{ "code": "K7PM-4XQD" }` returns `{ "room": { "id", "name", "role" } }`. The code for editing turns a viewer into an editor; no code takes access away. Unknown codes return `404`, and each user has 10 attempts a minute before `429`.
 - The web page `/join/:code` does the same for invite links, after logging in.
 
 #### Room access and membership (protected)
 
 Rooms have `OWNER`, `EDITOR`, and `VIEWER` memberships. Editors can read and draw. Viewers can read and receive room updates but cannot submit drawing mutations. Lookups return `404` for nonmembers so room existence is not revealed.
 
-| Route                                      | Who            | What it does                                                                   |
-| ------------------------------------------ | -------------- | ------------------------------------------------------------------------------ |
-| `GET /api/room/:roomId/details`            | Members        | The room's name and the caller's role                                          |
-| `PATCH /api/room/:roomId`                  | Owner          | Changes `name`, or `joinRole` (`EDITOR` or `VIEWER`) for people who join later |
-| `GET /api/room/:roomId/invite`             | Owner, editor  | The code and the role it gives                                                 |
-| `POST /api/room/:roomId/invite/reset`      | Owner          | Replaces the code. The old code and links stop working; members stay           |
-| `GET /api/room/:roomId/members`            | Owner          | Lists members and their roles                                                  |
-| `POST /api/room/:roomId/members`           | Owner          | Adds a user or changes a role: `{ "userId": 123, "role": "VIEWER" }`           |
-| `DELETE /api/room/:roomId/members/:userId` | Owner, or self | Removes someone, or leaves the room. The owner cannot leave                    |
+| Route                                      | Who            | What it does                                                                                  |
+| ------------------------------------------ | -------------- | --------------------------------------------------------------------------------------------- |
+| `GET /api/room/:roomId/details`            | Members        | The room's name and the caller's role                                                         |
+| `PATCH /api/room/:roomId`                  | Owner          | Changes the `name`                                                                            |
+| `GET /api/room/:roomId/invite`             | Owner, editor  | `{ "codes": { "EDITOR", "VIEWER" } }`                                                         |
+| `POST /api/room/:roomId/invite/reset`      | Owner          | Replaces the code for `{ "role" }`, or both without one. Old links stop working; members stay |
+| `GET /api/room/:roomId/members`            | Owner          | Lists members and their roles                                                                 |
+| `POST /api/room/:roomId/members`           | Owner          | Adds a user or changes a role: `{ "userId": 123, "role": "VIEWER" }`                          |
+| `DELETE /api/room/:roomId/members/:userId` | Owner, or self | Removes someone, or leaves the room. The owner cannot leave                                   |
 
 #### AI routes (protected)
 

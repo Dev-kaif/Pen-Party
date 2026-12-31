@@ -5,7 +5,7 @@ import WebSocket from "ws";
 import { randomUUID } from "node:crypto";
 import { auth } from "@repo/auth";
 import { createWebSocketServer } from "../dist/server.js";
-import { client, createJoinCode } from "@repo/db/access";
+import { client } from "@repo/db/access";
 
 let user;
 let outsider;
@@ -54,7 +54,6 @@ before(async () => {
       await client.room.create({
         data: {
           name: "WS room",
-          joinCode: createJoinCode(),
           adminId: user.id,
           members: { create: { userId: user.id, role: "OWNER" } },
           canvas: { create: {} },
