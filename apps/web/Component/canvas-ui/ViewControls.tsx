@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type PointerEvent } from "react";
-import { Minus, Plus, Redo2, Undo2 } from "lucide-react";
+import { MessageSquare, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import type { Bounds } from "@repo/canvas-engine";
 import { cn } from "@/lib/utils";
 import type { CanvasControls } from "../canvas Logic";
@@ -104,51 +104,83 @@ export function ViewControls({
   phone,
   viewport,
   mapOpen,
+  chat,
 }: {
   controls: CanvasControls | null;
   readOnly: boolean;
   phone: boolean;
   viewport: CanvasViewport | null;
   mapOpen: boolean;
+  chat: { open: boolean; unread: number; onToggle: () => void };
 }) {
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   useCanvasEvent("history", setHistory);
   const size = phone ? "size-11" : "size-9";
   return (
     <>
-      {!readOnly && (
-        <div
+      <div
+        className={cn(
+          "pointer-events-none fixed z-20 flex items-stretch *:pointer-events-auto",
+          phone
+            ? "inset-x-3 bottom-[92px] justify-between"
+            : "bottom-3.5 left-3.5 gap-2.5",
+        )}
+      >
+        {!readOnly && (
+          <div className="canvas-panel flex gap-1 p-[3px]">
+            <IconButton
+              label="Undo"
+              shortcut="⌘Z"
+              className={size}
+              disabled={!history.canUndo}
+              onClick={() => controls?.runCanvasCommand("undo")}
+            >
+              <Undo2 size={18} />
+            </IconButton>
+            <IconButton
+              label="Redo"
+              shortcut="⇧⌘Z"
+              className={size}
+              disabled={!history.canRedo}
+              onClick={() => controls?.runCanvasCommand("redo")}
+            >
+              <Redo2 size={18} />
+            </IconButton>
+          </div>
+        )}
+        <button
+          type="button"
+          id="chat-button"
+          aria-expanded={chat.open}
+          aria-label={chat.unread ? `Chat, ${chat.unread} unread` : "Chat"}
+          onClick={chat.onToggle}
           className={cn(
-            "canvas-panel fixed z-20 flex gap-1 p-[3px]",
-            phone ? "bottom-[92px] left-3" : "bottom-3.5 left-3.5",
+            "canvas-panel canvas-press ml-auto flex p-[3px] text-sm font-bold",
+            phone && "min-h-[54px] text-base",
           )}
         >
-          <IconButton
-            label="Undo"
-            shortcut="⌘Z"
-            className={size}
-            disabled={!history.canUndo}
-            onClick={() => controls?.runCanvasCommand("undo")}
+          <span
+            className={cn(
+              "flex items-center gap-2 px-2.5",
+              chat.open && "bg-(--ink) text-(--panel)",
+            )}
           >
-            <Undo2 size={18} />
-          </IconButton>
-          <IconButton
-            label="Redo"
-            shortcut="⇧⌘Z"
-            className={size}
-            disabled={!history.canRedo}
-            onClick={() => controls?.runCanvasCommand("redo")}
-          >
-            <Redo2 size={18} />
-          </IconButton>
-        </div>
-      )}
+            <MessageSquare size={18} aria-hidden />
+            Chat
+            {chat.unread > 0 && (
+              <span className="min-w-6 bg-(--mark) px-1.5 text-center text-(--on-mark) tabular-nums">
+                {chat.unread > 99 ? "99+" : chat.unread}
+              </span>
+            )}
+          </span>
+        </button>
+      </div>
       {/* Phones pinch to zoom, and have no room for a map. */}
       {!phone && (
         <div className="canvas-panel fixed right-3.5 bottom-3.5 z-20 w-[170px]">
           {mapOpen && viewport && (
             // Only where there is room for it beside the tools.
-            <div className="canvas-map max-lg:hidden [@media(max-height:560px)]:hidden">
+            <div className="canvas-map max-[1159px]:hidden [@media(max-height:560px)]:hidden">
               <Minimap
                 viewport={viewport}
                 onCenter={(x, y) => controls?.setViewportCenter(x, y)}

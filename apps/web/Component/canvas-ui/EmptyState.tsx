@@ -20,7 +20,7 @@ export function EmptyState({
     strokeLinejoin: "round" as const,
   };
   return (
-    <div className="pointer-events-none fixed inset-0 z-[5] text-(--ink)">
+    <div className="pointer-events-none fixed inset-y-0 right-0 left-(--side,0px) z-[5] text-(--ink)">
       <div className="flex h-full flex-col items-center justify-center px-6 pb-12 text-center [@media(max-height:560px)]:pb-4">
         <p className="text-[clamp(40px,5.3vw,76px)] leading-[0.95] font-bold tracking-[-0.06em] [@media(max-height:560px)]:text-4xl">
           Start something
@@ -50,7 +50,7 @@ export function EmptyState({
       {!phone && (
         <div
           aria-hidden
-          className="canvas-hand text-xl max-lg:hidden [@media(max-height:560px)]:hidden"
+          className="canvas-hand text-xl max-[1159px]:hidden [@media(max-height:560px)]:hidden"
         >
           {canShare && (
             <>

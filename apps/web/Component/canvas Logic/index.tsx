@@ -1,3 +1,4 @@
+import { OWN_CURSORS } from "./cursors";
 import axios from "../axios/index";
 import { BACKEND_URL } from "../Config";
 import {
@@ -10,11 +11,13 @@ import {
   attachedTo,
   attachmentTarget,
   boundsOf,
+  centerOf,
   convertMathElement,
   createPlotTrace,
   cutElement,
   detach,
   exportSvg,
+  forgetTextWidths,
   compileSvg,
   frameContains,
   geometryBoundsOf,
@@ -27,6 +30,7 @@ import {
   bendLine,
   plotTraceDone,
   resizeFrame,
+  resizeElement,
   resizeInFrame,
   rotateElement,
   selectionFrame,
@@ -45,6 +49,11 @@ import {
   type SelectionFrame,
   type SelectionHandle,
   type ToolPoint,
+  PICTURE_PADDING,
+  placeAnswers,
+  placeText,
+  type Answer,
+  type PictureContent,
 } from "@repo/canvas-engine";
 import {
   sampleMath,
@@ -54,6 +63,7 @@ import {
 } from "@repo/math-engine";
 import { CanvasCollaborationAdapter } from "./collaboration";
 import { emitCanvasEvent, type SelectionInfo } from "./events";
+import { canvasFontFace, loadCanvasFont } from "./font";
 import { TOOL_KEYS, isOverlayOpen, isTypingTarget } from "./keyboard";
 import { TextEditor } from "./textEditor";
 import {
@@ -126,7 +136,6 @@ export type InitDrawOptions = {
   settingsRef: React.RefObject<ToolSettings>;
   socket: WebSocket | null;
   room: { id: number; role: RoomRole };
-  onAiMessage: (message: unknown) => void;
 };
 
 export type CanvasControls = Awaited<ReturnType<typeof initDraw>>;
@@ -159,7 +168,7 @@ export default async function initDraw(
   canvas: HTMLCanvasElement,
   options: InitDrawOptions,
 ) {
-  const { modeRef, styleRef, settingsRef, room, onAiMessage } = options;
+  const { modeRef, styleRef, settingsRef, room } = options;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("This browser does not support canvas drawing");
   const ctx = context;
@@ -193,6 +202,7 @@ export default async function initDraw(
   /** Unsaved local geometry drawn above the scene during a transform. */
   const transformPreviews = new Map<string, CanvasElement>();
   let generatedPreview: CanvasElement[] = [];
+  let previewReplaces: ReadonlySet<string> = new Set();
   let mathPreview: MathElement | null = null;
   let mathPreviewTime = 0;
   /** Where the preview sits on the canvas, and so where it will be plotted. */
@@ -263,6 +273,7 @@ export default async function initDraw(
     }
     if (mathPreview) previews.set(MATH_PREVIEW_ID, mathPreview);
     for (const element of generatedPreview) previews.set(element.id, element);
+    for (const id of previewReplaces) hidden.add(id);
     if (textEditor.editingId) hidden.add(textEditor.editingId);
     const traces = currentTraces();
     for (const id of traces.keys()) hidden.add(id);
@@ -281,7 +292,11 @@ export default async function initDraw(
       scene,
       camera,
       new Set(
-        textEditor.editingId ? [] : selectedIds.filter((id) => !traces.has(id)),
+        textEditor.editingId
+          ? []
+          : selectedIds.filter(
+              (id) => !traces.has(id) && !previewReplaces.has(id),
+            ),
       ),
       previews,
       hidden,
@@ -882,6 +897,14 @@ export default async function initDraw(
     collaboration.sync(roomId, revision);
   }
 
+  function remeasureText() {
+    forgetTextWidths();
+    for (const element of scene.all())
+      if (element.type === "text") scene.set(element);
+    renderer.invalidateScene();
+    scheduleRender();
+  }
+
   function replaceScene(elements: unknown[]) {
     scene.clear();
     const playing = new Set(playbacks.keys());
@@ -987,6 +1010,7 @@ export default async function initDraw(
         } else if (Array.isArray(data.operations))
           data.operations.forEach(applyOperation);
         if (data.hasMore) requestSync();
+        else emitCanvasEvent("synced", null);
         return;
       }
       case "canvas:batch":
@@ -1016,8 +1040,11 @@ export default async function initDraw(
         if (isRenderable(data.message))
           setLocalElement(data.message.id, data.message);
         return;
-      case "ai":
-        onAiMessage(data.message);
+      case "chat:message":
+      case "chat:result":
+      case "chat:typing":
+      case "chat:rejected":
+        emitCanvasEvent("chat", data);
     }
   }
 
@@ -1117,6 +1144,11 @@ export default async function initDraw(
   // --------------------------------------------------
   let cameraFrame = 0;
   let zoomTarget: { zoom: number; x: number; y: number } | null = null;
+  /** How much of the left side a panel covers. */
+  let inset = 0;
+  type View = { x: number; y: number; zoom: number };
+  /** Set while the view is moved aside for a panel. */
+  let shifted: { before: View; after: View; frame: number } | null = null;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function stopCamera() {
@@ -1155,8 +1187,10 @@ export default async function initDraw(
     );
   }
 
+  let moves = 0;
   function moveCamera(center: Point, zoom: number, animate = true) {
     stopCamera();
+    moves += 1;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const from = {
@@ -1201,22 +1235,85 @@ export default async function initDraw(
       return;
     }
     // Leaves room for the toolbars around the edge.
-    const width = Math.max(120, canvas.clientWidth - 160);
+    const width = Math.max(120, canvas.clientWidth - inset - 160);
     const height = Math.max(120, canvas.clientHeight - 220);
+    const zoom = clampZoom(
+      Math.min(
+        maxZoom,
+        width / Math.max(1, bounds.maxX - bounds.minX),
+        height / Math.max(1, bounds.maxY - bounds.minY),
+      ),
+    );
     moveCamera(
       {
-        x: (bounds.minX + bounds.maxX) / 2,
+        x: (bounds.minX + bounds.maxX) / 2 - inset / 2 / zoom,
         y: (bounds.minY + bounds.maxY) / 2,
       },
-      clampZoom(
-        Math.min(
-          maxZoom,
-          width / Math.max(1, bounds.maxX - bounds.minX),
-          height / Math.max(1, bounds.maxY - bounds.minY),
-        ),
-      ),
+      zoom,
       animate,
     );
+  }
+
+  /** Moves what is in view out from under a panel on the left. */
+  function shiftView() {
+    const content = scene.contentBounds();
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const view = camera.viewport(width, height);
+    if (!content || !intersects(content, view)) return;
+    const left = Math.max(content.minX, view.minX);
+    const right = Math.min(content.maxX, view.maxX);
+    const margin = 24;
+    if (camera.worldToScreen(left, 0).x >= inset + margin) return;
+    const zoom = clampZoom(
+      Math.min(
+        camera.zoom,
+        (width - inset - margin * 2) / Math.max(1, right - left),
+      ),
+    );
+    const before = { x: camera.x, y: camera.y, zoom: camera.zoom };
+    const middle = (height / 2 - camera.y) / camera.zoom;
+    const after = {
+      x: inset + margin - left * zoom,
+      y: height / 2 - middle * zoom,
+      zoom,
+    };
+    showView(after);
+    shifted = { before, after, frame: moves };
+  }
+
+  function showView({ x, y, zoom }: View) {
+    moveCamera(
+      {
+        x: (canvas.clientWidth / 2 - x) / zoom,
+        y: (canvas.clientHeight / 2 - y) / zoom,
+      },
+      zoom,
+    );
+  }
+
+  /** Whether the view is still where the panel put it, or on its way there. */
+  function isShifted() {
+    if (!shifted) return false;
+    if (cameraFrame && moves === shifted.frame) return true;
+    const { x, y, zoom } = shifted.after;
+    return (
+      Math.abs(camera.x - x) < 1 &&
+      Math.abs(camera.y - y) < 1 &&
+      Math.abs(camera.zoom / zoom - 1) < 0.001
+    );
+  }
+
+  /** Tells the canvas that a panel covers its left side, or 0 for none. */
+  function setInset(left: number, shift: boolean) {
+    if (left === inset) return;
+    inset = left;
+    if (left) {
+      if (shift) shiftView();
+      return;
+    }
+    // Someone who moved the view meanwhile keeps it.
+    if (shifted && isShifted()) showView(shifted.before);
+    shifted = null;
   }
 
   function setViewportCenter(x: number, y: number) {
@@ -1227,7 +1324,8 @@ export default async function initDraw(
   function saveView() {
     clearTimeout(saveViewTimer);
     try {
-      const { x, y, zoom } = camera;
+      // The panel is closed the next time, so its shift is not remembered.
+      const { x, y, zoom } = shifted && isShifted() ? shifted.before : camera;
       localStorage.setItem(viewKey, JSON.stringify({ x, y, zoom }));
     } catch {
       // Storage can be full or blocked; the view just is not remembered.
@@ -1323,7 +1421,7 @@ export default async function initDraw(
 
   function viewCenter(): Point {
     return camera.screenToWorld(
-      canvas.clientWidth / 2,
+      (inset + canvas.clientWidth) / 2,
       canvas.clientHeight / 2,
     );
   }
@@ -1375,7 +1473,10 @@ export default async function initDraw(
   function insert(
     label: string,
     elements: CanvasElement[],
-    { selectAfter = true }: { selectAfter?: boolean } = {},
+    {
+      selectAfter = true,
+      replaces = [],
+    }: { selectAfter?: boolean; replaces?: readonly string[] } = {},
   ) {
     const top = scene.nextTopOrder();
     const changes = elements.map((element, index): ElementChange => ({
@@ -1383,7 +1484,11 @@ export default async function initDraw(
       before: null,
       after: { ...element, order: top + index },
     }));
-    if (!commit(label, changes)) return false;
+    const removed = replaces.flatMap((id): ElementChange[] => {
+      const before = scene.get(id);
+      return before ? [{ id, before, after: null }] : [];
+    });
+    if (!commit(label, [...removed, ...changes])) return false;
     if (selectAfter) select(changes.map((change) => change.id));
     return true;
   }
@@ -1965,7 +2070,6 @@ export default async function initDraw(
     if (finished.kind === "freehand") {
       freehand.finish(toolPoint(event));
       const points = freehand.getPoints();
-      const { keepTool } = settingsRef.current;
       gesture = null;
       insert(
         "Draw",
@@ -1977,10 +2081,10 @@ export default async function initDraw(
             points,
           },
         ],
-        { selectAfter: !keepTool },
+        // The pencil stays on: a drawing or a word takes many strokes.
+        { selectAfter: false },
       );
       freehand.clear();
-      if (!keepTool) setMode("select");
     } else if (finished.kind === "draw") {
       finished.current = point;
       const shape = buildShape(finished);
@@ -2106,18 +2210,18 @@ export default async function initDraw(
 
   function updateCursor(event?: PointerEvent) {
     const mode = modeRef.current;
-    let cursor = "crosshair";
+    let cursor: string = OWN_CURSORS.cross;
     if (gesture?.kind === "pan") cursor = "grabbing";
     else if (spaceDown || mode === "hand") cursor = "grab";
     else if (gesture?.kind === "transform" && gesture.action === "move")
-      cursor = gesture.duplicate ? "copy" : "move";
-    else if (gesture?.kind === "place-plot") cursor = "move";
+      cursor = gesture.duplicate ? "copy" : OWN_CURSORS.arrow;
+    else if (gesture?.kind === "place-plot") cursor = OWN_CURSORS.arrow;
     else if (gesture?.kind === "transform") return;
     else if (mode === "eraser" || mode === "precision-eraser")
       cursor = eraserCursor();
-    else if (mode === "text") cursor = "text";
+    else if (mode === "text") cursor = OWN_CURSORS.text;
     else if (mode === "select") {
-      cursor = "default";
+      cursor = OWN_CURSORS.arrow;
       if (event && lastPointer) {
         const frame = selectionFrame(selectedElements());
         const handle =
@@ -2125,18 +2229,14 @@ export default async function initDraw(
             ? hitFrameHandle(frame, lastPointer, camera.zoom)
             : null;
         if (handle === "rotate") cursor = "grab";
-        else if (handle === "start" || handle === "end") cursor = "crosshair";
+        else if (handle === "start" || handle === "end")
+          cursor = OWN_CURSORS.cross;
         else if (handle === "middle") cursor = "pointer";
         else if (handle) {
           const turns = Math.round(frame!.rotation / (Math.PI / 4));
           cursor =
             RESIZE_CURSORS[(((HANDLE_ANGLE[handle]! + turns) % 4) + 4) % 4]!;
-        } else if (
-          overMathPreview(lastPointer) ||
-          hitAt(lastPointer, false) ||
-          (frame && frameContains(frame, lastPointer))
-        )
-          cursor = readOnly ? "pointer" : "move";
+        }
       }
     }
     canvas.style.cursor = cursor;
@@ -2571,40 +2671,133 @@ export default async function initDraw(
     return elements.map((element) => ({ ...element, groupId }));
   }
 
-  /** Gives elements new ids and centers them in the view. */
-  function prepareGeneratedElements(elements: CanvasElement[]) {
-    const bounds = unionBounds(elements.map(boundsOf));
+  /**
+   * Copies of the elements, where they will be: in the place of others, or
+   * else in the middle of the view if it is free.
+   */
+  function prepareGeneratedElements(
+    elements: CanvasElement[],
+    { place, resize }: { place?: Bounds | null; resize?: boolean } = {},
+  ) {
+    let bounds = unionBounds(elements.map(boundsOf));
     if (!bounds || !Object.values(bounds).every(Number.isFinite))
       throw new Error("The generated content has invalid geometry.");
-    const center = viewCenter();
-    return withNewIds(elements).map((element) =>
-      translateElement(
-        element,
-        center.x - (bounds.minX + bounds.maxX) / 2,
-        center.y - (bounds.minY + bounds.maxY) / 2,
-      ),
-    );
+    let copies = withNewIds(elements);
+    if (place && resize) {
+      const ratio = Math.min(
+        (place.maxX - place.minX) / Math.max(1, bounds.maxX - bounds.minX),
+        (place.maxY - place.minY) / Math.max(1, bounds.maxY - bounds.minY),
+      );
+      // Something flat, such as a single line, has no size to go by.
+      if (ratio > 0.05 && ratio < 20) {
+        const from = bounds;
+        const to = {
+          ...from,
+          maxX: from.minX + (from.maxX - from.minX) * ratio,
+          maxY: from.minY + (from.maxY - from.minY) * ratio,
+        };
+        copies = copies.map((element) => {
+          const resized = resizeElement(element, from, to);
+          return resized.type !== "text" && resized.strokeWidth
+            ? { ...resized, strokeWidth: resized.strokeWidth * ratio }
+            : resized;
+        });
+        bounds = unionBounds(copies.map(boundsOf))!;
+      }
+    }
+    const center = place ? centerOf(place) : viewCenter();
+    const halfWidth = (bounds.maxX - bounds.minX) / 2;
+    const halfHeight = (bounds.maxY - bounds.minY) / 2;
+    const taken =
+      !place &&
+      scene.query({
+        minX: center.x - halfWidth,
+        maxX: center.x + halfWidth,
+        minY: center.y - halfHeight,
+        maxY: center.y + halfHeight,
+      }).length > 0;
+    // Next to everything there is always room.
+    const beside = taken ? scene.contentBounds() : null;
+    const dx = beside
+      ? beside.maxX + 48 - bounds.minX
+      : center.x - (bounds.minX + bounds.maxX) / 2;
+    const dy = beside
+      ? beside.minY - bounds.minY
+      : center.y - (bounds.minY + bounds.maxY) / 2;
+    return copies.map((element) => translateElement(element, dx, dy));
   }
 
-  function previewGeneratedElements(elements: CanvasElement[] | null) {
+  /** Shown only here, and instead of what it is going to replace. */
+  function previewGeneratedElements(
+    elements: CanvasElement[] | null,
+    replaces: readonly string[] = [],
+  ) {
     generatedPreview = elements ?? [];
-    // Large drawings are shown whole.
-    if (generatedPreview.length)
-      zoomToBounds(unionBounds(generatedPreview.map(boundsOf)), camera.zoom);
+    previewReplaces = new Set(elements ? replaces : []);
+    const bounds = unionBounds(generatedPreview.map(boundsOf));
+    if (bounds) reveal(bounds);
     scheduleRender();
   }
 
-  function insertGeneratedElements(elements: CanvasElement[]) {
+  /** Puts a drawing from the chat on the canvas again. */
+  function bringBack(saved: unknown[], replaces: readonly string[]) {
+    let elements = withNewIds(saved.filter(isRenderable));
+    const bounds = unionBounds(elements.map(boundsOf));
+    if (!bounds) return null;
+    // Someone may have used the place it had.
+    if (!replaces.some((id) => scene.get(id)) && scene.query(bounds).length)
+      elements = prepareGeneratedElements(elements);
+    if (!insertGeneratedElements(elements, replaces)) return null;
+    reveal(unionBounds(elements.map(boundsOf))!);
+    return elements.map(({ id }) => id);
+  }
+
+  /** Moves the view only when this is not all in sight already. */
+  function reveal(bounds: Bounds) {
+    const topLeft = camera.worldToScreen(bounds.minX, bounds.minY);
+    const bottomRight = camera.worldToScreen(bounds.maxX, bounds.maxY);
+    if (
+      topLeft.x < inset ||
+      topLeft.y < 60 ||
+      bottomRight.x > canvas.clientWidth ||
+      bottomRight.y > canvas.clientHeight - 60
+    )
+      zoomToBounds(bounds, camera.zoom);
+  }
+
+  /** Moves the view to these elements. False when none of them are left. */
+  function showElements(ids: readonly string[]) {
+    const bounds = unionBounds(
+      ids.flatMap((id) => {
+        const element = scene.get(id);
+        return element ? [boundsOf(element)] : [];
+      }),
+    );
+    if (!bounds) return false;
+    showArea(bounds);
+    return true;
+  }
+
+  function showArea(bounds: Bounds) {
+    zoomToBounds(bounds, Math.min(1.5, Math.max(1, camera.zoom)));
+  }
+
+  function insertGeneratedElements(
+    elements: CanvasElement[],
+    replaces: readonly string[] = [],
+  ) {
     // Diagrams come grouped by box, so boxes can be moved one at a time.
     const grouped = elements.some((element) => element.groupId);
     if (
       !insert(
         "Insert generated content",
         grouped ? elements : asGroup(elements),
+        { replaces },
       )
     )
       return false;
     generatedPreview = [];
+    previewReplaces = new Set();
     if (modeRef.current !== "select") {
       const inserted = selectedIds;
       setMode("select");
@@ -2827,6 +3020,7 @@ export default async function initDraw(
   // Start
   // --------------------------------------------------
   const { data } = await axios.get(`${BACKEND_URL}/api/room/${roomId}/canvas`);
+  await loadCanvasFont();
   replaceScene(Array.isArray(data.elements) ? data.elements : []);
   revision = Number(data.revision) || 0;
   restoreView();
@@ -2856,6 +3050,8 @@ export default async function initDraw(
   window.addEventListener("wheel", preventPageZoom, active);
   window.addEventListener("blur", handleWindowBlur, { signal });
   window.addEventListener("pagehide", flushBeforeLeaving, { signal });
+  // Letters outside the basic set load when they are first used.
+  document.fonts.addEventListener("loadingdone", remeasureText, { signal });
   const resizeObserver = new ResizeObserver(scheduleRender);
   resizeObserver.observe(canvas);
   updateCursor();
@@ -2893,8 +3089,11 @@ export default async function initDraw(
     resetZoom: () => zoomTo(1, canvas.clientWidth / 2, canvas.clientHeight / 2),
     setViewportCenter,
     insertFiles,
-    exportSvg: (selectionOnly: boolean, background: string) =>
-      exportSvg(elementsToExport(selectionOnly), { background }),
+    exportSvg: async (selectionOnly: boolean, background: string) =>
+      exportSvg(elementsToExport(selectionOnly), {
+        background,
+        fontFace: await canvasFontFace(),
+      }),
     captureImage,
     getSelectedShapesInfo: () =>
       selectedElements().map((shape: Shape) => {
@@ -2906,6 +3105,63 @@ export default async function initDraw(
       }),
     prepareGeneratedElements,
     previewGeneratedElements,
+    bringBack,
+    elementsOf: (ids: readonly string[]) =>
+      ids.flatMap((id) => scene.get(id) ?? []),
+    /** Selects what is left of these. False when nothing is. */
+    selectElements(ids: readonly string[]) {
+      const left = ids.filter((id) => scene.get(id));
+      if (!left.length) return false;
+      setMode("select");
+      select(left);
+      return true;
+    },
+    showElements,
+    showArea,
+    setInset,
+    hasElements: (ids: readonly string[]) => ids.some((id) => scene.get(id)),
+    /** What a picture of the selection shows, to find problems in it later. */
+    pictureContent(): PictureContent | null {
+      const parts = selectedInOrder().map((element) => ({
+        id: element.id,
+        bounds: boundsOf(element),
+      }));
+      const area = unionBounds(parts.map(({ bounds }) => bounds));
+      if (!area) return null;
+      const { minX, minY, maxX, maxY } = area;
+      const padding = PICTURE_PADDING;
+      return {
+        parts,
+        area: {
+          minX: minX - padding,
+          minY: minY - padding,
+          maxX: maxX + padding,
+          maxY: maxY + padding,
+        },
+      };
+    },
+    placeAnswers: (answers: Answer[], picture: PictureContent | null) =>
+      placeAnswers(answers, picture, scene, viewCenter()),
+    /** Writes the working below its answer. Returns the id of the text. */
+    addSteps(content: string, answerIds: readonly string[]) {
+      const answers = answerIds.flatMap((id) => scene.get(id) ?? []);
+      const answer = answers.find((element) => element.type === "text");
+      const size = answer?.type === "text" ? fontSizeOf(answer) * 0.6 : 18;
+      const text = placeText(
+        content,
+        Math.min(28, Math.max(14, size)),
+        unionBounds(answers.map(boundsOf)),
+        scene,
+        viewCenter(),
+      );
+      if (!insertGeneratedElements([text])) return null;
+      reveal(boundsOf(text));
+      return text.id;
+    },
+    selectionBounds: () => unionBounds(selectedElements().map(boundsOf)),
+    /** Chat, typing and the like. False while offline. */
+    sendChat: (message: Record<string, unknown> & { type: string }) =>
+      collaboration.sendEphemeral({ ...message, roomId }),
     insertGeneratedElements,
     addMathematicalElement,
     previewMathematicalElement,

@@ -74,6 +74,7 @@ export function ContextMenu({
   onCommand,
   onExport,
   onFit,
+  onAskAi,
   onClose,
 }: {
   position: { x: number; y: number };
@@ -83,6 +84,7 @@ export function ContextMenu({
   onCommand: (command: CanvasCommand) => void;
   onExport: (format: "png" | "svg") => void;
   onFit: () => void;
+  onAskAi: () => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -132,6 +134,12 @@ export function ContextMenu({
           onContextMenu={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
         >
+          {selected && !readOnly && (
+            <>
+              <MenuItem onSelect={onAskAi}>Ask AI…</MenuItem>
+              <Divider />
+            </>
+          )}
           {selected && !readOnly && command("cut", "Cut", "⌘X")}
           {selected && command("copy", "Copy", "⌘C")}
           {!readOnly && command("paste", "Paste", "⌘V")}

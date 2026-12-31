@@ -1,5 +1,6 @@
 import type { Bounds, CanvasElement } from "@repo/canvas-engine";
 import type { MathDefinition } from "@repo/math-engine";
+import type { ChatMessage, ChatRejection } from "@repo/common/chat";
 import type { CanvasStyle, DrawingMode } from "./types";
 
 export type CanvasViewport = {
@@ -34,6 +35,17 @@ export type RemotePresence = {
   };
 };
 
+export type ChatEvent =
+  | {
+      type: "chat:message";
+      message: ChatMessage;
+      /** Set for a message shown beside its sender's cursor. */
+      at?: { x: number; y: number };
+    }
+  | { type: "chat:result"; id: number; elementIds: string[] }
+  | { type: "chat:typing"; userId: number; name: string; typing: boolean }
+  | { type: "chat:rejected"; clientId: string; reason: ChatRejection };
+
 type CanvasEvents = {
   viewport: CanvasViewport;
   "tool-change": DrawingMode;
@@ -44,6 +56,9 @@ type CanvasEvents = {
     pending: number;
   };
   presence: RemotePresence;
+  chat: ChatEvent;
+  /** The saved state has arrived, so this person is in the room. */
+  synced: null;
   error: string;
   "simulation-time": { id: string; time: number; playing: boolean };
   /** A single plot was clicked, rather than dragged. */

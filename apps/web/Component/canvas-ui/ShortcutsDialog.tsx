@@ -48,6 +48,8 @@ const TABS = {
     ["Zoom to 100%", "⌘", "0"],
     ["Fit drawing", "⇧", "1"],
     ["Fit selection", "⇧", "2"],
+    ["AI commands", "/"],
+    ["Quick message at the cursor", "C"],
     ["Show these shortcuts", "?"],
   ],
 } satisfies Record<string, Row[]>;

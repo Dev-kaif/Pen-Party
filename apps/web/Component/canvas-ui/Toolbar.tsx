@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { DrawingMode } from "../canvas Logic/types";
-import { AiMenu, AiSheet, type AiActions } from "./AiMenu";
 import { useSvgPicker, type MenuActions } from "./CanvasMenu";
 import { IconButton } from "./controls";
 
@@ -76,7 +75,7 @@ type ToolbarProps = {
   onKeepTool: (keep: boolean) => void;
   onMath: () => void;
   onFiles: (files: File[]) => void;
-  ai: AiActions;
+  /** An AI command is under way. */
 };
 
 function useImagePicker(onFiles: (files: File[]) => void) {
@@ -109,6 +108,7 @@ const Shortcut = ({ children }: { children: string }) => (
   </span>
 );
 
+/** Opens the chat with the list of AI commands. */
 export function Toolbar(props: ToolbarProps) {
   const { mode, readOnly, disabled, keepTool, mathOpen } = props;
   const picker = useImagePicker(props.onFiles);
@@ -117,7 +117,7 @@ export function Toolbar(props: ToolbarProps) {
     <div
       role="toolbar"
       aria-label="Drawing tools"
-      className="canvas-panel fixed bottom-[76px] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center overflow-x-auto p-[3px] [scrollbar-width:none] lg:bottom-3.5"
+      className="canvas-panel fixed bottom-[76px] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center overflow-x-auto p-[3px] [scrollbar-width:none] min-[1160px]:bottom-3.5"
     >
       {groups.map((group, index) => (
         <Fragment key={index}>
@@ -181,7 +181,6 @@ export function Toolbar(props: ToolbarProps) {
           {picker.input}
         </>
       )}
-      <AiMenu {...props.ai} />
     </div>
   );
 }
@@ -301,7 +300,6 @@ export function PhoneToolbar(props: ToolbarProps & { menu: MenuActions }) {
       >
         <Ellipsis size={22} />
       </button>
-      <AiSheet {...props.ai} className="h-[56px] w-16 shrink-0" />
       {moreOpen && (
         <Dialog open onOpenChange={setMoreOpen}>
           <DialogContent>

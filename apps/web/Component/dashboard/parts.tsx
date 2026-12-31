@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { exportSvg, type CanvasElement } from "@repo/canvas-engine";
+import {
+  exportSvg,
+  usesDefaultFont,
+  type CanvasElement,
+} from "@repo/canvas-engine";
+import { canvasFontFace, loadCanvasFont } from "../canvas Logic/font";
 import { cn } from "@/lib/utils";
 import {
   listActivity,
@@ -61,18 +66,25 @@ export function Preview({
   const [loaded, setLoaded] = useState<{
     id: number;
     elements: CanvasElement[];
+    fontFace: string;
   }>();
   useEffect(() => {
     let current = true;
-    const show = (elements: CanvasElement[]) =>
-      current && setLoaded({ id: room.id, elements });
+    const show = async (elements: CanvasElement[]) => {
+      const fontFace = usesDefaultFont(elements) ? await canvasFontFace() : "";
+      if (fontFace) await loadCanvasFont();
+      if (current) setLoaded({ id: room.id, elements, fontFace });
+    };
     listElements(room.id).then(show, () => show([]));
     return () => {
       current = false;
     };
   }, [room.id, room.editedAt]);
 
-  const elements = loaded?.id === room.id ? loaded.elements : undefined;
+  const { elements, fontFace } =
+    loaded?.id === room.id
+      ? loaded
+      : { elements: undefined, fontFace: undefined };
   const src = useMemo(() => {
     if (!elements?.length) return elements && "";
     try {
@@ -80,13 +92,14 @@ export function Preview({
         exportSvg(elements, {
           background: dark ? "#111110" : "#ffffff",
           padding: 40,
+          fontFace,
         }),
       )}`;
     } catch {
       // Something old on the canvas cannot be drawn. Show no picture.
       return "";
     }
-  }, [elements, dark]);
+  }, [elements, fontFace, dark]);
   return (
     <div
       className={cn("flex items-center justify-center p-6", className)}

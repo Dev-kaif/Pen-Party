@@ -1,6 +1,7 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { suggestCommand } from "../../../Component/ai/suggest";
+import { use, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import initDraw, { type CanvasControls } from "../../../Component/canvas Logic";
 import type { SelectionInfo } from "../../../Component/canvas Logic/events";
@@ -19,7 +20,6 @@ import {
   type DrawingMode,
   type ToolSettings,
 } from "../../../Component/canvas Logic/types";
-import { AiResult, parseAnalysis } from "../../../Component/canvas-ui/AiResult";
 import { BackgroundPanel } from "../../../Component/canvas-ui/BackgroundPanel";
 import {
   CollaboratorCursors,
@@ -29,21 +29,26 @@ import {
   TooltipProvider,
   StatusBar,
 } from "../../../Component/canvas-ui/controls";
-import {
-  apiErrorMessage,
-  isAiQuotaError,
-} from "../../../Component/canvas-ui/errors";
+import { apiErrorMessage } from "../../../Component/canvas-ui/errors";
 import { AiKeyDialog } from "../../../Component/canvas-ui/AiKeyDialog";
+import { readChatCommand, type ChatMessage } from "@repo/common/chat";
+import { stepsText } from "../../../Component/ai/solution";
+import { ResultBar } from "../../../Component/ai/ResultBar";
 import {
-  GeneratePanel,
-  GenerationStatus,
-} from "../../../Component/canvas-ui/GeneratePanel";
+  NOTHING_SELECTED,
+  taskLabel,
+  useAiCommand,
+} from "../../../Component/ai/useAiCommand";
 import {
-  useGeneration,
-  type AiTask,
-} from "../../../Component/canvas-ui/useGeneration";
-import { getOwnKey } from "../../../Component/ai/ownKey";
-import { requestSolution } from "../../../Component/ai/requests";
+  type StuckCommand,
+  ChatPanel,
+} from "../../../Component/chat/ChatPanel";
+import {
+  OwnQuickMessage,
+  QuickMessage,
+  usePointer,
+} from "../../../Component/chat/QuickMessage";
+import { useChat, type UnsentMessage } from "../../../Component/chat/useChat";
 import {
   useCanvasEvent,
   useViewport,
@@ -69,7 +74,22 @@ import { JoinScreen } from "../../../Component/rooms/JoinScreen";
 import { SharePanel } from "../../../Component/rooms/SharePanel";
 import useSocket from "../../../Component/socket/useSocket";
 
-type SidePanel = "math" | "generate" | "improve" | "solution" | null;
+/** What was asked about a solution before, for the AI to go on from. */
+const earlierQuestions = (messages: ChatMessage[], solution: number) =>
+  messages
+    .flatMap(({ id, text, replyToId, reply }) => {
+      if (reply || replyToId !== solution) return [];
+      const answer = messages.find((message) => message.replyToId === id);
+      return answer?.reply?.kind === "text"
+        ? [{ question: text, answer: answer.reply.text }]
+        : [];
+    })
+    .slice(-6);
+
+/** The width of the chat with the space around it. */
+const CHAT_WIDTH = 382;
+/** From here on there is room for the chat beside everything else. */
+const isWide = () => window.innerWidth >= 1160;
 
 const PREFERENCES_KEY = "sketchwiz:tools";
 
@@ -112,7 +132,16 @@ export default function CanvasPage({
     background: DEFAULT_BACKGROUND,
   });
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
-  const [panel, setPanel] = useState<SidePanel>(null);
+  const [mathOpen, setMathOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  /** Whether Ask AI chose the command in the draft, instead of the person. */
+  const [suggested, setSuggested] = useState(false);
+  const [stuck, setStuck] = useState<StuckCommand | null>(null);
+  /** The solution that the next message asks the AI about. */
+  const [about, setAbout] = useState<ChatMessage | null>(null);
+  const [chatFocus, setChatFocus] = useState(0);
+  const [quick, setQuick] = useState<{ x: number; y: number } | null>(null);
   // Open while set. The reason is empty when the person asked for it.
   const [keyDialog, setKeyDialog] = useState<{ reason?: string } | null>(null);
   const openedByPlot = useRef(false);
@@ -124,12 +153,6 @@ export default function CanvasPage({
   const [shareOpen, setShareOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [solution, setSolution] =
-    useState<ReturnType<typeof parseAnalysis>>(null);
-  const [solving, setSolving] = useState(false);
-  const solveRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => solveRequest.current?.abort(), []);
-
   // The canvas reads these while drawing, without waiting for a render.
   const modeRef = useRef<DrawingMode>(mode);
   const styleRef = useRef(style);
@@ -142,28 +165,19 @@ export default function CanvasPage({
   const user = useUser();
   const theme = useTheme();
 
-  const showSolution = (message: unknown) => {
-    const analysis = parseAnalysis(message);
-    if (!analysis) return;
-    setSolution(analysis);
-    // What someone is writing stays open. The answer waits in a bar.
-    setPanel((current) => current ?? "solution");
-  };
-
   useCanvasEvent("tool-change", setMode);
   useCanvasEvent("selection", (next) => {
     setSelection(next);
     // Opened for a plot, so it goes away with it instead of starting a new one.
     if (!next.math && openedByPlot.current) {
       openedByPlot.current = false;
-      setPanel((current) => (current === "math" ? null : current));
+      setMathOpen(false);
     }
   });
   useCanvasEvent("plot-click", () => {
-    // A prompt someone is writing is not thrown away by a click.
-    if (panel === "math" || panel === "generate" || panel === "improve") return;
+    if (mathOpen) return;
     openedByPlot.current = true;
-    setPanel("math");
+    openMath();
   });
   useCanvasEvent("connection-status", setConnection);
   useCanvasEvent("context-menu", setMenu);
@@ -263,7 +277,6 @@ export default function CanvasPage({
           settingsRef,
           socket: socketRef.current,
           room: found,
-          onAiMessage: showSolution,
         });
         if (stopped) {
           created.cleanup();
@@ -317,28 +330,140 @@ export default function CanvasPage({
     return () => window.removeEventListener("beforeunload", warn);
   }, [controls]);
 
-  const openPanel = (next: SidePanel) => setPanel(next);
-  const generations = [
-    useGeneration("generate", controls, room?.id),
-    useGeneration("improve", controls, room?.id),
-  ];
-  const aiTask: AiTask | null = solving
-    ? "solve"
-    : (generations.find(({ busy }) => busy)?.mode ?? null);
-  const drawingAtRisk = generations.some(
-    ({ busy, result }) => busy || result.length > 0,
-  );
+  const chat = useChat(controls, room?.id, userId);
+  const ai = useAiCommand(controls, room?.id, chat);
+  const { task } = ai;
+  const pointer = usePointer();
+  const drawingAtRisk = task?.status === "running" || !!ai.preview;
   useEffect(() => {
     if (!drawingAtRisk) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [drawingAtRisk]);
+
+  // The chat covers the left of the canvas, so the drawing makes room for it.
+  const inset = chatOpen && !phone ? CHAT_WIDTH + 14 : 0;
+  useEffect(() => {
+    controls?.setInset(inset, isWide());
+  }, [controls, inset]);
+  // On phones the chat covers the canvas, and with it what the AI just made.
+  const resultReady = !!ai.preview;
+  useEffect(() => {
+    if (phone && resultReady) setChatOpen(false);
+  }, [phone, resultReady]);
+
+  const openChat = () => {
+    setChatOpen(true);
+    // Smaller screens have room for one panel on the left.
+    if (!isWide()) setMathOpen(false);
+  };
+  const closeChat = () => {
+    setChatOpen(false);
+    setChatFocus(0);
+    if (!phone) document.getElementById("chat-button")?.focus();
+  };
+  const openMath = () => {
+    setMathOpen(true);
+    if (!isWide()) setChatOpen(false);
+  };
+  /** Opens the chat with the AI commands, keeping what was being written. */
+  const openCommands = (command = "") => {
+    if (readOnly || !controls) return;
+    openChat();
+    setSuggested(false);
+    setDraft((current) => {
+      const text = current.replace(/^\/\S*\s*/, "");
+      return command ? `/${command} ${text}` : text.trim() ? `/ ${text}` : "/";
+    });
+    setChatFocus((count) => count + 1);
+  };
+  /** Opens the chat with the selection and the likeliest command for it. */
+  const askAi = () => {
+    if (!controls) return;
+    const selected = controls.getSelectedShapesInfo().map(({ shape }) => shape);
+    if (!selected.length) return;
+    setAbout(null);
+    openCommands(suggestCommand(selected));
+    setSuggested(true);
+  };
   const toggleMath = () => {
     openedByPlot.current = false;
     // The preview can be dragged into place with the select tool.
-    if (panel !== "math") controls?.setMode("select");
-    setPanel(panel === "math" ? null : "math");
+    if (mathOpen) return setMathOpen(false);
+    controls?.setMode("select");
+    openMath();
+  };
+
+  /** The working is only added once: after that, the button leads to it. */
+  const addedSteps = useRef(new Map<number, string>());
+  const addSteps = (message: ChatMessage) => {
+    if (!controls || message.reply?.kind !== "solution") return;
+    const before = addedSteps.current.get(message.id);
+    if (!before || !controls.showElements([before])) {
+      const id = controls.addSteps(
+        stepsText(message.reply.problems),
+        message.elementIds,
+      );
+      if (id) addedSteps.current.set(message.id, id);
+    }
+    if (phone) closeChat();
+  };
+
+  /** For buttons, which have no field to say in what is wrong. */
+  const submitOrTell = (...message: Parameters<typeof submitMessage>) => {
+    const problem = submitMessage(...message);
+    if (problem) addNotification("info", problem);
+  };
+
+  const commandOnItsWay = useRef(false);
+  /** Sends a message, and runs it if it is a command. Returns a problem. */
+  const submitMessage = (
+    text: string,
+    {
+      instead,
+      ...options
+    }: Partial<Pick<UnsentMessage, "clientId" | "at" | "about">> & {
+      /** The drawing that this is another attempt at. */
+      instead?: string[];
+    } = {},
+  ) => {
+    const command = readChatCommand(text);
+    // The AI only answers commands and questions about a solution.
+    const solution = command
+      ? undefined
+      : chat.messages.find(({ id }) => id === options.about)?.reply;
+    if (!command && !options.about) {
+      void chat.send(text, options);
+      return null;
+    }
+    if (readOnly)
+      return "You can only view this canvas, so AI commands are off.";
+    if (commandOnItsWay.current)
+      return "Your last command is still being sent.";
+    if (!command && solution?.kind !== "solution")
+      return "That answer is no longer in the chat.";
+    const job = command
+      ? ai.prepare(command.command, command.request, instead)
+      : ai.prepareQuestion({
+          question: text,
+          problems: solution!.kind === "solution" ? solution!.problems : [],
+          earlier: earlierQuestions(chat.messages, options.about!),
+        });
+    if (job === NOTHING_SELECTED && command && command.command !== "draw") {
+      setStuck({ command: command.command, text });
+      openChat();
+      return null;
+    }
+    if (typeof job === "string") return job;
+    if (command) setStuck(null);
+    if (!command) setAbout(null);
+    commandOnItsWay.current = true;
+    void chat.send(text, options).then((message) => {
+      commandOnItsWay.current = false;
+      if (message) void ai.run(job, message.id);
+    });
+    return null;
   };
 
   useEffect(() => {
@@ -353,7 +478,19 @@ export default function CanvasPage({
       )
         return;
       if (event.key === "?") setShortcutsOpen(true);
-      else if (readOnly || event.shiftKey) return;
+      else if (event.key === "/" && !readOnly) {
+        // Also keeps the browser from opening its own search.
+        event.preventDefault();
+        openCommands();
+      } else if (event.key === "c" && !phone && controls) {
+        event.preventDefault();
+        setQuick(
+          pointer.current ?? {
+            x: window.innerWidth / 2,
+            y: window.innerHeight / 2,
+          },
+        );
+      } else if (readOnly || event.shiftKey) return;
       else if (event.key === "m") toggleMath();
       else if (event.key === "q")
         updateSettings({ keepTool: !settingsRef.current.keepTool });
@@ -361,45 +498,6 @@ export default function CanvasPage({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   });
-
-  const solve = async () => {
-    if (!controls || !room || aiTask) return;
-    const abort = new AbortController();
-    solveRequest.current = abort;
-    setSolving(true);
-    try {
-      const image = await controls.captureImage(!!selection?.count, 2048);
-      if (!image) {
-        addNotification("info", "Draw or write something to solve first.");
-        return;
-      }
-      const [result] = await requestSolution(room.id, image, abort.signal);
-      if (abort.signal.aborted) return;
-      if (!result) throw new Error("The AI found nothing to solve.");
-      showSolution(result);
-      const live = socketRef.current;
-      if (live?.readyState === WebSocket.OPEN)
-        live.send(
-          JSON.stringify({
-            type: "ai",
-            roomId: room.id,
-            message: JSON.stringify(result),
-          }),
-        );
-    } catch (error) {
-      if (abort.signal.aborted || isSignedOutError(error)) return;
-      if (isAiQuotaError(error) && !getOwnKey()) {
-        setKeyDialog({ reason: apiErrorMessage(error, "") });
-        return;
-      }
-      addNotification(
-        "error",
-        apiErrorMessage(error, "Solving failed. Try again."),
-      );
-    } finally {
-      if (solveRequest.current === abort) setSolving(false);
-    }
-  };
 
   const exportAs = async (format: "png" | "svg") => {
     if (!controls) return;
@@ -413,9 +511,12 @@ export default function CanvasPage({
               undefined,
               background.color,
             )
-          : new Blob([controls.exportSvg(selectionOnly, background.color)], {
-              type: "image/svg+xml",
-            });
+          : new Blob(
+              [await controls.exportSvg(selectionOnly, background.color)],
+              {
+                type: "image/svg+xml",
+              },
+            );
       if (!blob) {
         addNotification("info", "There is nothing to export yet.");
         return;
@@ -455,21 +556,6 @@ export default function CanvasPage({
     if (controls.insertGeneratedElements(exampleCanvas(center, phone)) && phone)
       controls.zoomToFit();
   };
-  const ai = {
-    readOnly,
-    ready: !!controls,
-    hasSelection: !!selection?.count,
-    aiTask,
-    openPanel: panel,
-    onGenerate: () => openPanel("generate"),
-    onImprove: () => openPanel("improve"),
-    onSolve: () => void solve(),
-    onStopSolving: () => {
-      solveRequest.current?.abort();
-      setSolving(false);
-    },
-    onOwnKey: () => setKeyDialog({}),
-  };
   const menuActions = {
     readOnly,
     isOwner: room?.role === "OWNER",
@@ -508,12 +594,11 @@ export default function CanvasPage({
     readOnly,
     disabled: !controls,
     keepTool: settings.keepTool,
-    mathOpen: panel === "math",
+    mathOpen,
     onMode: (next: DrawingMode) => controls?.setMode(next),
     onKeepTool: (keepTool: boolean) => updateSettings({ keepTool }),
     onMath: toggleMath,
     onFiles: (files: File[]) => void controls?.insertFiles(files),
-    ai,
   };
   if (failure)
     return (
@@ -526,7 +611,12 @@ export default function CanvasPage({
   return (
     <TooltipProvider delayDuration={450} skipDelayDuration={300}>
       <main
-        style={{ backgroundColor: settings.background.color }}
+        style={
+          {
+            backgroundColor: settings.background.color,
+            "--side": `${chatOpen && !phone ? CHAT_WIDTH : 0}px`,
+          } as CSSProperties
+        }
         className="fixed inset-0 overflow-hidden text-(--ink) select-none"
       >
         <canvas
@@ -535,6 +625,7 @@ export default function CanvasPage({
           className="fixed inset-0 h-dvh w-screen touch-none"
         />
         <CollaboratorCursors people={people} />
+        {!phone && <OwnQuickMessage userId={userId} pointer={pointer} />}
         {!controls && (
           <p
             role="status"
@@ -548,7 +639,7 @@ export default function CanvasPage({
         ) : (
           <TopBar {...header} menu={menuActions} />
         )}
-        {!readOnly && controls && !shareOpen && !(phone && panel) && (
+        {!readOnly && controls && !shareOpen && !(phone && mathOpen) && (
           <StylePanel
             mode={mode}
             style={style}
@@ -559,6 +650,7 @@ export default function CanvasPage({
             onStyle={updateStyle}
             onEraserSize={(eraserSize) => updateSettings({ eraserSize })}
             onCommand={(command) => controls.runCanvasCommand(command)}
+            onAskAi={askAi}
           />
         )}
         {phone ? (
@@ -572,18 +664,24 @@ export default function CanvasPage({
           phone={phone}
           viewport={viewport}
           mapOpen={mapOpen}
+          chat={{
+            open: chatOpen,
+            unread: chat.unread,
+            onToggle: () => (chatOpen ? closeChat() : openChat()),
+          }}
         />
         {controls &&
           viewport &&
           !viewport.content &&
           !readOnly &&
-          !panel &&
+          !mathOpen &&
+          !resultReady &&
           !shareOpen && (
             <EmptyState
               phone={phone}
               canShare={!readOnly}
               onExample={openExample}
-              onGenerate={() => openPanel("generate")}
+              onGenerate={() => openCommands("draw")}
             />
           )}
 
@@ -592,57 +690,132 @@ export default function CanvasPage({
             {shareOpen && (
               <SharePanel room={room} onClose={() => setShareOpen(false)} />
             )}
-            {panel === "math" && (
+            {mathOpen && (
               <MathPanel
                 controls={controls}
                 selected={selection?.math ?? null}
                 drawSpeed={settings.drawSpeed}
                 onDrawSpeed={(drawSpeed) => updateSettings({ drawSpeed })}
-                onClose={() => setPanel(null)}
+                onClose={() => setMathOpen(false)}
               />
             )}
-            {generations.map((generation) =>
-              panel === generation.mode ? (
-                <GeneratePanel
-                  key={generation.mode}
-                  generation={generation}
-                  controls={controls}
-                  waiting={!!aiTask && aiTask !== generation.mode}
-                  onOwnKey={() => setKeyDialog({})}
-                  onClose={() => {
-                    generation.clearError();
-                    setPanel(null);
-                  }}
-                />
-              ) : null,
-            )}
-            <div className="pointer-events-none fixed top-[70px] left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 md:top-3.5">
-              {generations.map((generation) =>
-                panel === generation.mode ? null : (
-                  <GenerationStatus
-                    key={generation.mode}
-                    generation={generation}
-                    onShow={() => openPanel(generation.mode)}
-                  />
-                ),
-              )}
-              {solution && panel !== "solution" && (
-                <StatusBar
-                  highlight
-                  onShow={() => openPanel("solution")}
-                  onDiscard={() => setSolution(null)}
-                >
-                  Your answer is ready
-                </StatusBar>
-              )}
-            </div>
-            {panel === "solution" && solution && (
-              <AiResult
-                analysis={solution}
-                onClose={() => {
-                  setPanel(null);
-                  setSolution(null);
+            {chatOpen && (
+              <ChatPanel
+                chat={chat}
+                ai={ai}
+                userId={userId}
+                userName={user?.name ?? ""}
+                people={people}
+                phone={phone}
+                readOnly={readOnly}
+                draft={draft}
+                onDraft={(next) => {
+                  setDraft(next);
+                  if (!readChatCommand(next)) setSuggested(false);
                 }}
+                suggested={suggested}
+                focus={chatFocus}
+                onSubmit={(text, retry) =>
+                  submitMessage(text, {
+                    clientId: retry?.clientId,
+                    about: retry ? retry.about : about?.id,
+                  })
+                }
+                about={about}
+                onAbout={(message) => {
+                  setAbout(message);
+                  setChatFocus((count) => count + 1);
+                }}
+                onAddSteps={addSteps}
+                light={light}
+                stuck={stuck}
+                onSendStuck={(elementIds) => {
+                  if (elementIds) controls.selectElements(elementIds);
+                  submitOrTell(stuck!.text);
+                }}
+                onEditStuck={() => {
+                  setDraft(stuck!.text.replace(/^(\/\w+)$/, "$1 "));
+                  setStuck(null);
+                  setChatFocus((count) => count + 1);
+                }}
+                onTryAgain={({ elementIds }, { text }) =>
+                  submitOrTell(text, { instead: elementIds })
+                }
+                onChange={(elementIds) => {
+                  if (!controls.selectElements(elementIds)) return;
+                  controls.showElements(elementIds);
+                  openCommands("improve");
+                }}
+                selection={selection}
+                onCapture={() =>
+                  controls.captureImage(true, 256, settings.background.color)
+                }
+                onShowSelection={() => {
+                  const bounds = controls.selectionBounds();
+                  if (bounds) controls.showArea(bounds);
+                  if (phone) closeChat();
+                }}
+                onSelect={
+                  phone
+                    ? () => {
+                        controls.setMode("select");
+                        closeChat();
+                      }
+                    : undefined
+                }
+                onShowPreview={() => {
+                  if (ai.previewBounds) controls.showArea(ai.previewBounds);
+                  if (phone) closeChat();
+                }}
+                isOnCanvas={controls.hasElements}
+                onShow={(elementIds) => {
+                  if (!controls.showElements(elementIds))
+                    addNotification(
+                      "info",
+                      "That drawing is no longer on the canvas.",
+                    );
+                  else if (phone) closeChat();
+                }}
+                onOwnKey={() => setKeyDialog({})}
+                onClose={closeChat}
+              />
+            )}
+            {resultReady && ai.previewBounds && viewport && (
+              <ResultBar
+                bounds={ai.previewBounds}
+                viewport={viewport}
+                inset={inset}
+                keepLabel={
+                  ai.preview?.command === "solve" ? "Keep answer" : "Keep"
+                }
+                onKeep={ai.keep}
+                onRemove={ai.remove}
+              />
+            )}
+            {!chatOpen && task && (
+              <div className="pointer-events-none fixed top-[70px] left-1/2 z-30 -translate-x-1/2 md:top-3.5">
+                <StatusBar
+                  busy={task.status === "running"}
+                  onShow={openChat}
+                  onDiscard={task.status === "failed" ? ai.stop : undefined}
+                >
+                  {task.status === "running"
+                    ? taskLabel(task)
+                    : "The AI command failed"}
+                </StatusBar>
+              </div>
+            )}
+            {quick && (
+              <QuickMessage
+                at={quick}
+                onSubmit={(text) => {
+                  const { zoom, offsetX, offsetY } = viewport!;
+                  const { x, y } = pointer.current ?? quick;
+                  return submitMessage(text, {
+                    at: { x: (x - offsetX) / zoom, y: (y - offsetY) / zoom },
+                  });
+                }}
+                onClose={() => setQuick(null)}
               />
             )}
             {menu && (
@@ -654,6 +827,7 @@ export default function CanvasPage({
                 onCommand={(command) => controls.runCanvasCommand(command)}
                 onExport={(format) => void exportAs(format)}
                 onFit={() => controls.zoomToFit()}
+                onAskAi={askAi}
                 onClose={() => setMenu(null)}
               />
             )}

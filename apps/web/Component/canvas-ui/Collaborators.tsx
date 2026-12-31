@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ARROW_PATH } from "../canvas Logic/cursors";
 import { onCanvasEvent } from "../canvas Logic/events";
+import { QUICK_MS, bubbleClass } from "../chat/QuickMessage";
 
 export type Collaborator = { userId: number; name: string; color: string };
 
@@ -33,6 +35,8 @@ export function useCollaborators(currentUserId: number | null) {
 /** Other people's pointers, eased between updates and glued to the canvas while panning. */
 export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
   const nodes = useRef(new Map<number, HTMLDivElement>());
+  /** Quick messages, by who wrote them. */
+  const [said, setSaid] = useState<Record<number, string>>({});
   useEffect(() => {
     const cursors = new Map<
       number,
@@ -40,6 +44,20 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
     >();
     let camera = { zoom: 1, offsetX: 0, offsetY: 0 };
     let frame = 0;
+    const speaking = new Map<number, ReturnType<typeof setTimeout>>();
+    /** People whose pointer left while their message is still shown. */
+    const away = new Set<number>();
+    const hide = (userId: number) => {
+      cursors.delete(userId);
+      const node = nodes.current.get(userId);
+      if (node) node.style.visibility = "hidden";
+    };
+    const hush = (userId: number) => {
+      clearTimeout(speaking.get(userId));
+      speaking.delete(userId);
+      setSaid(({ [userId]: _, ...rest }) => rest);
+      if (away.delete(userId)) hide(userId);
+    };
     const draw = () => {
       frame = 0;
       let moving = false;
@@ -74,18 +92,37 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
           !Number.isFinite(x) ||
           !Number.isFinite(y)
         ) {
-          cursors.delete(userId);
-          const node = nodes.current.get(userId);
-          if (node) node.style.visibility = "hidden";
+          if (type !== "presence:leave" && speaking.has(userId))
+            away.add(userId);
+          else hide(userId);
           return;
         }
+        away.delete(userId);
         const cursor = cursors.get(userId);
         if (cursor) Object.assign(cursor, { toX: x, toY: y });
         else cursors.set(userId, { x: x!, y: y!, toX: x!, toY: y! });
         schedule();
       }),
+      onCanvasEvent("chat", (event) => {
+        if (event.type !== "chat:message" || !event.at) return;
+        const { userId, text } = event.message;
+        const { x, y } = event.at;
+        clearTimeout(speaking.get(userId));
+        speaking.set(
+          userId,
+          setTimeout(() => hush(userId), QUICK_MS),
+        );
+        // Without a pointer it is shown where it was written.
+        if (!cursors.has(userId)) {
+          cursors.set(userId, { x, y, toX: x, toY: y });
+          away.add(userId);
+        }
+        setSaid((current) => ({ ...current, [userId]: text }));
+        schedule();
+      }),
     ];
     return () => {
+      for (const timer of speaking.values()) clearTimeout(timer);
       stops.forEach((stop) => stop());
       cancelAnimationFrame(frame);
     };
@@ -95,7 +132,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
       aria-hidden
       className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
     >
-      {people.map(({ userId, name }) => (
+      {people.map(({ userId, name, color }) => (
         <div
           key={userId}
           ref={(node) => {
@@ -106,16 +143,24 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
         >
           <svg width="18" height="20" viewBox="0 0 18 20">
             <path
-              d="M1 1l5.2 16 3-6.3L16 8.4 1 1Z"
-              fill="var(--ink)"
+              d={ARROW_PATH}
+              fill={color}
               stroke="var(--paper)"
               strokeWidth="1.5"
               strokeLinejoin="round"
             />
           </svg>
-          <span className="ml-3 block w-max max-w-40 truncate bg-(--ink) px-1.5 py-0.5 text-[12px] font-bold text-(--paper)">
+          <span
+            style={{ backgroundColor: color }}
+            className="ml-3 block w-max max-w-40 truncate px-1.5 py-0.5 text-[12px] font-bold text-(--on-mark)"
+          >
             {name}
           </span>
+          {said[userId] && (
+            <span style={{ backgroundColor: color }} className={bubbleClass}>
+              {said[userId]}
+            </span>
+          )}
         </div>
       ))}
     </div>

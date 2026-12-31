@@ -238,6 +238,7 @@ export function StylePanel({
   onStyle,
   onEraserSize,
   onCommand,
+  onAskAi,
   light,
 }: {
   mode: DrawingMode;
@@ -250,6 +251,8 @@ export function StylePanel({
   onStyle: (style: Partial<CanvasStyle>) => void;
   onEraserSize: (size: number) => void;
   onCommand: (command: CanvasCommand) => void;
+  /** Opens the chat to do something with the selection. */
+  onAskAi: () => void;
 }) {
   const erasing = mode === "eraser" || mode === "precision-eraser";
   const selected = !!selection?.count;
@@ -388,6 +391,15 @@ export function StylePanel({
         style={{ "--from": "top right" } as CSSProperties}
         className="canvas-panel canvas-pop fixed top-[66px] right-3.5 z-30 flex max-h-[calc(100dvh-200px)] w-[214px] flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain p-3 lg:max-h-[calc(100dvh-130px)] lg:[@media(min-height:861px)]:max-h-[calc(100dvh-250px)]"
       >
+        {selected && (
+          <Button
+            tone="primary"
+            title="Improve or solve the selection"
+            onClick={onAskAi}
+          >
+            Ask AI
+          </Button>
+        )}
         {erasing && !selected ? (
           eraser
         ) : (
@@ -439,6 +451,17 @@ export function StylePanel({
       aria-label="Style"
       className="canvas-panel fixed top-[70px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 p-[3px]"
     >
+      {selected && (
+        <button
+          type="button"
+          aria-label="Ask AI"
+          title="Ask AI"
+          onClick={onAskAi}
+          className="canvas-press flex size-9 shrink-0 items-center justify-center bg-(--mark) text-sm font-bold text-(--on-mark)"
+        >
+          AI
+        </button>
+      )}
       {erasing && !selected ? (
         <div className="w-52 px-2 py-1">{eraser}</div>
       ) : (

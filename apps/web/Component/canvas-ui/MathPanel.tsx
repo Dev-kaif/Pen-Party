@@ -148,7 +148,7 @@ export function MathPanel({
       title={selected ? "Edit plot" : "Math and simulations"}
       onClose={onClose}
       from="top left"
-      className="left-4 top-[68px] max-h-[calc(100dvh-220px)] w-[300px] max-w-[calc(100vw-2rem)]"
+      className="left-[calc(1rem+var(--side,0px))] top-[68px] max-h-[calc(100dvh-220px)] w-[300px] max-w-[calc(100vw-2rem)]"
     >
       <div className="flex flex-col gap-3 text-[13px]">
         <select

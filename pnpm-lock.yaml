@@ -282,6 +282,9 @@ importers:
       '@repo/canvas-engine':
         specifier: workspace:*
         version: link:../../packages/canvas-engine
+      '@repo/common':
+        specifier: workspace:*
+        version: link:../../packages/common
       '@repo/math-engine':
         specifier: workspace:*
         version: link:../../packages/math-engine
@@ -486,6 +489,9 @@ importers:
       '@prisma/client':
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@26.6.6)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3))(typescript@6.0.3)
+      '@repo/common':
+        specifier: workspace:*
+        version: link:../common
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config

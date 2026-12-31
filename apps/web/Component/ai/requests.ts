@@ -1,4 +1,4 @@
-import type { AIImage, OwnKey } from "@repo/ai";
+import type { AIImage, FollowUp, OwnKey, ReadProblem } from "@repo/ai";
 import axios from "../axios";
 import { BACKEND_URL } from "../Config";
 import { getOwnKey } from "./ownKey";
@@ -63,23 +63,54 @@ export async function requestDrawing<T>(
 
 export async function requestSolution(
   roomId: number,
-  image: Blob,
+  { image, question }: { image: Blob | null; question: string },
+  signal: AbortSignal,
+  /** The picture is on its way, so now it is up to the AI. */
+  onSent: () => void,
+): Promise<ReadProblem[]> {
+  const own = getOwnKey();
+  if (own) {
+    onSent();
+    const { askWithKey, solve } = await direct();
+    return solve(askWithKey(own), {
+      image: image ? await toImage(image) : undefined,
+      question,
+      signal,
+    });
+  }
+  const form = new FormData();
+  form.append("roomId", String(roomId));
+  if (question) form.append("question", question);
+  if (image) form.append("image", image, "canvas.png");
+  const { data } = await axios.post<{ problems: ReadProblem[] }>(
+    `${BACKEND_URL}/api/analyze/ai`,
+    form,
+    {
+      signal,
+      onUploadProgress: ({ loaded, total }) => {
+        if (loaded === total) onSent();
+      },
+    },
+  );
+  return data.problems;
+}
+
+export async function requestFollowUp(
+  roomId: number,
+  followUp: FollowUp,
   signal: AbortSignal,
 ) {
   const own = getOwnKey();
   if (own) {
-    const { analyzeImage, askWithKey } = await direct();
-    return analyzeImage(askWithKey(own), await toImage(image), signal);
+    const { answerFollowUp, askWithKey } = await direct();
+    return answerFollowUp(askWithKey(own), followUp, signal);
   }
-  const form = new FormData();
-  form.append("roomId", String(roomId));
-  form.append("image", image, "canvas.png");
-  const { data } = await axios.post<{ analysisResult?: unknown[] }>(
-    `${BACKEND_URL}/api/analyze/ai`,
-    form,
+  const { data } = await axios.post<{ reply: string }>(
+    `${BACKEND_URL}/api/ask/ai`,
+    { roomId, ...followUp },
     { signal },
   );
-  return data.analysisResult ?? [];
+  return data.reply;
 }
 
 export async function checkOwnKey(own: OwnKey) {

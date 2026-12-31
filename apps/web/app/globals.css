@@ -150,6 +150,8 @@
     --line: #111111;
     --soft: #d6d6d1;
     --danger: #b42318;
+    /* Around what the AI says. */
+    --frame: #111111;
     color-scheme: light;
   }
   :root[data-theme="dark"] {
@@ -160,6 +162,7 @@
     --line: #8a8a82;
     --soft: #44443f;
     --danger: #ff8a80;
+    --frame: #ffeb3b;
     color-scheme: dark;
   }
   html body[data-canvas="dark"] {
@@ -172,6 +175,7 @@
     --line: #8a8a82;
     --soft: #44443f;
     --danger: #ff8a80;
+    --frame: #ffeb3b;
     color-scheme: dark;
   }
   body[data-canvas] {
@@ -522,6 +526,16 @@
       transform: translateY(16px);
     }
   }
+  /* The chat on phones slides up from the bottom. */
+  .chat-sheet {
+    transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+    @starting-style {
+      transform: translateY(100%);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
   @media (max-width: 767px) {
     .dash-sheet {
       top: auto;
@@ -546,9 +560,33 @@
 
 /* The canvas. */
 @layer components {
-  /* On dark, the AI choices are written in highlighter. */
-  body[data-canvas="dark"] .ai-item .ai-title {
-    color: var(--mark);
+  /* The paper behind a drawing in the chat. */
+  .chat-paper {
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 -1px / 18px 18px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) -1px 0 / 18px
+        18px,
+      var(--paper);
+    --grid: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .chat-dots > span {
+    animation: chat-dots 1200ms ease-in-out infinite;
+  }
+  .chat-dots > :nth-child(2) {
+    animation-delay: 150ms;
+  }
+  .chat-dots > :nth-child(3) {
+    animation-delay: 300ms;
+  }
+  @keyframes chat-dots {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-dots > span {
+      animation: none;
+    }
   }
   .ink-mark {
     background: var(--mark);
