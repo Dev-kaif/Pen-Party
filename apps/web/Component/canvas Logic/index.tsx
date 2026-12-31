@@ -1,3 +1,4 @@
+import { readShapes, textOf, writeShapes } from "./clipboard";
 import { OWN_CURSORS } from "./cursors";
 import axios from "../axios/index";
 import { BACKEND_URL } from "../Config";
@@ -90,7 +91,6 @@ const MAX_ZOOM = 8;
 /** The server accepts at most this many operations per message. */
 const MAX_BATCH = 100;
 const PREVIEW_INTERVAL_MS = 50;
-const CLIPBOARD_TYPE = "sketchwiz/elements";
 const MATH_PREVIEW_ID = "math-preview";
 const SHAPE_MODES: readonly DrawingMode[] = [
   "rect",
@@ -190,6 +190,8 @@ export default async function initDraw(
   let gesture: Gesture | null = null;
   let plotClicked = false;
   let clipboard: CanvasElement[] = [];
+  /** Whether the last press was in a panel with text to copy, as the chat. */
+  let isReading = false;
   let spaceDown = false;
   let penSeen = false;
   let lastPointer: Point | null = null;
@@ -1433,6 +1435,7 @@ export default async function initDraw(
   }
 
   function select(ids: Iterable<string>) {
+    isReading = false;
     selectedIds = [...new Set(ids)];
     scheduleRender();
   }
@@ -2463,10 +2466,7 @@ export default async function initDraw(
         return duplicateSelection();
       case "copy":
       case "cut":
-        clipboard = selectedInOrder();
-        void navigator.clipboard
-          ?.writeText(serializeElements(clipboard))
-          .catch(() => undefined);
+        copyFromMenu();
         if (command === "cut") deleteSelection();
         return;
       case "paste":
@@ -2482,18 +2482,35 @@ export default async function initDraw(
   // --------------------------------------------------
   // Clipboard and files
   // --------------------------------------------------
-  function serializeElements(elements: CanvasElement[]) {
-    return JSON.stringify({ type: CLIPBOARD_TYPE, elements });
+  /** Copies without the keyboard, in the same two forms. */
+  function copyFromMenu() {
+    clipboard = selectedInOrder();
+    let copied = false;
+    const write = (event: ClipboardEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.clipboardData) return;
+      writeShapes(event.clipboardData, clipboard);
+      copied = true;
+    };
+    window.addEventListener("copy", write, true);
+    // The newer way to copy cannot be relied on to keep the shapes.
+    document.execCommand("copy");
+    window.removeEventListener("copy", write, true);
+    if (!copied)
+      void navigator.clipboard
+        ?.writeText(textOf(clipboard))
+        .catch(() => undefined);
   }
 
   function handleCopy(event: ClipboardEvent) {
     if (isTypingTarget(event.target) || isOverlayOpen() || !selectedIds.length)
       return;
     // Leaves text the person highlighted in a panel to the browser.
-    if (window.getSelection()?.toString()) return;
+    if (isReading || window.getSelection()?.toString()) return;
     event.preventDefault();
     clipboard = selectedInOrder();
-    event.clipboardData?.setData("text/plain", serializeElements(clipboard));
+    if (event.clipboardData) writeShapes(event.clipboardData, clipboard);
     if (event.type === "cut") deleteSelection();
   }
 
@@ -2502,17 +2519,12 @@ export default async function initDraw(
     event.preventDefault();
     const files = [...(event.clipboardData?.files ?? [])];
     if (files.length) return void insertFiles(files);
+    const shapes = readShapes(event.clipboardData) as CanvasElement[] | null;
+    if (shapes) return pasteElements(shapes.filter(isRenderable));
     const text = event.clipboardData?.getData("text/plain").trim() ?? "";
-    if (!text) return pasteElements(clipboard);
-    if (text.startsWith("{") && text.includes(CLIPBOARD_TYPE)) {
-      try {
-        const data = JSON.parse(text);
-        if (data.type === CLIPBOARD_TYPE && Array.isArray(data.elements))
-          return pasteElements(data.elements.filter(isRenderable));
-      } catch {
-        // Not ours after all; paste it as text.
-      }
-    }
+    // Without its shapes, a copy from the menu is only known by its words.
+    if (!text || (clipboard.length && text === textOf(clipboard)))
+      return pasteElements(clipboard);
     if (/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)) {
       try {
         importSvg(text);
@@ -3044,6 +3056,14 @@ export default async function initDraw(
   canvas.addEventListener("drop", handleDrop, { signal });
   document.addEventListener("keydown", handleKeyDown, { signal });
   document.addEventListener("keyup", handleKeyUp, { signal });
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      isReading =
+        target instanceof Element && !!target.closest("[data-has-text]");
+    },
+    { signal, capture: true },
+  );
   document.addEventListener("copy", handleCopy, { signal });
   document.addEventListener("cut", handleCopy, { signal });
   document.addEventListener("paste", handlePaste, { signal });

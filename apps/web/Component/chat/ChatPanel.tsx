@@ -987,6 +987,7 @@ export function ChatPanel(props: ChatPanelProps) {
     <section
       id="chat"
       aria-label="Chat"
+      data-has-text
       style={{ "--from": "bottom left" } as CSSProperties}
       className="canvas-panel canvas-pop fixed bottom-[134px] left-3.5 z-30 flex h-[min(626px,calc(100dvh-202px))] w-[368px] max-w-[calc(100vw-1.75rem)] flex-col min-[1160px]:bottom-[72px] min-[1160px]:h-[min(626px,calc(100dvh-140px))]"
     >
