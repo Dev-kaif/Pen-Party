@@ -34,6 +34,8 @@ export type SelectionFrame = {
   bounds: Bounds;
   rotation: number;
   center: Point;
+  /** How far the stroke reaches past the bounds. Only affects how it looks. */
+  outset?: number;
   endpoints?: [Point, Point];
   middle?: Point;
 };
@@ -51,6 +53,7 @@ export function selectionFrame(
       bounds,
       rotation,
       center,
+      outset: strokeOutset(element),
       ...(element.type === "line" || element.type === "arrow"
         ? {
             endpoints: [
@@ -66,9 +69,30 @@ export function selectionFrame(
   return { bounds, rotation: 0, center: centerOf(bounds) };
 }
 
-/** Visual gap between the content and its selection box, in screen pixels. */
-export const FRAME_GAP = 5;
-const ROTATE_LIFT = 22;
+function strokeOutset(element: CanvasElement) {
+  if (element.type === "text" || element.type === "image") return 0;
+  const upright = boundsOf({ ...element, rotation: 0 });
+  return geometryBoundsOf(element).minX - upright.minX;
+}
+
+// Selection sizes are in screen pixels, whatever the zoom.
+/** Visual gap between the content and its selection box. */
+const FRAME_GAP = 8;
+/** From the top of the box to the center of the rotate handle. */
+const ROTATE_LIFT = 24;
+/** Half the side of the square around a handle that reacts to a press. */
+const HANDLE_REACH = { mouse: 12, touch: 22 };
+
+/** The box as drawn: clear of the content and its stroke. */
+export function frameBox(frame: SelectionFrame, zoom = 1): Bounds {
+  const gap = FRAME_GAP / Math.max(zoom, 0.01) + (frame.outset ?? 0);
+  return {
+    minX: frame.bounds.minX - gap,
+    minY: frame.bounds.minY - gap,
+    maxX: frame.bounds.maxX + gap,
+    maxY: frame.bounds.maxY + gap,
+  };
+}
 
 export function frameHandles(frame: SelectionFrame, zoom = 1) {
   const scale = Math.max(zoom, 0.01);
@@ -85,11 +109,7 @@ export function frameHandles(frame: SelectionFrame, zoom = 1) {
       ...(roomy ? [{ handle: "middle" as const, ...middle }] : []),
     ];
   }
-  const gap = FRAME_GAP / scale;
-  const minX = frame.bounds.minX - gap,
-    minY = frame.bounds.minY - gap,
-    maxX = frame.bounds.maxX + gap,
-    maxY = frame.bounds.maxY + gap;
+  const { minX, minY, maxX, maxY } = frameBox(frame, zoom);
   return [
     { handle: "nw" as const, x: minX, y: minY },
     { handle: "ne" as const, x: maxX, y: minY },
@@ -110,10 +130,30 @@ export function hitFrameHandle(
   touch = false,
 ): SelectionHandle | null {
   const scale = Math.max(zoom, 0.01);
-  const reach = (touch ? 18 : 9) / scale;
+  const reach = (touch ? HANDLE_REACH.touch : HANDLE_REACH.mouse) / scale;
   const handles = frameHandles(frame, zoom);
-  for (const { handle, x, y } of handles)
-    if (Math.hypot(point.x - x, point.y - y) <= reach) return handle;
+  // The areas are squares that turn with the box, like the handles themselves.
+  const nearest = handles
+    .map(({ handle, x, y }) => {
+      const away = rotatePoint(
+        { x: point.x - x, y: point.y - y },
+        { x: 0, y: 0 },
+        -frame.rotation,
+      );
+      return {
+        handle,
+        inside: Math.max(Math.abs(away.x), Math.abs(away.y)) <= reach,
+        distance: Math.hypot(away.x, away.y),
+      };
+    })
+    .filter(({ inside }) => inside)
+    // Where areas overlap, corners come before the rotate handle.
+    .sort(
+      (a, b) =>
+        Number(a.handle === "rotate") - Number(b.handle === "rotate") ||
+        a.distance - b.distance,
+    )[0];
+  if (nearest) return nearest.handle;
   if (frame.endpoints) return null;
   const [nw, ne, se, sw] = handles as Point[] as [Point, Point, Point, Point];
   const width = frame.bounds.maxX - frame.bounds.minX;

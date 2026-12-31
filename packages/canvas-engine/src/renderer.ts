@@ -3,7 +3,7 @@ import { Camera } from "./camera.js";
 import { Scene } from "./scene.js";
 import { ImageResources } from "./resources.js";
 import { traceFreehand } from "./tools.js";
-import { FRAME_GAP, frameHandles, selectionFrame } from "./manipulation.js";
+import { frameBox, frameHandles, selectionFrame } from "./manipulation.js";
 import {
   boundsOf,
   centerOf,
@@ -33,8 +33,25 @@ export type RenderOptions = {
   traces?: ReadonlyMap<string, PlotTraceFrame>;
 };
 
-/** Selection marks: ink, on whatever the background is. */
+/** Selection marks. Dark and yellow together show up on any background. */
+const MARK = { dark: "#111111", yellow: "#FFEB3B" };
+/** The thin outline around each shape of a larger selection. */
 const INK = { light: "#111111", dark: "#f5f5f2" };
+const HANDLE_SIZE = 10;
+
+/** Strokes the current path as a selection outline. Expects screen pixels. */
+export function strokeSelection(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = MARK.dark;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = MARK.yellow;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
 
 export class CanvasRenderer {
   private sceneCanvas = document.createElement("canvas");
@@ -308,54 +325,62 @@ export class CanvasRenderer {
     // Screen pixels keep the box crisp at every zoom level.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.setLineDash([]);
-    const ink = this.light ? INK.light : INK.dark;
-    const paper = this.light ? INK.dark : INK.light;
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 1.25;
-    const box = (bounds: ReturnType<typeof boundsOf>, gap: number) => {
-      const a = camera.worldToScreen(bounds.minX, bounds.minY);
-      const b = camera.worldToScreen(bounds.maxX, bounds.maxY);
-      ctx.strokeRect(
-        a.x - gap,
-        a.y - gap,
-        b.x - a.x + gap * 2,
-        b.y - a.y + gap * 2,
-      );
-    };
-    if (selected.length > 1 && selected.length <= 200) {
-      ctx.globalAlpha = 0.45;
-      for (const element of selected) box(boundsOf(element), 1);
-      ctx.globalAlpha = 1;
-    }
-    if (!frame.endpoints) {
-      const center = camera.worldToScreen(frame.center.x, frame.center.y);
+    /** Traces a box turned around its own center. */
+    const trace = (
+      { minX, minY, maxX, maxY }: ReturnType<typeof boundsOf>,
+      rotation: number,
+      gap = 0,
+    ) => {
+      const center = camera.worldToScreen((minX + maxX) / 2, (minY + maxY) / 2);
+      const width = (maxX - minX) * camera.zoom + gap * 2;
+      const height = (maxY - minY) * camera.zoom + gap * 2;
       ctx.save();
       ctx.translate(center.x, center.y);
-      ctx.rotate(frame.rotation);
-      ctx.translate(-center.x, -center.y);
-      box(frame.bounds, FRAME_GAP);
+      ctx.rotate(rotation);
+      ctx.beginPath();
+      ctx.rect(-width / 2, -height / 2, width, height);
       ctx.restore();
+    };
+    if (selected.length > 1 && selected.length <= 200) {
+      ctx.strokeStyle = this.light ? INK.light : INK.dark;
+      ctx.lineWidth = 1;
+      for (const element of selected) {
+        trace(boundsOf({ ...element, rotation: 0 }), element.rotation ?? 0, 3);
+        ctx.stroke();
+      }
+    }
+    if (!frame.endpoints) {
+      trace(frameBox(frame, camera.zoom), frame.rotation);
+      strokeSelection(ctx);
     }
     if (showHandles) {
-      ctx.fillStyle = ink;
-      ctx.lineWidth = 1.5;
-      for (const { handle, x, y } of frameHandles(frame, camera.zoom)) {
-        const point = camera.worldToScreen(x, y);
+      const handles = frameHandles(frame, camera.zoom).map((item) => ({
+        handle: item.handle,
+        ...camera.worldToScreen(item.x, item.y),
+      }));
+      const rotate = handles.find(({ handle }) => handle === "rotate");
+      if (rotate) {
+        const nw = handles[0]!;
+        const ne = handles[1]!;
+        ctx.beginPath();
+        ctx.moveTo((nw.x + ne.x) / 2, (nw.y + ne.y) / 2);
+        ctx.lineTo(rotate.x, rotate.y);
+        strokeSelection(ctx);
+      }
+      ctx.fillStyle = MARK.yellow;
+      ctx.strokeStyle = MARK.dark;
+      ctx.lineWidth = 2;
+      // The border lies inside the size.
+      const half = HANDLE_SIZE / 2 - 1;
+      for (const { handle, x, y } of handles) {
         ctx.save();
-        ctx.translate(point.x, point.y);
+        ctx.translate(x, y);
         ctx.rotate(frame.rotation);
         ctx.beginPath();
-        if (handle === "middle") {
-          // Smaller and tinted, to tell bending from moving an end.
-          ctx.arc(0, 0, 4, 0, Math.PI * 2);
-          ctx.fillStyle = paper;
-        } else if (
-          handle === "rotate" ||
-          handle === "start" ||
-          handle === "end"
-        )
-          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-        else ctx.roundRect(-5, -5, 10, 10, 2);
+        // Round handles turn or bend, square ones change the size.
+        if (handle === "rotate" || handle === "middle")
+          ctx.arc(0, 0, half, 0, Math.PI * 2);
+        else ctx.rect(-half, -half, half * 2, half * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();

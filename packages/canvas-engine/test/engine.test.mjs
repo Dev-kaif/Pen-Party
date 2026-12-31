@@ -9,6 +9,7 @@ import {
   cutElement,
   exportSvg,
   geometryBoundsOf,
+  frameHandles,
   hitFrameHandle,
   hitTest,
   moveEndpoint,
@@ -147,6 +148,43 @@ test("lines expose their endpoints", () => {
   assert.equal(hitFrameHandle(frame, { x: 100, y: 0 }), "end");
   const moved = moveEndpoint(line, "end", { x: 60, y: 80 });
   assert.deepEqual([moved.x1, moved.y1, moved.x2, moved.y2], [0, 0, 60, 80]);
+});
+
+test("handles are easy to hit at every zoom, and corners win", () => {
+  const frame = selectionFrame([
+    rect({ x: 0, y: 0, width: 4000, height: 4000 }),
+  ]);
+  for (const zoom of [0.1, 1, 4]) {
+    const [nw] = frameHandles(frame, zoom);
+    const at = (dx, dy, touch) =>
+      hitFrameHandle(
+        frame,
+        { x: nw.x + dx / zoom, y: nw.y + dy / zoom },
+        zoom,
+        touch,
+      );
+    assert.equal(at(-11.9, -11.9), "nw");
+    assert.equal(at(-12.1, 0), null);
+    assert.equal(at(-21.9, -21.9, true), "nw");
+    assert.equal(at(-22.1, 0, true), null);
+    near((frame.bounds.minX - (frame.outset ?? 0) - nw.x) * zoom, 8);
+  }
+  // On a small shape the rotate area overlaps both top corners.
+  const small = selectionFrame([rect({ x: 0, y: 0, width: 10, height: 10 })]);
+  const [, ne, , , rotate] = frameHandles(small);
+  const between = { x: ne.x, y: (ne.y + rotate.y) / 2 - 2 };
+  assert.equal(hitFrameHandle(small, between, 1, true), "ne");
+  assert.equal(hitFrameHandle(small, rotate), "rotate");
+});
+
+test("handles turn with a rotated shape", () => {
+  const frame = selectionFrame([rect({ rotation: Math.PI / 4 })]);
+  const [nw] = frameHandles(frame);
+  const along = rotatePoint({ x: -11, y: -11 }, { x: 0, y: 0 }, Math.PI / 4);
+  assert.equal(
+    hitFrameHandle(frame, { x: nw.x + along.x, y: nw.y + along.y }),
+    "nw",
+  );
 });
 
 test("multi-line text has multi-line bounds", () => {

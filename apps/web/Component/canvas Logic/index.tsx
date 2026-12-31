@@ -19,6 +19,7 @@ import {
   frameContains,
   geometryBoundsOf,
   hitFrameHandle,
+  strokeSelection,
   intersects,
   isLight,
   onLightBackground,
@@ -431,11 +432,11 @@ export default async function initDraw(
     if (gesture?.kind === "marquee") {
       const a = camera.worldToScreen(gesture.start.x, gesture.start.y);
       const b = camera.worldToScreen(gesture.current.x, gesture.current.y);
-      ctx.fillStyle = overlayInk(0.08);
-      ctx.strokeStyle = overlayInk(1);
-      ctx.lineWidth = 1;
-      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
-      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.beginPath();
+      ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.fillStyle = "rgba(255, 235, 59, 0.1)";
+      ctx.fill();
+      strokeSelection(ctx);
     } else if (gesture?.kind === "erase" && gesture.precise) {
       ctx.strokeStyle = "rgba(128, 128, 128, 0.35)";
       ctx.lineWidth = settingsRef.current.eraserSize;
