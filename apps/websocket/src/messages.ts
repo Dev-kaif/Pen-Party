@@ -323,6 +323,20 @@ export async function handleMessage(
     await announceJoin(connection, memberships, message.roomId);
     return;
   }
+  if (message.type === "room:people") {
+    const { roomId } = message;
+    // Only owners ask, before they delete a room.
+    if ((await roomRoleForUser(roomId, connection.userId)) !== "OWNER") return;
+    const people = new Map<number, string>();
+    for (const { userId, displayName } of memberships.room(roomId))
+      if (userId !== connection.userId) people.set(userId, displayName);
+    send(connection.socket, {
+      type: "room:people",
+      roomId,
+      names: [...people.values()],
+    });
+    return;
+  }
   if (!connection.rooms.has(message.roomId)) {
     if (message.type === "chat:send")
       rejectChat(connection, message, "not_in_room");

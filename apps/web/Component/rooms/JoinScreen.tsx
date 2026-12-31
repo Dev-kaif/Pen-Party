@@ -8,13 +8,16 @@ import { Button } from "../canvas-ui/controls";
 import { apiErrorMessage } from "../canvas-ui/errors";
 import { joinRoom } from "./api";
 
-/** A whole page that asks for a room's code. */
+/** A whole page in place of a canvas. It asks for the code of a room. */
 export function JoinScreen({
   title,
   message,
+  asksCode = true,
 }: {
   title: string;
   message: string;
+  /** Off when no code can help. */
+  asksCode?: boolean;
 }) {
   const router = useRouter();
   const [code, setCode] = useState("");
@@ -33,42 +36,52 @@ export function JoinScreen({
       setBusy(false);
     }
   };
+  const back = (
+    <Button
+      tone={asksCode ? "default" : "primary"}
+      onClick={() => router.push("/Dashboard")}
+    >
+      Back to your canvases
+    </Button>
+  );
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-(--paper) px-6 text-center text-(--ink)">
+    <main className="canvas-empty flex min-h-dvh flex-col items-center justify-center gap-4 bg-(--paper) px-6 text-center text-(--ink)">
       <h1 className="text-xl font-semibold">{title}</h1>
       <p className="max-w-sm text-sm text-(--hint)">{message}</p>
-      <form
-        className="flex w-full max-w-xs flex-col gap-2.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!busy && code.trim()) void join();
-        }}
-      >
-        <input
-          autoFocus
-          aria-label="Room code"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="K7PM-4XQD"
-          maxLength={20}
-          className="canvas-field text-center font-mono text-base uppercase tracking-widest"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-        />
-        {error && (
-          <p role="alert" className="text-xs text-(--danger)">
-            {error}
-          </p>
-        )}
-        <Button type="submit" tone="primary" disabled={busy || !code.trim()}>
-          {busy && <LoaderCircle size={14} className="animate-spin" />}
-          Join room
-        </Button>
-        <Button onClick={() => router.push("/Dashboard")}>
-          Back to your canvases
-        </Button>
-      </form>
+      {!asksCode ? (
+        back
+      ) : (
+        <form
+          className="flex w-full max-w-xs flex-col gap-2.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && code.trim()) void join();
+          }}
+        >
+          <input
+            autoFocus
+            aria-label="Room code"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="K7PM-4XQD"
+            maxLength={20}
+            className="canvas-field text-center font-mono text-base uppercase tracking-widest"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          {error && (
+            <p role="alert" className="text-xs text-(--danger)">
+              {error}
+            </p>
+          )}
+          <Button type="submit" tone="primary" disabled={busy || !code.trim()}>
+            {busy && <LoaderCircle size={14} className="animate-spin" />}
+            Join room
+          </Button>
+          {back}
+        </form>
+      )}
     </main>
   );
 }

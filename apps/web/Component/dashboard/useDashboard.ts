@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSignedOutError } from "../axios";
-import { getUserId, signOut, useUser } from "../auth/session";
+import { getUserId, useUser } from "../auth/session";
+import { useLogOut } from "../auth/useLogOut";
 import { apiErrorMessage } from "../canvas-ui/errors";
 import { useConfirm } from "../confirm/confirm";
 import { useNotification } from "../notification/notification";
@@ -17,6 +18,7 @@ import {
   sameName,
   type RoomEntry,
 } from "../rooms/api";
+import { peopleInside, whoIsInside } from "../rooms/people";
 import { roomsQuery, update } from "../rooms/queries";
 
 export const FILTERS = ["All", "Yours", "Shared"] as const;
@@ -37,6 +39,7 @@ export function useDashboard() {
   const router = useRouter();
   const user = useUser();
   const confirm = useConfirm();
+  const logOut = useLogOut();
   const { addNotification } = useNotification();
 
   const showError = useCallback(
@@ -168,6 +171,7 @@ export function useDashboard() {
                 "The canvas and everything drawn in it will be gone for everyone. This cannot be undone.",
               action: "Delete canvas",
               danger: true,
+              check: peopleInside(room.id).then(whoIsInside),
             }
           : {
               title: `Leave "${room.name}"?`,
@@ -191,21 +195,7 @@ export function useDashboard() {
       );
     },
 
-    async logOut() {
-      const agreed = await confirm({
-        title: "Log out?",
-        description: "Your canvases stay here for when you log in again.",
-        action: "Log out",
-      });
-      if (!agreed) return;
-      if (await signOut())
-        addNotification("success", "You have been logged out.");
-      else
-        addNotification(
-          "error",
-          "You are still logged in, as the server could not be reached. Try again.",
-        );
-    },
+    logOut,
   };
 }
 

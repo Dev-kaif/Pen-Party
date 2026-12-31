@@ -600,6 +600,8 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("join_room"),
     roomId,
   }),
+  // Asks who is in a room right now, without joining it.
+  z.object({ type: z.literal("room:people"), roomId }),
   chatSend,
   chatReply,
   chatResult,

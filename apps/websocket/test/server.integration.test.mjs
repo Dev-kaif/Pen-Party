@@ -849,3 +849,39 @@ test("a drag that loses its connection does not stay on other screens", async ()
   assert.equal(last.preview.active, false);
   assert.ok(!a.inbox.some((m) => m.type === "presence:leave"));
 });
+
+test("people are told whether a room is gone or they are", async () => {
+  const [gone, left] = [await pair(), await pair()];
+  const inGone = await gone.open(gone.editor);
+  const inLeft = await left.open(left.editor);
+  await client.room.delete({ where: { id: gone.room.id } });
+  await client.roomMember.delete({
+    where: {
+      roomId_userId: { roomId: left.room.id, userId: left.editor.id },
+    },
+  });
+  await settle(10_500);
+  const reason = ({ inbox }) =>
+    inbox.find((m) => m.type === "room:access-denied")?.reason;
+  assert.equal(reason(inGone), "deleted");
+  assert.equal(reason(inLeft), "removed");
+  // Someone who was never in it does not learn whether there is such a room.
+  inGone.send({ type: "join_room", roomId: gone.room.id });
+  await settle(300);
+  assert.equal(
+    inGone.inbox.findLast((m) => m.type === "room:access-denied").reason,
+    undefined,
+  );
+});
+
+test("only an owner can ask who is in a room", async () => {
+  const { editor, open } = await pair();
+  const [a, b] = [await open(user), await open(editor)];
+  await open(editor);
+  a.send({ type: "room:people" });
+  b.send({ type: "room:people" });
+  await settle(300);
+  const answer = a.inbox.find((m) => m.type === "room:people");
+  assert.equal(answer.names.length, 1);
+  assert.ok(!b.inbox.some((m) => m.type === "room:people"));
+});

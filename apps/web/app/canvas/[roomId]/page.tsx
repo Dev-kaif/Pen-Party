@@ -126,7 +126,10 @@ export default function CanvasPage({
         .getQueryData(roomsQuery.queryKey)
         ?.find(({ id }) => id === Number(roomId))?.name,
   );
-  const [failure, setFailure] = useState<string | null>(null);
+  /** Why this canvas cannot be shown. */
+  const [failure, setFailure] = useState<
+    "deleted" | "removed" | "no-access" | null
+  >(null);
   const [controls, setControls] = useState<CanvasControls | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
   const [connection, setConnection] = useState({
@@ -193,9 +196,10 @@ export default function CanvasPage({
   useCanvasEvent("connection-status", setConnection);
   useCanvasEvent("context-menu", setMenu);
   useCanvasEvent("error", (message) => addNotification("error", message));
-  useCanvasEvent("access-denied", () =>
-    setFailure("You are no longer a member of this canvas."),
-  );
+  useCanvasEvent("access-denied", ({ deleted }) => {
+    setFailure(deleted ? "deleted" : "removed");
+    void client.invalidateQueries(roomsQuery);
+  });
 
   const updateStyle = (change: Partial<CanvasStyle>) => {
     const next = { ...styleRef.current, ...change };
@@ -305,9 +309,7 @@ export default function CanvasPage({
         if (isSignedOutError(error)) return;
         // 400 is an address that is no room at all, such as an old link.
         if (status === 400 || status === 403 || status === 404) {
-          setFailure(
-            "Ask someone in the room for its code, or for an invite link.",
-          );
+          setFailure("no-access");
           return;
         }
         if (attempt === 1)
@@ -611,11 +613,23 @@ export default function CanvasPage({
     onMath: toggleMath,
     onFiles: (files: File[]) => void controls?.insertFiles(files),
   };
+  if (failure === "deleted")
+    return (
+      <JoinScreen
+        title="This canvas was deleted"
+        message="The owner deleted it for everyone."
+        asksCode={false}
+      />
+    );
   if (failure)
     return (
       <JoinScreen
         title="You don't have access to this canvas"
-        message={failure}
+        message={
+          failure === "removed"
+            ? "You are no longer a member of it."
+            : "It may have been deleted. If not, ask someone in it for the code or an invite link."
+        }
       />
     );
 
@@ -686,6 +700,7 @@ export default function CanvasPage({
           {controls &&
             viewport &&
             !viewport.content &&
+            !viewport.previewing &&
             !readOnly &&
             !mathOpen &&
             !resultReady &&

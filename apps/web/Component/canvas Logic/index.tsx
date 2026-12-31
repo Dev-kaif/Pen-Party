@@ -248,6 +248,7 @@ export default async function initDraw(
   let renderedCamera = "";
   let renderedVisibility = "";
   let emittedViewport = "";
+  let previewing = false;
   let emittedSelection = "";
   let emittedHistory = "";
   let minimapItems: { version: number; items: Bounds[] } = {
@@ -296,6 +297,7 @@ export default async function initDraw(
     });
     for (const id of previewReplaces) hidden.add(id);
     if (textEditor.editingId) hidden.add(textEditor.editingId);
+    previewing = previews.size > 0 || !!textEditor.editingId;
     const traces = currentTraces();
     for (const id of traces.keys()) hidden.add(id);
     const dimmed: ReadonlySet<string> =
@@ -541,7 +543,7 @@ export default async function initDraw(
   function emitState() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const viewport = `${renderedCamera},${width},${height},${scene.version}`;
+    const viewport = `${renderedCamera},${width},${height},${scene.version},${previewing}`;
     if (viewport !== emittedViewport) {
       emittedViewport = viewport;
       if (minimapItems.version !== scene.version) {
@@ -561,6 +563,7 @@ export default async function initDraw(
         width,
         height,
         content: scene.contentBounds(),
+        previewing,
         items: minimapItems.items,
       });
       saveViewSoon();
@@ -1156,7 +1159,9 @@ export default async function initDraw(
         emitCanvasEvent("presence", data);
         return;
       case "room:access-denied":
-        emitCanvasEvent("access-denied", null);
+        emitCanvasEvent("access-denied", {
+          deleted: data.reason === "deleted",
+        });
         return;
       case "chat:message":
       case "chat:result":

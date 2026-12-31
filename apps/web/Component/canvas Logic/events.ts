@@ -10,6 +10,8 @@ export type CanvasViewport = {
   width: number;
   height: number;
   content: Bounds | null;
+  /** Something is being drawn, by anyone, that is not on the canvas yet. */
+  previewing: boolean;
   items: Bounds[];
 };
 
@@ -64,7 +66,7 @@ type CanvasEvents = {
   /** A single plot was clicked, rather than dragged. */
   "plot-click": null;
   "context-menu": { x: number; y: number };
-  "access-denied": null;
+  "access-denied": { deleted: boolean };
 };
 
 export function emitCanvasEvent<K extends keyof CanvasEvents>(

@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import type { RoomRole } from "@repo/db/access";
+import { client, type RoomRole } from "@repo/db/access";
 import type { Connection, RoomMembership } from "./rooms.js";
 
 const MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -41,12 +41,31 @@ export function denyAccess(
   connection: Connection,
   roomId: number,
 ) {
+  // Others are not told why, as that would say which rooms there are.
+  const wasInside = connection.rooms.has(roomId);
   memberships.leave(connection, roomId);
-  if (connection.socket.readyState === WebSocket.OPEN)
-    connection.socket.send(
-      JSON.stringify({ type: "room:access-denied", roomId }),
-    );
   announceLeave(connection, memberships, roomId);
+  void (wasInside ? whyDenied(roomId) : Promise.resolve(undefined)).then(
+    (reason) => {
+      if (connection.socket.readyState === WebSocket.OPEN)
+        connection.socket.send(
+          JSON.stringify({ type: "room:access-denied", roomId, reason }),
+        );
+    },
+  );
+}
+
+async function whyDenied(roomId: number) {
+  try {
+    const room = await client.room.findUnique({
+      where: { id: roomId },
+      select: { id: true },
+    });
+    return room ? "removed" : "deleted";
+  } catch {
+    // They are out either way.
+    return undefined;
+  }
 }
 
 export function broadcast(

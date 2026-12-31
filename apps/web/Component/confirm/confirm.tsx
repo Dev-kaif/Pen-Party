@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
+import { LoaderCircle } from "lucide-react";
 import { Button } from "../canvas-ui/controls";
+import { Fold } from "../Fold";
 
 type Question = {
   title: string;
@@ -19,6 +21,8 @@ type Question = {
   action: string;
   /** For actions that lose something. */
   danger?: boolean;
+  /** Something to know first. The action waits until this is found out. */
+  check?: Promise<string | null>;
 };
 type Ask = (question: Question) => Promise<boolean>;
 
@@ -37,6 +41,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   // Kept after closing, so the text does not vanish before the dialog does.
   const [question, setQuestion] = useState<Question | null>(null);
   const path = usePathname();
+  const [checked, setChecked] = useState<{
+    question: Question;
+    warning: string | null;
+  } | null>(null);
+  const warning = checked?.question === question ? checked?.warning : null;
+  const checking = !!question?.check && checked?.question !== question;
 
   const settle = useCallback((agreed: boolean) => {
     const resolve = answer.current;
@@ -51,6 +61,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         answer.current?.(false);
         answer.current = resolve;
         setQuestion(next);
+        void next.check?.then((warning) =>
+          setChecked({ question: next, warning }),
+        );
         if (!dialog.current?.open) dialog.current?.showModal();
       }),
     [],
@@ -91,13 +104,29 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           >
             {question?.description}
           </p>
+          <Fold open={!!warning}>
+            <p
+              role="status"
+              className="mt-4 bg-(--mark) px-3 py-2 text-sm font-bold wrap-break-word text-(--on-mark)"
+            >
+              {warning}
+            </p>
+          </Fold>
           <div className="mt-6 flex justify-end gap-2">
             {/* First, so it has the focus and Enter does no harm. */}
             <Button onClick={() => settle(false)}>Cancel</Button>
             <Button
               tone={question?.danger ? "danger" : "primary"}
+              disabled={checking}
               onClick={() => settle(true)}
             >
+              {checking && (
+                <LoaderCircle
+                  aria-label="Checking who is there"
+                  size={14}
+                  className="animate-spin"
+                />
+              )}
               {question?.action}
             </Button>
           </div>
