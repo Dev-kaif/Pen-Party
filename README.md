@@ -256,16 +256,57 @@ pnpm format:check  # only report files that are not formatted
 - Search results and link previews point to `https://penparty.app`. For your own copy, set `NEXT_PUBLIC_SITE_URL` before building.
 - Back up the database, then run `pnpm --filter @repo/db exec prisma migrate deploy` before starting a new version.
 
-For example, with everything under `penparty.app`:
+For example, with the web app on `penparty.app`, and the API and the WebSocket service together on `api.penparty.app`:
 
 | Setting                   | Value                      |
 | ------------------------- | -------------------------- |
 | `NEXT_PUBLIC_BACKEND_URL` | `https://api.penparty.app` |
-| `NEXT_PUBLIC_WS_URL`      | `wss://ws.penparty.app`    |
+| `NEXT_PUBLIC_WS_URL`      | `wss://api.penparty.app`   |
 | `BETTER_AUTH_URL`         | `https://api.penparty.app` |
 | `CORS_ORIGINS`            | `https://penparty.app`     |
 | `COOKIE_DOMAIN`           | `penparty.app`             |
 | `NODE_ENV`                | `production`               |
+
+### On Vercel, Azure and Neon
+
+The web app runs on Vercel, the database on Neon, and one small Azure server runs the API and the WebSocket service together. GitHub Actions checks every push to `main`, then updates that server. If a new version does not start, the server goes back to the one before.
+
+**1. Azure.** Open [Azure Cloud Shell](https://shell.azure.com), choose Bash, and run:
+
+```bash
+git clone https://github.com/Dev-kaif/Pen-Party.git
+cd Pen-Party/deploy/azure
+bash create.sh
+```
+
+It creates a `Standard_B2ats_v2` server in the first region your account may use, and prints an address and three values for GitHub. Only the ports for the website are open.
+
+**2. Neon.** Create a database in the region closest to that server. Copy its **direct** connection string, the one without `-pooler`.
+
+**3. DNS.** Add an `A` record for `api.penparty.app` with the address from step 1. The server gets its https certificate by itself.
+
+**4. Settings.** Back in Cloud Shell:
+
+```bash
+cp settings.example.env settings.env
+openssl rand -base64 32   # for BETTER_AUTH_SECRET
+code settings.env         # fill in the empty values
+bash settings.sh
+```
+
+Run `bash settings.sh` again after every change.
+
+**5. GitHub.** In the settings of the repository:
+
+- **Environments:** create `production`, allow only the branch `main`, and add the three `AZURE_…` values as secrets.
+- **Packages:** the first run of the workflow creates the package `pen-party-api`. Make it public, so that the server can download it. It holds only the code, no settings.
+- **Actions variables:** add the repository variable `API_DOMAIN` with `api.penparty.app`. This turns deploying on.
+
+Then open **Actions → CI → Run workflow**.
+
+**6. Vercel.** Import the repository, set the root directory to `apps/web`, and add `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_WS_URL` and `ENABLE_EXPERIMENTAL_COREPACK=1`, which makes Vercel use the pnpm version of this project. Then add the domain `penparty.app`.
+
+**Use one server only:** it keeps track of who is in each room in its own memory.
 
 ## Known limits
 

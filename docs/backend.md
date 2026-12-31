@@ -1,6 +1,6 @@
 # Backend and API reference
 
-This section documents the backend implemented in `apps/server` and the realtime service in `apps/websocket`. Both are separate Node.js processes. They use Railway's `PORT` when set; local defaults are `5000` for HTTP and `8000` for WebSockets.
+This section documents the backend implemented in `apps/server` and the realtime service in `apps/websocket`. They are separate Node.js processes, or one that serves both on a single port (`apps/server/src/together.ts`), as in production. They use `PORT` when set; local defaults are `5000` for HTTP and `8000` for WebSockets.
 
 ## Services and shared packages
 
@@ -34,7 +34,7 @@ Set these on the service that uses them:
 | `CLOUDFLARE_API_TOKEN`                                       | HTTP server                       | Key for `cloudflare`.                                                                                                                                                                                            |
 | `CLOUDFLARE_ACCOUNT_ID`                                      | HTTP server                       | Selects the Cloudflare account that runs the configured model.                                                                                                                                                   |
 | `CLOUDFLARE_AI_MODEL`                                        | HTTP server                       | Workers AI model identifier used for Solve and vector generation. Solve requires a vision-capable model.                                                                                                         |
-| `PORT`                                                       | Each deployed service             | Railway-provided port; defaults to `5000` (HTTP) or `8000` (WebSocket).                                                                                                                                          |
+| `PORT`                                                       | Each deployed service             | Port to listen on; defaults to `5000` (HTTP) or `8000` (WebSocket).                                                                                                                                              |
 | `HOST`                                                       | Each service                      | Listen host; defaults to `0.0.0.0`.                                                                                                                                                                              |
 | `CORS_ORIGINS`                                               | Both services                     | Comma-separated addresses of the web app that may use the API and open WebSocket connections. Required in production. Defaults to `http://localhost:3000`. `*` is refused, as login cookies do not work with it. |
 | `AI_RATE_LIMIT` / `AI_RATE_WINDOW_MS`                        | HTTP server                       | Per-user AI request limit; defaults to 10 requests per 60 seconds.                                                                                                                                               |
