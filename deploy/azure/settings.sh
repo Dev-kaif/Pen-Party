@@ -21,6 +21,11 @@ problem() {
 problem '^[^#=]*[[:space:]]+=|^[^#=]+=[[:space:]]' "Remove the spaces around ="
 problem "^[^#=]+=[\"']|^[^#=]+=.*[\"'][[:space:]]*$" "Remove the quotes"
 problem '^DATABASE_URL=.*-pooler' "Use the direct address of Neon, without -pooler"
+if grep '^EMAIL_FROM=.' settings.env |
+  grep -qvE '^EMAIL_FROM=([^<>@]+<[^<>@[:space:]]+@[^<>@[:space:]]+\.[^<>@[:space:]]+>|[^<>@[:space:]]+@[^<>@[:space:]]+\.[^<>@[:space:]]+)$'; then
+  echo "EMAIL_FROM has to look like: Pen Party <hello@example.com>" >&2
+  exit 1
+fi
 
 script=$(mktemp)
 trap 'rm -f "$script"' EXIT
