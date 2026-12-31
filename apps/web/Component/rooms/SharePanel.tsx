@@ -8,23 +8,18 @@ import { apiErrorMessage } from "../canvas-ui/errors";
 import { useConfirm } from "../confirm/confirm";
 import { useNotification } from "../notification/notification";
 import {
+  JOIN_ROLES,
   formatCode,
-  getInvite,
+  getInviteCodes,
   listMembers,
   removeMember,
   resetInvite,
   setMemberRole,
-  updateRoom,
-  type Invite,
+  type InviteCodes,
   type JoinRole,
   type Member,
   type Room,
 } from "./api";
-
-const ROLES: Array<{ value: JoinRole; label: string }> = [
-  { value: "EDITOR", label: "Can edit" },
-  { value: "VIEWER", label: "Can view" },
-];
 
 /** The code, one box for each letter. The second half is highlighted. */
 function CodeBoxes({ code }: { code: string }) {
@@ -92,19 +87,29 @@ export function SharePanel({
   const isOwner = room.role === "OWNER";
   const confirm = useConfirm();
   const { addNotification } = useNotification();
-  const [invite, setInvite] = useState<Invite | null>(null);
+  const [codes, setCodes] = useState<InviteCodes | null>(null);
+  /** Which of the two codes is shown. */
+  const [inviteRole, setInviteRole] = useState<JoinRole>("EDITOR");
   const [members, setMembers] = useState<Member[]>([]);
   const [busy, setBusy] = useState(false);
-  /** Someone removed could come back with the code they still have. */
-  const [removed, setRemoved] = useState("");
+  /**
+   * Someone who lost access could get it back with a code they still have.
+   * Without a role, that goes for both codes.
+   */
+  const [leak, setLeak] = useState<{ name: string; role?: JoinRole } | null>(
+    null,
+  );
   const [error, setError] = useState("");
 
   useEffect(() => {
     let current = true;
-    Promise.all([getInvite(room.id), isOwner ? listMembers(room.id) : []]).then(
-      ([nextInvite, nextMembers]) => {
+    Promise.all([
+      getInviteCodes(room.id),
+      isOwner ? listMembers(room.id) : [],
+    ]).then(
+      ([nextCodes, nextMembers]) => {
         if (!current) return;
-        setInvite(nextInvite);
+        setCodes(nextCodes);
         setMembers(nextMembers);
       },
       (problem) =>
@@ -131,27 +136,28 @@ export function SharePanel({
       setBusy(false);
     }
   };
-  const replaceCode = () =>
+  const replaceCodes = (role?: JoinRole) =>
     attempt(async () => {
-      setInvite(await resetInvite(room.id));
-      setRemoved("");
+      setCodes(await resetInvite(room.id, role));
+      setLeak((leak) => (!role || leak?.role === role ? null : leak));
       addNotification(
         "success",
-        "New code ready. The old one stopped working.",
+        role
+          ? "New code ready. The old one stopped working."
+          : "New codes ready. The old ones stopped working.",
       );
     });
-
   const newCode = async () => {
+    const [does, other] =
+      inviteRole === "EDITOR" ? ["editing", "viewing"] : ["viewing", "editing"];
     if (
-      removed ||
-      (await confirm({
-        title: "Get a new code?",
-        description:
-          "The old code and link stop working. People who already joined stay.",
+      await confirm({
+        title: `Get a new code for ${does}?`,
+        description: `The old code and link for ${does} stop working. The ones for ${other} still work, and people who already joined stay.`,
         action: "Get a new code",
-      }))
+      })
     )
-      void replaceCode();
+      void replaceCodes(inviteRole);
   };
   const changeMember = async (member: Member, choice: string) => {
     if (choice === "REMOVE") {
@@ -168,7 +174,7 @@ export function SharePanel({
           setMembers((all) =>
             all.filter(({ userId }) => userId !== member.userId),
           );
-          setRemoved(member.name);
+          setLeak({ name: member.name });
         });
       return;
     }
@@ -180,6 +186,11 @@ export function SharePanel({
           other.userId === member.userId ? { ...other, role } : other,
         ),
       );
+      if (role === "VIEWER")
+        // Editors can see both codes, but only this one gives more again.
+        setLeak((leak) =>
+          leak && !leak.role ? leak : { name: member.name, role: "EDITOR" },
+        );
     });
   };
 
@@ -204,20 +215,25 @@ export function SharePanel({
               {error}
             </p>
           )}
-          {!invite && !error && (
+          {!codes && !error && (
             <p role="status" className="text-(--hint)">
               Loading…
             </p>
           )}
-          {invite && (
+          {codes && (
             <>
-              <CodeBoxes code={invite.code} />
-              {removed && (
-                <p className="bg-(--mark) p-3 text-(--on-mark)">
-                  {removed} still knows the code. Get a new one to keep them
-                  out.
-                </p>
-              )}
+              <div>
+                <p className="mb-2 text-(--hint)">People who join with this</p>
+                <Choices
+                  options={JOIN_ROLES.map((role) => ({
+                    ...role,
+                    content: role.label,
+                  }))}
+                  value={inviteRole}
+                  onChange={setInviteRole}
+                />
+              </div>
+              <CodeBoxes code={codes[inviteRole]} />
               {isOwner && (
                 <button
                   type="button"
@@ -228,15 +244,16 @@ export function SharePanel({
                   Get a new code
                 </button>
               )}
-              <div className="flex gap-2">
+              {/* New buttons for each code, so "Copied" never carries over. */}
+              <div key={codes[inviteRole]} className="flex gap-2">
                 <CopyButton
                   primary
                   label="Copy link"
-                  value={`${window.location.origin}/join/${formatCode(invite.code)}`}
+                  value={`${window.location.origin}/join/${formatCode(codes[inviteRole])}`}
                 />
                 <CopyButton
                   label="Copy code"
-                  value={formatCode(invite.code)}
+                  value={formatCode(codes[inviteRole])}
                   className={isOwner ? "max-md:hidden" : ""}
                 />
                 {isOwner && (
@@ -249,30 +266,24 @@ export function SharePanel({
                   </Button>
                 )}
               </div>
-              {isOwner ? (
-                <div>
-                  <p className="mb-2 text-(--hint)">People who join</p>
-                  <Choices
-                    options={ROLES.map((role) => ({
-                      ...role,
-                      content: role.label,
-                    }))}
-                    value={invite.joinRole}
-                    onChange={(joinRole) =>
-                      void attempt(async () => {
-                        await updateRoom(room.id, { joinRole });
-                        setInvite({ ...invite, joinRole });
-                      })
-                    }
-                  />
+              {leak && (
+                <div className="flex flex-col gap-2 bg-(--mark) p-3 text-(--on-mark)">
+                  <p>
+                    {leak.role
+                      ? `${leak.name} can edit again with the editing code, if they still have it.`
+                      : `${leak.name} can come back with a code they still have.`}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void replaceCodes(leak.role)}
+                    className="cursor-pointer self-start text-left font-bold underline underline-offset-4"
+                  >
+                    {leak.role
+                      ? "Replace the editing code"
+                      : "Replace both codes"}
+                  </button>
                 </div>
-              ) : (
-                <p className="text-(--hint)">
-                  People who join{" "}
-                  {invite.joinRole === "EDITOR"
-                    ? "can edit."
-                    : "can only view."}
-                </p>
               )}
             </>
           )}
@@ -304,7 +315,7 @@ export function SharePanel({
                         void changeMember(member, event.target.value)
                       }
                     >
-                      {ROLES.map(({ value, label }) => (
+                      {JOIN_ROLES.map(({ value, label }) => (
                         <option key={value} value={value}>
                           {label}
                         </option>

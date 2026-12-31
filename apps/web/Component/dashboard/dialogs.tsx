@@ -4,13 +4,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPSlot } from "@/components/ui/input-otp";
 import { apiErrorMessage } from "../canvas-ui/errors";
 import {
+  JOIN_ROLES,
   formatCode,
-  getInvite,
-  type Invite,
+  getInviteCodes,
+  type InviteCodes,
+  type JoinRole,
   type RoomEntry,
 } from "../rooms/api";
 
@@ -181,7 +184,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** The code and link that let people in. People are managed on the canvas. */
+/** The codes and links that let people in. People are managed on the canvas. */
 export function ShareSheet({
   room,
   onClose,
@@ -189,12 +192,13 @@ export function ShareSheet({
   room: RoomEntry;
   onClose: () => void;
 }) {
-  const [invite, setInvite] = useState<Invite>();
+  const [codes, setCodes] = useState<InviteCodes>();
+  const [role, setRole] = useState<JoinRole>("EDITOR");
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    getInvite(room.id).then(
-      (next) => current && setInvite(next),
+    getInviteCodes(room.id).then(
+      (next) => current && setCodes(next),
       (problem) =>
         current &&
         setError(apiErrorMessage(problem, "The invite could not be loaded.")),
@@ -205,25 +209,41 @@ export function ShareSheet({
   }, [room.id]);
   return (
     <Sheet title="Share canvas" onClose={onClose}>
-      <p className="mb-5 truncate text-(--hint)">
-        {room.name}
-        {invite &&
-          (invite.joinRole === "EDITOR"
-            ? ". People who join can draw."
-            : ". People who join can only look.")}
-      </p>
+      <p className="mb-5 truncate text-(--hint)">{room.name}</p>
       {error && <p role="alert">{error}</p>}
-      {!invite && !error && <p className="text-(--hint)">Loading…</p>}
-      {invite && (
+      {!codes && !error && <p className="text-(--hint)">Loading…</p>}
+      {codes && (
         <div className="flex flex-col gap-4">
-          <CopyRow label="Room code" value={formatCode(invite.code)} />
+          <div>
+            <p className="mb-2 font-bold">People who join with this</p>
+            <ToggleGroup
+              type="single"
+              aria-label="People who join with this"
+              className="grid grid-cols-2 border-2 border-(--ink)"
+              value={role}
+              onValueChange={(next) => next && setRole(next as JoinRole)}
+            >
+              {JOIN_ROLES.map(({ value, label }) => (
+                <ToggleGroupItem key={value} value={value}>
+                  {label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
           <CopyRow
+            key={`code ${role}`}
+            label="Room code"
+            value={formatCode(codes[role])}
+          />
+          <CopyRow
+            key={`link ${role}`}
             label="Invite link"
-            value={`${window.location.origin}/join/${invite.code}`}
+            value={`${window.location.origin}/join/${codes[role]}`}
           />
           {room.role === "OWNER" && (
             <p className="text-[15px] text-(--hint)">
-              To change who can do what, open the canvas and press Share.
+              To change what someone can do, or get a new code, open the canvas
+              and press Share.
             </p>
           )}
         </div>

@@ -13,7 +13,7 @@ import {
   joinRoom,
   listRooms,
   removeMember,
-  updateRoom,
+  renameRoom,
   type RoomEntry,
 } from "../rooms/api";
 
@@ -114,7 +114,7 @@ export function useDashboard() {
 
     async rename(room: RoomEntry, name: string) {
       try {
-        await updateRoom(room.id, { name });
+        await renameRoom(room.id, name);
         setRooms((all) =>
           all?.map((other) =>
             other.id === room.id ? { ...other, name } : other,

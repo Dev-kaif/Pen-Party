@@ -24,7 +24,12 @@ export type Activity = {
   at: string;
 };
 export type JoinRole = Exclude<RoomRole, "OWNER">;
-export type Invite = { code: string; joinRole: JoinRole };
+/** A code for each thing people can be invited to do. */
+export type InviteCodes = Record<JoinRole, string>;
+export const JOIN_ROLES: Array<{ value: JoinRole; label: string }> = [
+  { value: "EDITOR", label: "Can edit" },
+  { value: "VIEWER", label: "Can view" },
+];
 export type Member = { userId: number; name: string; role: RoomRole };
 
 const ROOM = `${BACKEND_URL}/api/room`;
@@ -46,16 +51,19 @@ export const joinRoom = async (code: string) =>
 export const getRoom = async (id: string) =>
   (await axios.get<{ room: Room }>(`${ROOM}/${encodeURIComponent(id)}/details`))
     .data.room;
-export const updateRoom = (
-  id: number,
-  change: { name?: string; joinRole?: JoinRole },
-) => axios.patch(`${ROOM}/${id}`, change);
+export const renameRoom = (id: number, name: string) =>
+  axios.patch(`${ROOM}/${id}`, { name });
 export const deleteRoom = (id: number) => axios.delete(`${ROOM}/delete/${id}`);
 
-export const getInvite = async (id: number) =>
-  (await axios.get<Invite>(`${ROOM}/${id}/invite`)).data;
-export const resetInvite = async (id: number) =>
-  (await axios.post<Invite>(`${ROOM}/${id}/invite/reset`)).data;
+export const getInviteCodes = async (id: number) =>
+  (await axios.get<{ codes: InviteCodes }>(`${ROOM}/${id}/invite`)).data.codes;
+/** Replaces the code for one role, or both codes without one. */
+export const resetInvite = async (id: number, role?: JoinRole) =>
+  (
+    await axios.post<{ codes: InviteCodes }>(`${ROOM}/${id}/invite/reset`, {
+      role,
+    })
+  ).data.codes;
 
 export const listMembers = async (id: number) =>
   (await axios.get<{ members: Member[] }>(`${ROOM}/${id}/members`)).data
