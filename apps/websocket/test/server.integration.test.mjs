@@ -3,10 +3,59 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import WebSocket from "ws";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { setTimeout as sleep } from "node:timers/promises";
 import { auth } from "@repo/auth";
 import { createWebSocketServer } from "../dist/server.js";
 import { client } from "@repo/db/access";
 import { listChatMessages } from "@repo/db/chat";
+
+// The server runs in this process, so its questions to the database can be
+// counted. That tells when it is done, however slow the database is.
+const adapter = createRequire(import.meta.resolve("@repo/db/client")).resolve(
+  "@prisma/adapter-pg",
+);
+const { Client } = createRequire(adapter)("pg");
+const ask = Client.prototype.query;
+let asking = 0;
+let lastAnswer = 0;
+Client.prototype.query = function (...args) {
+  asking++;
+  const done = () => {
+    asking--;
+    lastAnswer = performance.now();
+  };
+  const callback = args.at(-1);
+  if (typeof callback === "function")
+    args[args.length - 1] = (...answer) => {
+      done();
+      callback(...answer);
+    };
+  const result = ask.apply(this, args);
+  if (typeof callback !== "function") result.then(done, done);
+  return result;
+};
+
+/** Waits until the server is done with everything it was sent. */
+async function settle(ms = 80) {
+  await sleep(ms);
+  const end = performance.now() + 15_000;
+  while (asking || performance.now() - lastAnswer < 50) {
+    assert.ok(performance.now() < end, "the server is still busy");
+    await sleep(5);
+  }
+}
+
+/** Waits for something that can come while the server is still busy. */
+async function until(find) {
+  const end = performance.now() + 10_000;
+  for (;;) {
+    const found = find();
+    if (found) return found;
+    assert.ok(performance.now() < end, "it never came");
+    await sleep(5);
+  }
+}
 
 let user;
 let outsider;
@@ -93,7 +142,7 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   sender.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
   sameRoom.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
   otherRoom.send(JSON.stringify({ type: "join_room", roomId: rooms[1].id }));
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await settle();
 
   const broadcast = nextMessage(sameRoom);
   sender.send(
@@ -108,7 +157,7 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   await assert.rejects(otherRoomMessage, /timeout/);
 
   sameRoom.send("{");
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await settle();
   assert.equal(sameRoom.readyState, WebSocket.OPEN);
 
   const concurrentCount = 10;
@@ -167,7 +216,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
     where: { canvasId: canvas.id },
   });
   socket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await settle();
   socket.send(
     saveMessage(rooms[0].id, {
       kind: "update",
@@ -182,7 +231,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
       },
     }),
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await settle();
   assert.equal(
     await client.canvasOperation.count({ where: { canvasId: canvas.id } }),
     operationsBefore,
@@ -192,7 +241,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
     data: { roomId: rooms[0].id, userId: outsider.id, role: "VIEWER" },
   });
   socket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await settle();
   socket.send(
     saveMessage(rooms[0].id, {
       kind: "update",
@@ -200,7 +249,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
       element: { id: "viewer-shape", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
     }),
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await settle();
   assert.equal(
     await client.canvasOperation.count({ where: { canvasId: canvas.id } }),
     operationsBefore,
@@ -210,7 +259,7 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   });
   const ownerSocket = await connect(user.cookie);
   ownerSocket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await settle();
   const noRevokedMemberLeak = nextMessage(socket, 150);
   ownerSocket.send(
     saveMessage(rooms[0].id, {
@@ -234,8 +283,6 @@ function collect(socket) {
   socket.on("message", (data) => messages.push(JSON.parse(data.toString())));
   return messages;
 }
-const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
-
 test("people see each other on joining, and cursors do not crowd out live previews", async () => {
   const roomId = rooms[1].id;
   await client.roomMember.create({
@@ -627,15 +674,24 @@ async function pair() {
         where: { canvas: { roomId: room.id } },
       })
     ).map(({ properties }) => properties);
-  /** Keeps every save waiting for a moment. */
-  const holdSaves = (ms) =>
-    client.$transaction(
+  /** Keeps every save waiting until the function it returns is called. */
+  const holdSaves = async () => {
+    const locked = Promise.withResolvers();
+    const free = Promise.withResolvers();
+    const held = client.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT 1 FROM "Canvas" WHERE "roomId" = ${room.id} FOR UPDATE`;
-        await settle(ms);
+        locked.resolve();
+        await free.promise;
       },
-      { timeout: ms + 5000 },
+      { timeout: 30_000 },
     );
+    await Promise.race([locked.promise, held]);
+    return () => {
+      free.resolve();
+      return held;
+    };
+  };
   return { room, editor, open, elements, holdSaves };
 }
 const box = (change = {}) => ({
@@ -678,13 +734,15 @@ test("people can change one element at the same time, and deleting it wins", asy
 test("whoever joins while something is being saved gets it", async () => {
   const { editor, open, holdSaves } = await pair();
   const a = await open(user);
-  const held = holdSaves(400);
-  await settle(100);
+  const release = await holdSaves();
   a.save({ kind: "create", element: box() });
-  await settle();
-  const b = await open(editor);
-  assert.equal(b.inbox.find((m) => m.type === "canvas:sync").revision, 0);
-  await held;
+  await sleep(100);
+  const b = await open(editor, false);
+  b.send({ type: "join_room" });
+  b.send({ type: "canvas:sync" });
+  const sync = await until(() => b.inbox.find((m) => m.type === "canvas:sync"));
+  assert.equal(sync.revision, 0);
+  await release();
   await settle(150);
   assert.equal(
     b.inbox.find((m) => m.type === "canvas:batch").operations[0].element.id,
@@ -712,12 +770,12 @@ test("a save always gets an answer, or a new connection", async () => {
 
   // Longer than a transaction may take.
   const closed = once(a.socket, "close");
-  const held = holdSaves(6000);
-  await settle(100);
+  const release = await holdSaves();
   const change = { operationId: randomUUID(), kind: "create", element: box() };
   a.save(change);
+  await sleep(6000);
+  await release();
   assert.equal((await closed)[0], 1011);
-  await held;
   assert.deepEqual(await elements(), []);
   const again = await open(user);
   again.save(change);
