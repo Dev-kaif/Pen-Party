@@ -1,6 +1,6 @@
 import express, { type Express } from "express";
 import cors from "cors";
-import { authHandler } from "@repo/auth";
+import { authFeatures, authHandler } from "@repo/auth";
 import roomRoutes from "./modules/rooms/routes.js";
 import aiRoutes from "./modules/ai/routes.js";
 import { errorHandler } from "./middleware/errors.js";
@@ -8,9 +8,9 @@ import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { authEnv } from "@repo/backend/env";
 
-/** Wherever a password can be guessed. */
+/** Wherever a password or a link can be guessed, or an email is sent. */
 const AUTH_ATTEMPTS =
-  /^\/api\/auth\/(sign-in|sign-up|change-password|verify-password|delete-user)(\/|$)/;
+  /^\/api\/auth\/(sign-in|sign-up|change-password|verify-password|delete-user|request-password-reset|reset-password|send-verification-email|verify-email)(\/|$)/i;
 
 export function createApp(): Express {
   const origins = authEnv().CORS_ORIGINS;
@@ -66,6 +66,14 @@ export function createApp(): Express {
   });
   app.get("/api/ping", (_req, res) => {
     res.status(200).send("pong");
+  });
+  app.get("/api/auth-features", (_req, res) => {
+    res.json(authFeatures);
+  });
+  // The limits on emails count by this, so only we may set it.
+  app.use("/api/auth", (req, _res, next) => {
+    req.headers["x-client-ip"] = req.ip ?? "";
+    next();
   });
   // As text, whatever it is. Better Auth reads it from there, and on its own
   // would accept a body of any size from anyone.

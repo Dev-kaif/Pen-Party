@@ -85,6 +85,12 @@ export const authEnv = () => {
       BETTER_AUTH_URL: optionalSetting.pipe(z.string().url().optional()),
       COOKIE_DOMAIN: optionalSetting,
       CORS_ORIGINS: optionalSetting,
+      RESEND_API_KEY: optionalSetting,
+      EMAIL_FROM: optionalSetting,
+      EMAIL_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+      RESEND_BASE_URL: z.string().url().default("https://api.resend.com"),
+      GOOGLE_CLIENT_ID: optionalSetting,
+      GOOGLE_CLIENT_SECRET: optionalSetting,
     }),
     "authentication",
   ) as {
@@ -92,8 +98,22 @@ export const authEnv = () => {
     BETTER_AUTH_URL?: string;
     COOKIE_DOMAIN?: string;
     CORS_ORIGINS?: string;
+    RESEND_API_KEY?: string;
+    EMAIL_FROM?: string;
+    EMAIL_DAILY_LIMIT: number;
+    RESEND_BASE_URL: string;
+    GOOGLE_CLIENT_ID?: string;
+    GOOGLE_CLIENT_SECRET?: string;
     NODE_ENV: "development" | "test" | "production";
   };
+  for (const [one, other] of [
+    ["RESEND_API_KEY", "EMAIL_FROM"],
+    ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+  ] as const)
+    if (!env[one] !== !env[other])
+      throw new Error(
+        `Invalid authentication environment: ${one} and ${other} have to be set together`,
+      );
   if (env.NODE_ENV === "production" && !env.CORS_ORIGINS)
     throw new Error(
       "Invalid authentication environment: CORS_ORIGINS must be the address of the web app",

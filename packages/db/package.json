@@ -24,7 +24,8 @@
     "./client": "./dist/index.js",
     "./access": "./dist/index.js",
     "./canvas": "./dist/canvas.js",
-    "./chat": "./dist/chat.js"
+    "./chat": "./dist/chat.js",
+    "./emails": "./dist/emails.js"
   },
   "license": "ISC"
 }

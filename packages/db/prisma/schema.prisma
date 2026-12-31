@@ -90,6 +90,17 @@ model AiUsage {
   @@id([userId, day])
 }
 
+/// An email that was asked for, to limit how many are sent. Kept for a day.
+model EmailRequest {
+  id        Int      @id @default(autoincrement())
+  /// Keyed hashes, so that this is not a list of addresses.
+  recipient String
+  sender    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model Room {
   id        Int          @id @default(autoincrement())
   /// A label. Rooms of one person have different ones, whatever the case, by an
