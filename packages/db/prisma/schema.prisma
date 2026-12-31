@@ -93,7 +93,8 @@ model AiUsage {
 
 model Room {
   id        Int          @id @default(autoincrement())
-  /// A label. Different rooms can have the same one.
+  /// A label. Rooms of one person have different ones, whatever the case, by an
+  /// index on lower(name) that only the migration can describe.
   name      String
   createdAt DateTime     @default(now())
   adminId   Int

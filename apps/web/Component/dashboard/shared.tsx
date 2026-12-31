@@ -31,6 +31,15 @@ export type LayoutProps = {
   onDialog: (dialog: Dialog) => void;
 };
 
+/** On a joined canvas that has the name of one of their own. */
+export function SharedTag() {
+  return (
+    <span className="shrink-0 bg-(--mark) px-2 text-[15px] leading-6 font-bold text-(--on-mark) [[aria-current=true]_&]:bg-(--on-mark) [[aria-current=true]_&]:text-(--mark)">
+      Shared
+    </span>
+  );
+}
+
 export function Logo() {
   return (
     <Link

@@ -14,6 +14,7 @@ import {
   ListNote,
   Logo,
   Search,
+  SharedTag,
   status,
   type LayoutProps,
 } from "./shared";
@@ -100,8 +101,9 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
                   onDoubleClick={() => board.open(room.id)}
                   className="dash-row flex h-[87px] w-full cursor-pointer items-center gap-4 pr-9 pl-6 text-left min-[1200px]:pl-12"
                 >
-                  <span className="dash-title min-w-0 flex-1 truncate">
-                    {room.name}
+                  <span className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="dash-title truncate">{room.name}</span>
+                    {board.isNamesake(room) && <SharedTag />}
                   </span>
                   <Faces members={room.members} />
                   <span className="w-[136px] shrink-0 text-right text-[17px] max-[1000px]:hidden">

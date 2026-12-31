@@ -74,6 +74,12 @@ export const setMemberRole = (id: number, userId: number, role: JoinRole) =>
 export const removeMember = (id: number, userId: number) =>
   axios.delete(`${ROOM}/${id}/members/${userId}`);
 
+/** Names that differ only in case or spacing count as the same. */
+export const sameName = (a: string, b: string) =>
+  [a, b]
+    .map((name) => name.trim().replace(/\s+/g, " ").toLowerCase())
+    .every((name, _, [first]) => name === first);
+
 /** K7PM4XQD is easier to read out as K7PM-4XQD. */
 export const formatCode = (code: string) =>
   `${code.slice(0, 4)}-${code.slice(4)}`;

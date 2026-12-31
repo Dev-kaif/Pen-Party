@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -110,6 +110,7 @@ export function NameSheet({
   action,
   initial = "",
   busy,
+  isTaken,
   onSubmit,
   ...sheet
 }: SheetProps & {
@@ -117,15 +118,22 @@ export function NameSheet({
   action: string;
   initial?: string;
   busy?: boolean;
+  isTaken: (name: string) => boolean;
   onSubmit: (name: string) => void;
 }) {
   const [name, setName] = useState(initial);
+  const [error, setError] = useState("");
+  const errorId = useId();
   return (
     <Sheet title={title} {...sheet}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && name.trim()) onSubmit(name.trim());
+          const next = name.trim();
+          if (busy || !next) return;
+          if (isTaken(next))
+            setError(`You already have a canvas called "${next}".`);
+          else onSubmit(next);
         }}
       >
         <Input
@@ -136,8 +144,22 @@ export function NameSheet({
           maxLength={50}
           value={name}
           onFocus={(event) => event.target.select()}
-          onChange={(event) => setName(event.target.value)}
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError("");
+          }}
         />
+        {error && (
+          <p
+            id={errorId}
+            role="alert"
+            className="dash-swap mt-2 break-words text-(--danger)"
+          >
+            {error}
+          </p>
+        )}
         <Submit busy={busy} label={action} />
       </form>
     </Sheet>

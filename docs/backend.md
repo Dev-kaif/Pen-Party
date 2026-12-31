@@ -75,10 +75,11 @@ Errors have a `code`, such as `INVALID_EMAIL_OR_PASSWORD`. Signing in and signin
 
 ### `POST /api/room` (protected)
 
-Creates a room owned by the authenticated user. The request body is `{ "name": "Physics" }`; names have 1–50 characters and do not have to be unique. An OWNER membership, an empty canvas, and a random join code are created with the room.
+Creates a room owned by the authenticated user. The request body is `{ "name": "Physics" }`; names have 1–50 characters. One person cannot own two rooms with the same name, whatever the case or spacing; rooms of different people can share one. An OWNER membership, an empty canvas, and a random join code are created with the room.
 
 - `201`: `{ "room": { "id", "name", "createdAt", "role" } }`
 - `400`: invalid room name.
+- `409` `ROOM_NAME_TAKEN`: the user already owns a room with this name. Renaming answers the same.
 - `401`: not logged in, or the session has ended.
 
 ### `GET /api/rooms` (protected)
@@ -282,7 +283,7 @@ The `drop_legacy_chat` migration removes the `Chat` table, in which drawings wer
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.
 
-The `room_codes` migration turns `Room.slug` into a plain `name`, gives every existing room a code, and removes `Room.visibility`. Members keep their access; links with a room name stop working.
+The `room_codes` migration turns `Room.slug` into a plain `name`, gives every existing room a code, and removes `Room.visibility`. Members keep their access; links with a room name stop working. `unique_room_names` then makes the names of each owner unique, renaming newer duplicates to "Physics (2)" and so on.
 
 The `better_auth` migration adds `Session`, `Account` and `Verification`, and moves password hashes from `User` to `Account`. Everyone keeps their password but has to log in once more. It stops without changing anything if two accounts have the same email in different case.
 

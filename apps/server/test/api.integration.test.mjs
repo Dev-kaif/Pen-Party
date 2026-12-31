@@ -271,13 +271,31 @@ test("only the code lets people into a room, and only while it is valid", async 
       people.push(await makeUser(label));
     const [owner, editor, viewer, guesser] = people;
 
-    // The same name twice, for the same person.
-    for (let i = 0; i < 2; i++) {
-      const created = await owner.call("POST", "/room", { name: " Physics " });
-      assert.equal(created.status, 201);
-      assert.equal(created.room.name, "Physics");
-      ids.push(created.room.id);
-    }
+    // One name for one of their rooms, also when sent twice at once.
+    const same = await Promise.all(
+      ["Physics", "  physics "].map((name) =>
+        owner.call("POST", "/room", { name }),
+      ),
+    );
+    assert.deepEqual(same.map(({ status }) => status).sort(), [201, 409]);
+    assert.equal(
+      same.find(({ status }) => status === 409).code,
+      "ROOM_NAME_TAKEN",
+    );
+    ids.push(same.find(({ status }) => status === 201).room.id);
+    await owner.call("PATCH", `/room/${ids[0]}`, { name: "Physics" });
+    const other = await owner.call("POST", "/room", { name: " Wave   lab " });
+    assert.equal(other.room.name, "Wave lab");
+    ids.push(other.room.id);
+    assert.equal(
+      (await owner.call("PATCH", `/room/${other.room.id}`, { name: "PHYSICS" }))
+        .status,
+      409,
+    );
+    // Someone else can have the same one.
+    const theirs = await guesser.call("POST", "/room", { name: "Physics" });
+    assert.equal(theirs.status, 201);
+    ids.push(theirs.room.id);
     const [id] = ids;
     assert.equal(
       (await owner.call("POST", "/room", { name: "  " })).status,

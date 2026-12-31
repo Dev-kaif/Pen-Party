@@ -14,6 +14,7 @@ import {
   joinRoom,
   removeMember,
   renameRoom,
+  sameName,
   type RoomEntry,
 } from "../rooms/api";
 import { roomsQuery, update } from "../rooms/queries";
@@ -99,6 +100,9 @@ export function useDashboard() {
       (!search || room.name.toLowerCase().includes(query)),
   );
 
+  const owns = (name: string) =>
+    !!rooms?.some((room) => room.role === "OWNER" && sameName(room.name, name));
+
   const open = (id: number) => router.push(`/canvas/${id}`);
 
   async function enter(
@@ -126,6 +130,11 @@ export function useDashboard() {
     setFilter,
     search,
     setSearch,
+    /** Whether the name is taken, for a new canvas or the one renamed. */
+    isTaken: (name: string, renamed?: RoomEntry) =>
+      !(renamed && sameName(renamed.name, name)) && owns(name),
+    /** Joined, but easily mistaken for one of their own. */
+    isNamesake: (room: RoomEntry) => room.role !== "OWNER" && owns(room.name),
     pickedId,
     pick: setPickedId,
     busy,

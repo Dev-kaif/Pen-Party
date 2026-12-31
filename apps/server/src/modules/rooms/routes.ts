@@ -54,6 +54,17 @@ async function requireRole(
   return role;
 }
 
+/** People cannot own two rooms with one name. The database makes sure of it. */
+function explainTaken(error: unknown, name: string) {
+  return (error as { code?: unknown } | null)?.code === "P2002"
+    ? new AppError(
+        409,
+        `You already have a canvas called "${name}".`,
+        "ROOM_NAME_TAKEN",
+      )
+    : error;
+}
+
 router.post("/room", async (req, res, next) => {
   const input = RoomSchema.safeParse(req.body);
   if (!input.success) {
@@ -81,7 +92,7 @@ router.post("/room", async (req, res, next) => {
     });
     res.status(201).json({ room: { ...room, role: "OWNER" } });
   } catch (error) {
-    next(error);
+    next(explainTaken(error, input.data.name));
   }
 });
 
@@ -229,7 +240,7 @@ router.patch("/room/:roomId", async (req, res, next) => {
     });
     res.json({ room });
   } catch (error) {
-    next(error);
+    next(explainTaken(error, input.data.name));
   }
 });
 

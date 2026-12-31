@@ -41,6 +41,7 @@ export default function DashboardPage() {
           title="New canvas"
           action="Create canvas"
           busy={board.busy === "create"}
+          isTaken={board.isTaken}
           onSubmit={(name) => void board.create(name)}
         />
       )}
@@ -51,6 +52,7 @@ export default function DashboardPage() {
           title="Rename canvas"
           action="Save name"
           initial={dialog.room.name}
+          isTaken={(name) => board.isTaken(name, dialog.room)}
           onSubmit={(name) => {
             close();
             void board.rename(dialog.room, name);

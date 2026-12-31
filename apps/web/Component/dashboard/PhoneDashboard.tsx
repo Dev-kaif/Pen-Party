@@ -14,6 +14,7 @@ import {
   ListNote,
   Logo,
   Search,
+  SharedTag,
   status,
   type LayoutProps,
 } from "./shared";
@@ -89,8 +90,9 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
                   className="dash-row flex min-h-[87px] w-full cursor-pointer items-center gap-3 px-5 py-2 text-left"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="dash-title block truncate">
-                      {room.name}
+                    <span className="flex items-center gap-2.5">
+                      <span className="dash-title truncate">{room.name}</span>
+                      {board.isNamesake(room) && <SharedTag />}
                     </span>
                     <span className="mt-1 block text-[17px] leading-5">
                       {status(room)}

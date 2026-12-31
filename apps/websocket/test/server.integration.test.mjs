@@ -53,7 +53,7 @@ before(async () => {
     rooms.push(
       await client.room.create({
         data: {
-          name: "WS room",
+          name: `WS room ${randomUUID()}`,
           adminId: user.id,
           members: { create: { userId: user.id, role: "OWNER" } },
           canvas: { create: {} },

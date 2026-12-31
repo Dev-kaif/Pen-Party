@@ -311,7 +311,10 @@ export const AIVectorContentSchema = z.discriminatedUnion("kind", [
 ]);
 
 export const RoomSchema = z.object({
-  name: z.string().trim().min(1).max(50),
+  name: z
+    .string()
+    .transform((name) => name.trim().replace(/\s+/g, " "))
+    .pipe(z.string().min(1).max(50)),
 });
 
 /** The code of a room, the way people type it: any case, dashes, O for 0. */
