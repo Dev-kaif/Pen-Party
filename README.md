@@ -30,7 +30,37 @@ Pen Party is a shared whiteboard with an AI that works on the drawing itself. Sk
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org) 26 or newer, [pnpm](https://pnpm.io/installation) 12, [Docker](https://docs.docker.com/get-docker/) for the local database, and an API key for one AI provider.
+There are two ways to run Pen Party. Both need [Docker](https://docs.docker.com/get-docker/) and an API key for one AI provider.
+
+- **[With Docker](#run-everything-with-docker):** one command starts everything. Best for trying it out.
+- **[From source](#run-it-from-source):** for changing the code.
+
+### Run everything with Docker
+
+**1. Get the code and create the settings files**
+
+```bash
+git clone https://github.com/Dev-kaif/Pen-Party.git
+cd Pen-Party
+cp apps/server/.env.example apps/server/.env
+cp apps/websocket/.env.example apps/websocket/.env
+```
+
+**2. Add your AI key** to `apps/server/.env`, as in [the table below](#ai-keys).
+
+**3. Start it**
+
+```bash
+docker compose up --build
+```
+
+The first build takes a few minutes. Then open <http://localhost:3000>, create an account and start a canvas.
+
+This runs the web app, the API, the WebSocket service and PostgreSQL in a container each, and creates the database tables. `docker compose down` stops them and keeps your drawings. `docker compose down -v` also **deletes the database**.
+
+### Run it from source
+
+You need [Node.js](https://nodejs.org) 26 or newer and [pnpm](https://pnpm.io/installation) 12. Docker only runs the database here.
 
 **1. Get the code**
 
@@ -51,24 +81,16 @@ cp packages/db/.env.example packages/db/.env
 
 **3. Add your AI key**
 
-Open `apps/server/.env` and fill in the key for one provider. **The server does not start without it.**
-
-| `AI_PROVIDER`          | Fill in                                         | Get it from                                         |
-| ---------------------- | ----------------------------------------------- | --------------------------------------------------- |
-| `openrouter` (default) | `OPENROUTER_API_KEY`                            | [openrouter.ai](https://openrouter.ai/keys)         |
-| `google`               | `GEMINI_API_KEY`                                | [Google AI Studio](https://aistudio.google.com)     |
-| `cloudflare`           | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | [Cloudflare dashboard](https://dash.cloudflare.com) |
-
-`/solve` on a drawing needs a model that can read images.
+Open `apps/server/.env` and fill in the key for one provider, as in [the table below](#ai-keys). **The server does not start without it.**
 
 **4. Start the database and create its tables**
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --wait postgres
 pnpm --filter @repo/db exec prisma migrate deploy
 ```
 
-> This database is for trying things out. **It loses its data when the container stops.** To keep your drawings, put the address of your own PostgreSQL database in `DATABASE_URL` in `apps/server/.env`, `apps/websocket/.env` and `packages/db/.env`.
+> The database keeps its data when the container stops. To use your own PostgreSQL database instead, put its address in `DATABASE_URL` in `apps/server/.env`, `apps/websocket/.env` and `packages/db/.env`.
 
 **5. Build and run**
 
@@ -81,6 +103,16 @@ Open <http://localhost:3000>, create an account and start a canvas.
 
 `pnpm dev` reloads the web app when you edit it. After changing the server, the WebSocket service or a package, run `pnpm build` and start `pnpm dev` again.
 
+### AI keys
+
+| `AI_PROVIDER`          | Fill in                                         | Get it from                                         |
+| ---------------------- | ----------------------------------------------- | --------------------------------------------------- |
+| `openrouter` (default) | `OPENROUTER_API_KEY`                            | [openrouter.ai](https://openrouter.ai/keys)         |
+| `google`               | `GEMINI_API_KEY`                                | [Google AI Studio](https://aistudio.google.com)     |
+| `cloudflare`           | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | [Cloudflare dashboard](https://dash.cloudflare.com) |
+
+`/solve` on a drawing needs a model that can read images.
+
 ---
 
 ## Using it
@@ -92,6 +124,8 @@ Press `?` on the canvas for every shortcut, or `/` to give the AI a command.
 | `/draw`    | No                      | Turns a description into shapes. You see a preview before keeping it |
 | `/improve` | Yes                     | Changes what you ask for and leaves the rest as it was               |
 | `/solve`   | Yes, or type a problem  | Puts the answer on the canvas and the steps in the chat              |
+
+**AI results are private until you keep them.** Others see neither the preview nor the question or answer in the chat. Once you choose Keep, all of it appears for everyone. If you remove the result, it stays between you and the AI.
 
 Arrows stay attached to the shapes they connect. You can plot an equation and watch the curve being drawn. Changes made while offline are sent once you reconnect, as long as the page stays open. The [canvas guide](docs/canvas.md) covers the rest.
 
@@ -160,8 +194,9 @@ sequenceDiagram
   AI-->>API: structured answer
   API->>API: validate, ask once more if unusable
   API-->>W: shapes, plan or solution
-  W->>W: lay out and show it
-  W->>WS: save to canvas and chat
+  W->>W: lay out and show a preview
+  W->>WS: save question and answer, only for you
+  W->>WS: Keep: add to canvas, show everyone
 ```
 
 With your own key, the browser calls the provider directly and skips the API server.
