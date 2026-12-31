@@ -7,7 +7,7 @@ export const SITE_URL = new URL(
 export const SITE_NAME = "Pen Party";
 export const SOURCE_URL = "https://github.com/Dev-kaif/Pen-Party";
 export const SITE_TITLE =
-  "Pen Party — A shared whiteboard with AI that draws and solves";
+  "Pen Party | A shared whiteboard with AI that draws and solves";
 export const SITE_DESCRIPTION =
   "Draw together live on one canvas. Ask the AI to turn words into editable diagrams, clean up a rough sketch, or solve a problem right where you wrote it.";
 

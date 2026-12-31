@@ -16,7 +16,7 @@ import {
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: SITE_NAME,
-  title: { default: SITE_NAME, template: `${SITE_NAME} — %s` },
+  title: { default: SITE_NAME, template: `${SITE_NAME} | %s` },
   description: SITE_DESCRIPTION,
   ...sharedAs(SITE_TITLE, SITE_DESCRIPTION),
   // Coordinates and sums on a canvas are not phone numbers.
