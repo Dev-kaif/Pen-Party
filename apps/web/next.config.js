@@ -35,6 +35,8 @@ const contentSecurityPolicy = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // "standalone" in the Dockerfile: a server with only the files it needs.
+  output: process.env.NEXT_OUTPUT,
   headers: async () => [
     {
       source: "/(.*)",

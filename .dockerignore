@@ -1,0 +1,24 @@
+# Made again inside the image
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/generated
+**/*.tsbuildinfo
+.pnpm-store
+
+# Never part of an image: settings hold secrets, and are given when it starts
+**/.env
+**/.env.*
+schewix
+
+# Not needed to build
+.git
+design
+docs
+scripts
+**/.DS_Store
+*.md
+*.png
+docker-compose.yml
+Dockerfile

@@ -6,6 +6,8 @@
     "build:server": "turbo run build --filter=server...",
     "build:websocket": "turbo run build --filter=websocket...",
     "dev": "turbo dev",
+    "docker": "docker compose --env-file /dev/null up --build",
+    "docker:stop": "docker compose --env-file /dev/null down",
     "lint": "biome lint --error-on-warnings",
     "lint:fix": "biome lint --write",
     "format": "prettier --write .",
