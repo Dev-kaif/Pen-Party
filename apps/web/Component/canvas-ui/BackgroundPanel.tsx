@@ -3,42 +3,44 @@
 import { isLight } from "@repo/canvas-engine";
 import {
   DEFAULT_BACKGROUND,
+  LIGHT_BACKGROUND,
   type CanvasBackground,
 } from "../canvas Logic/types";
 import { Button, Choices, Panel } from "./controls";
 import { ColorRow, Section } from "./StylePanel";
 
 const COLORS: Array<[string, string]> = [
-  [DEFAULT_BACKGROUND.color, "Default"],
-  ["#000000", "Black"],
+  [LIGHT_BACKGROUND.color, "White"],
+  ["#faf5e6", "Cream"],
+  ["#e5e7eb", "Light gray"],
+  [DEFAULT_BACKGROUND.color, "Black"],
   ["#1f1f23", "Charcoal"],
   ["#0b1a33", "Navy"],
   ["#0c2420", "Forest"],
   ["#241433", "Plum"],
   ["#2a1a12", "Coffee"],
-  ["#ffffff", "White"],
-  ["#e5e7eb", "Light gray"],
-  ["#faf5e6", "Cream"],
 ];
 
 export function BackgroundPanel({
   background,
+  chosen,
   onChange,
+  onReset,
   onClose,
 }: {
   background: CanvasBackground;
+  /** False while the background follows the device. */
+  chosen: boolean;
   onChange: (change: Partial<CanvasBackground>) => void;
+  onReset: () => void;
   onClose: () => void;
 }) {
-  const isDefault =
-    background.color === DEFAULT_BACKGROUND.color &&
-    background.pattern === DEFAULT_BACKGROUND.pattern;
   return (
     <Panel
       title="Background"
       from="top left"
       onClose={onClose}
-      className="left-4 top-[68px] w-60"
+      className="top-[70px] left-3.5 w-64"
     >
       <div className="flex flex-col gap-4">
         <Section title="Pattern">
@@ -60,17 +62,14 @@ export function BackgroundPanel({
             onChange={(color) => color && onChange({ color })}
           />
         </Section>
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-(--hint)">
           {isLight(background.color)
             ? "White lines and text look black here. "
             : ""}
           Only you see this background.
         </p>
-        <Button
-          disabled={isDefault}
-          onClick={() => onChange(DEFAULT_BACKGROUND)}
-        >
-          Reset to default
+        <Button disabled={!chosen} onClick={onReset}>
+          Follow my device
         </Button>
       </div>
     </Panel>

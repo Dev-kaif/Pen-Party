@@ -78,7 +78,7 @@ export function AiKeyDialog({
       aria-modal="true"
       aria-label="Your own AI key"
       onClose={onClose}
-      className="canvas-panel m-auto max-h-[85dvh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto rounded-2xl p-0 text-zinc-100 backdrop:bg-black/60"
+      className="canvas-panel m-auto max-h-[85dvh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-[#111110]/60"
     >
       <form
         className="flex flex-col gap-4 p-6 text-[13px]"
@@ -93,18 +93,18 @@ export function AiKeyDialog({
           <button
             type="button"
             aria-label="Close"
-            className="canvas-press rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+            className="canvas-press  p-1.5 text-(--hint) hover:bg-(--ink)/10 hover:text-(--ink)"
             onClick={onClose}
           >
             <X size={18} />
           </button>
         </div>
         {reason && (
-          <p className="rounded-lg bg-amber-400/10 px-3 py-2 leading-relaxed text-amber-200">
+          <p className=" bg-(--mark)/30 px-3 py-2 leading-relaxed text-(--ink)">
             {reason} You can continue right away with your own key.
           </p>
         )}
-        <p className="leading-relaxed text-zinc-400">
+        <p className="leading-relaxed text-(--hint)">
           Your requests are billed to your own account and have no daily limit
           here. Your key stays in this browser and goes straight to{" "}
           {details.name}. We never receive it.
@@ -125,14 +125,14 @@ export function AiKeyDialog({
             content: KEY_PROVIDERS[value].name,
           }))}
         />
-        <label className="flex flex-col gap-1.5 text-zinc-300">
+        <label className="flex flex-col gap-1.5 text-(--ink)">
           <span className="flex justify-between">
             API key
             <a
               href={details.getKey}
               target="_blank"
               rel="noreferrer"
-              className="text-indigo-300 hover:underline"
+              className="text-(--ink) underline hover:underline"
             >
               Get a key
             </a>
@@ -151,7 +151,7 @@ export function AiKeyDialog({
             onChange={(event) => setKey(event.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-zinc-300">
+        <label className="flex flex-col gap-1.5 text-(--ink)">
           Model (optional)
           <input
             autoComplete="off"
@@ -163,17 +163,17 @@ export function AiKeyDialog({
             onChange={(event) => setModel(event.target.value)}
           />
         </label>
-        <label className="flex items-center gap-2 text-zinc-300">
+        <label className="flex items-center gap-2 text-(--ink)">
           <input
             type="checkbox"
-            className="accent-indigo-400"
+            className="accent-(--ink)"
             checked={remember}
             onChange={(event) => setRemember(event.target.checked)}
           />
           Remember in this browser until I log out
         </label>
         {error && (
-          <p role="alert" className="text-xs text-red-300">
+          <p role="alert" className="text-xs text-(--danger)">
             {error}
           </p>
         )}

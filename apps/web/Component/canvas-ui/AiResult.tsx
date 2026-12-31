@@ -48,15 +48,15 @@ export function AiResult({
     >
       <div className="flex select-text flex-col gap-3 text-sm leading-relaxed">
         {text(analysis.expr) && (
-          <p className="break-words text-zinc-400">{text(analysis.expr)}</p>
+          <p className="break-words text-(--hint)">{text(analysis.expr)}</p>
         )}
         {text(analysis.result) && (
-          <p className="break-words text-lg font-semibold text-white">
+          <p className="break-words text-lg font-semibold text-(--ink)">
             {text(analysis.result)}
           </p>
         )}
         {steps.length > 0 && (
-          <ol className="list-decimal space-y-1.5 pl-5 text-zinc-300 marker:text-zinc-500">
+          <ol className="list-decimal space-y-1.5 pl-5 text-(--ink) marker:text-(--hint)">
             {steps.map((step, index) => (
               <li key={index} className="break-words">
                 {step}
@@ -65,12 +65,12 @@ export function AiResult({
           </ol>
         )}
         {text(analysis.suggestion) && (
-          <p className="break-words border-t border-white/[0.07] pt-3 text-zinc-400">
+          <p className="break-words border-t border-(--soft) pt-3 text-(--hint)">
             {text(analysis.suggestion)}
           </p>
         )}
         {text(analysis.cleanedResponse) && (
-          <p className="whitespace-pre-wrap break-words text-zinc-300">
+          <p className="whitespace-pre-wrap break-words text-(--ink)">
             {text(analysis.cleanedResponse)}
           </p>
         )}

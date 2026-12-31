@@ -209,11 +209,11 @@ export function MathPanel({
           />
         ))}
         {error && (
-          <p role="alert" className="text-xs text-red-300">
+          <p role="alert" className="text-xs text-(--danger)">
             {error}
           </p>
         )}
-        <div className="flex items-center gap-2 text-zinc-400">
+        <div className="flex items-center gap-2 text-(--hint)">
           From
           {([0, 1] as const).map((end) => (
             <span key={end} className="contents">
@@ -237,10 +237,10 @@ export function MathPanel({
           ))}
         </div>
         {Object.entries(definition.variables).map(([name, value]) => (
-          <label key={name} className="block text-xs text-zinc-400">
+          <label key={name} className="block text-xs text-(--hint)">
             <span className="flex justify-between">
               {name}
-              <span className="tabular-nums text-zinc-300">{value}</span>
+              <span className="tabular-nums text-(--ink)">{value}</span>
             </span>
             <input
               type="range"
@@ -265,7 +265,7 @@ export function MathPanel({
             <label key={setting} className="flex items-center gap-2">
               <input
                 type="checkbox"
-                className="accent-indigo-400"
+                className="accent-(--ink)"
                 checked={!!definition.settings[setting]}
                 onChange={(event) =>
                   update({
@@ -281,9 +281,9 @@ export function MathPanel({
           ))}
         </div>
         {animation && (
-          <div className="flex flex-col gap-2 border-t border-white/[0.07] pt-3">
+          <div className="flex flex-col gap-2 border-t border-(--soft) pt-3">
             {SIMULATION_ASSUMPTIONS[animation.name ?? ""] && (
-              <p className="text-xs leading-relaxed text-zinc-400">
+              <p className="text-xs leading-relaxed text-(--hint)">
                 {SIMULATION_ASSUMPTIONS[animation.name ?? ""]}
               </p>
             )}
@@ -318,11 +318,11 @@ export function MathPanel({
                     controls.controlSelectedSimulation("seek", next);
                 }}
               />
-              <span className="w-11 text-right text-xs tabular-nums text-zinc-400">
+              <span className="w-11 text-right text-xs tabular-nums text-(--hint)">
                 {time.toFixed(1)}s
               </span>
             </div>
-            <label className="flex items-center gap-3 text-xs text-zinc-400">
+            <label className="flex items-center gap-3 text-xs text-(--hint)">
               Playback speed
               <input
                 type="range"
@@ -342,7 +342,7 @@ export function MathPanel({
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
-                className="accent-indigo-400"
+                className="accent-(--ink)"
                 checked={animation.loop}
                 onChange={(event) =>
                   updateAnimation({ loop: event.target.checked })
@@ -353,7 +353,7 @@ export function MathPanel({
           </div>
         )}
         <div role="group" aria-label="Drawing speed">
-          <p className="mb-1.5 text-xs text-zinc-400">Drawing speed</p>
+          <p className="mb-1.5 text-xs text-(--hint)">Drawing speed</p>
           <Choices<number>
             value={drawSpeed}
             onChange={onDrawSpeed}
@@ -395,7 +395,7 @@ export function MathPanel({
           </div>
         ) : (
           <>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-(--hint)">
               Drag the dotted preview to choose where it goes.
             </p>
             <Button

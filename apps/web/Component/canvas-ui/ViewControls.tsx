@@ -1,22 +1,16 @@
 "use client";
 
 import { useState, type PointerEvent } from "react";
-import {
-  Map as MapIcon,
-  Maximize,
-  Minus,
-  Plus,
-  Redo2,
-  Undo2,
-} from "lucide-react";
+import { Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import type { Bounds } from "@repo/canvas-engine";
+import { cn } from "@/lib/utils";
 import type { CanvasControls } from "../canvas Logic";
 import type { CanvasViewport } from "../canvas Logic/events";
 import { IconButton } from "./controls";
-import { useCanvasEvent, useViewport } from "./hooks";
+import { useCanvasEvent } from "./hooks";
 
-const WIDTH = 200;
-const HEIGHT = 120;
+const WIDTH = 154;
+const HEIGHT = 96;
 
 function Minimap({
   viewport,
@@ -43,7 +37,7 @@ function Minimap({
   };
   const width = Math.max(1, world.maxX - world.minX);
   const height = Math.max(1, world.maxY - world.minY);
-  const scale = Math.min((WIDTH - 12) / width, (HEIGHT - 12) / height);
+  const scale = Math.min((WIDTH - 10) / width, (HEIGHT - 10) / height);
   const left = (WIDTH - width * scale) / 2;
   const top = (HEIGHT - height * scale) / 2;
   const rect = (bounds: Bounds) => ({
@@ -61,9 +55,11 @@ function Minimap({
   return (
     <svg
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      width={WIDTH}
+      height={HEIGHT}
       role="img"
       aria-label="Map of the drawing. Drag to move the view."
-      className="block w-0 min-w-full cursor-pointer touch-none"
+      className="m-1.5 block cursor-pointer touch-none bg-(--ink)/5"
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         setHeld(world);
@@ -79,19 +75,25 @@ function Minimap({
         <rect
           key={index}
           {...rect(bounds)}
-          rx="1"
-          fill="#a1a1aa"
-          opacity=".5"
+          fill="none"
+          stroke="var(--ink)"
+          strokeWidth="1"
         />
       ))}
-      <rect
-        {...rect(visible)}
-        rx="2"
-        fill="#818cf8"
-        fillOpacity=".14"
-        stroke="#818cf8"
-        strokeWidth="1.5"
-      />
+      {/* Only worth showing once part of the drawing is off screen. */}
+      {content &&
+        (content.minX < visible.minX ||
+          content.minY < visible.minY ||
+          content.maxX > visible.maxX ||
+          content.maxY > visible.maxY) && (
+          <rect
+            {...rect(visible)}
+            fill="var(--mark)"
+            fillOpacity=".2"
+            stroke="var(--ink)"
+            strokeDasharray="3 2"
+          />
+        )}
     </svg>
   );
 }
@@ -99,119 +101,86 @@ function Minimap({
 export function ViewControls({
   controls,
   readOnly,
-  showHint,
-  light,
-  stylePanelHeight,
+  phone,
+  viewport,
+  mapOpen,
 }: {
   controls: CanvasControls | null;
   readOnly: boolean;
-  showHint: boolean;
-  /** Whether the background is a light color. */
-  light: boolean;
-  stylePanelHeight: number;
+  phone: boolean;
+  viewport: CanvasViewport | null;
+  mapOpen: boolean;
 }) {
-  const viewport = useViewport();
-  // Open unless closed by hand, except on phones, where it covers too much.
-  const [mapChoice, setMapChoice] = useState<boolean | null>(null);
-  const mapOpen = mapChoice ?? (viewport ? viewport.width >= 768 : false);
-  // The style panel hangs down on the same side, starting at 68px. The map and
-  // zoom bar need 178px at the bottom, plus the toolbar on narrower windows.
-  const mapFits =
-    !viewport ||
-    68 + stylePanelHeight + 8 <=
-      viewport.height - (viewport.width >= 1024 ? 178 : 238);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   useCanvasEvent("history", setHistory);
+  const size = phone ? "size-11" : "size-9";
   return (
     <>
       {!readOnly && (
-        <div className="canvas-panel fixed bottom-[76px] left-4 z-20 flex rounded-xl p-1 lg:bottom-4">
+        <div
+          className={cn(
+            "canvas-panel fixed z-20 flex gap-1 p-[3px]",
+            phone ? "bottom-[92px] left-3" : "bottom-3.5 left-3.5",
+          )}
+        >
           <IconButton
             label="Undo"
             shortcut="⌘Z"
-            className="size-8"
+            className={size}
             disabled={!history.canUndo}
             onClick={() => controls?.runCanvasCommand("undo")}
           >
-            <Undo2 size={16} />
+            <Undo2 size={18} />
           </IconButton>
           <IconButton
             label="Redo"
             shortcut="⇧⌘Z"
-            className="size-8"
+            className={size}
             disabled={!history.canRedo}
             onClick={() => controls?.runCanvasCommand("redo")}
           >
-            <Redo2 size={16} />
+            <Redo2 size={18} />
           </IconButton>
         </div>
       )}
-      <div className="fixed bottom-[76px] right-4 z-20 flex flex-col gap-2 lg:bottom-4">
-        {mapOpen && mapFits && viewport && (
-          <div
-            style={{ "--from": "bottom right" } as React.CSSProperties}
-            className="canvas-panel canvas-pop overflow-hidden rounded-xl"
-          >
-            <Minimap
-              viewport={viewport}
-              onCenter={(x, y) => controls?.setViewportCenter(x, y)}
-            />
+      {/* Phones pinch to zoom, and have no room for a map. */}
+      {!phone && (
+        <div className="canvas-panel fixed right-3.5 bottom-3.5 z-20 w-[170px]">
+          {mapOpen && viewport && (
+            // Only where there is room for it beside the tools.
+            <div className="canvas-map max-lg:hidden [@media(max-height:560px)]:hidden">
+              <Minimap
+                viewport={viewport}
+                onCenter={(x, y) => controls?.setViewportCenter(x, y)}
+              />
+            </div>
+          )}
+          <div className="flex items-center justify-between p-[3px]">
+            <IconButton
+              label="Zoom out"
+              shortcut="⌘−"
+              className="size-9"
+              onClick={() => controls?.zoomBy(1 / 1.2)}
+            >
+              <Minus size={16} />
+            </IconButton>
+            <IconButton
+              label="Reset zoom"
+              shortcut="⌘0"
+              className="h-9 w-16 text-[13px] font-bold tabular-nums"
+              onClick={() => controls?.resetZoom()}
+            >
+              {Math.round((viewport?.zoom ?? 1) * 100)}%
+            </IconButton>
+            <IconButton
+              label="Zoom in"
+              shortcut="⌘+"
+              className="size-9"
+              onClick={() => controls?.zoomBy(1.2)}
+            >
+              <Plus size={16} />
+            </IconButton>
           </div>
-        )}
-        <div className="canvas-panel flex items-center rounded-xl p-1">
-          <IconButton
-            label="Zoom out"
-            shortcut="⌘−"
-            className="size-8"
-            onClick={() => controls?.zoomBy(1 / 1.2)}
-          >
-            <Minus size={16} />
-          </IconButton>
-          <IconButton
-            label="Reset zoom"
-            shortcut="⌘0"
-            className="h-8 w-12 text-xs font-medium tabular-nums"
-            onClick={() => controls?.resetZoom()}
-          >
-            {Math.round((viewport?.zoom ?? 1) * 100)}%
-          </IconButton>
-          <IconButton
-            label="Zoom in"
-            shortcut="⌘+"
-            className="size-8"
-            onClick={() => controls?.zoomBy(1.2)}
-          >
-            <Plus size={16} />
-          </IconButton>
-          <IconButton
-            label="Fit drawing"
-            shortcut="⇧1"
-            className="size-8"
-            onClick={() => controls?.zoomToFit()}
-          >
-            <Maximize size={15} />
-          </IconButton>
-          <IconButton
-            label="Map"
-            aria-pressed={mapOpen}
-            className={mapOpen ? "size-8 text-indigo-300" : "size-8"}
-            onClick={() => setMapChoice(!mapOpen)}
-          >
-            <MapIcon size={15} />
-          </IconButton>
-        </div>
-      </div>
-      {viewport && !viewport.content && !readOnly && showHint && (
-        <div className="pointer-events-none fixed inset-0 z-[5] flex flex-col items-center justify-center gap-1.5 px-6 text-center">
-          <p
-            className={`text-lg font-medium ${light ? "text-zinc-700" : "text-zinc-300"}`}
-          >
-            This canvas is empty
-          </p>
-          <p className="max-w-sm text-sm text-zinc-500">
-            Pick a tool below and start drawing, or paste an image, text or SVG.
-            Press ? to see every shortcut.
-          </p>
         </div>
       )}
     </>

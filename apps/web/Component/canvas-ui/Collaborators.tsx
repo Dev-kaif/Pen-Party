@@ -95,7 +95,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
       aria-hidden
       className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
     >
-      {people.map(({ userId, name, color }) => (
+      {people.map(({ userId, name }) => (
         <div
           key={userId}
           ref={(node) => {
@@ -107,16 +107,13 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
           <svg width="18" height="20" viewBox="0 0 18 20">
             <path
               d="M1 1l5.2 16 3-6.3L16 8.4 1 1Z"
-              fill={color}
-              stroke="#0d0d12"
+              fill="var(--ink)"
+              stroke="var(--paper)"
               strokeWidth="1.5"
               strokeLinejoin="round"
             />
           </svg>
-          <span
-            style={{ backgroundColor: color }}
-            className="ml-3 block w-max max-w-40 truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium text-black"
-          >
+          <span className="ml-3 block w-max max-w-40 truncate bg-(--ink) px-1.5 py-0.5 text-[12px] font-bold text-(--paper)">
             {name}
           </span>
         </div>

@@ -100,7 +100,7 @@ export function GeneratePanel({
               <button
                 key={suggestion}
                 type="button"
-                className="canvas-press rounded-lg bg-white/[0.06] px-2.5 py-1 text-left text-xs text-zinc-300 hover:bg-white/[0.12]"
+                className="canvas-press  bg-(--ink)/6 px-2.5 py-1 text-left text-xs text-(--ink) hover:bg-(--ink)/10"
                 onClick={() => setPrompt(suggestion)}
               >
                 {suggestion}
@@ -110,11 +110,11 @@ export function GeneratePanel({
         )}
         {improving && (
           <label
-            className={`flex items-center gap-2 text-zinc-300 ${busy ? "opacity-50" : ""}`}
+            className={`flex items-center gap-2 text-(--ink) ${busy ? "opacity-50" : ""}`}
           >
             <input
               type="checkbox"
-              className="accent-indigo-400"
+              className="accent-(--ink)"
               checked={generation.withScreenshot}
               disabled={busy}
               onChange={(event) =>
@@ -125,23 +125,23 @@ export function GeneratePanel({
           </label>
         )}
         {busy && (
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-(--hint)">
             You can close this and keep drawing. The result will wait for you.
           </p>
         )}
         {waiting && (
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-(--hint)">
             The AI is still working on something else. You can send this when it
             is done.
           </p>
         )}
         {error && (
-          <p role="alert" className="text-xs text-red-300">
+          <p role="alert" className="text-xs text-(--danger)">
             {error}
           </p>
         )}
         {result.length > 0 && (
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-(--hint)">
             The preview is on the canvas. It is not saved until you insert it.
           </p>
         )}
@@ -177,7 +177,7 @@ export function GeneratePanel({
           {busy && <Button onClick={generation.cancel}>Cancel</Button>}
         </div>
         {offerOwnKey ? (
-          <div className="flex flex-col gap-2.5 rounded-lg bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-200">
+          <div className="flex flex-col gap-2.5  bg-(--mark)/30 p-3 text-xs leading-relaxed text-(--ink)">
             <p>
               {outOfRequests
                 ? `You have used today's ${quota!.limit} free AI requests. More at ${new Date(quota!.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, or continue now with your own key.`
@@ -190,7 +190,7 @@ export function GeneratePanel({
           </div>
         ) : (
           <div className="flex items-baseline justify-between gap-3 text-xs">
-            <p className="text-zinc-500">
+            <p className="text-(--hint)">
               {ownKey
                 ? `Using your ${KEY_PROVIDERS[ownKey.provider].name} key`
                 : quota
@@ -199,7 +199,7 @@ export function GeneratePanel({
             </p>
             <button
               type="button"
-              className="shrink-0 text-indigo-300 hover:underline"
+              className="shrink-0 text-(--ink) underline hover:underline"
               onClick={onOwnKey}
             >
               {ownKey ? "Change" : "Use your own key"}

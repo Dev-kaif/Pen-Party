@@ -6,8 +6,8 @@ import type { CanvasCommand } from "../canvas Logic/types";
 import { cn } from "@/lib/utils";
 import { ChevronRight } from "lucide-react";
 
-export const menuItemClass =
-  "flex w-full cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-zinc-200 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 disabled:pointer-events-none disabled:opacity-40 hover:bg-white/10 focus:bg-white/10";
+const menuItemClass =
+  "flex w-full cursor-default select-none items-center gap-2.5  px-2.5 py-1.5 text-left text-[13px] text-(--ink) outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-40 disabled:pointer-events-none disabled:opacity-40 hover:bg-(--ink)/10 focus:bg-(--ink)/10";
 
 export function MenuItem({
   icon,
@@ -22,12 +22,12 @@ export function MenuItem({
 }) {
   return (
     <Dropdown.Item
-      className={cn(menuItemClass, danger && "text-red-300")}
+      className={cn(menuItemClass, danger && "text-(--danger)")}
       {...props}
     >
-      {icon && <span className="text-zinc-400">{icon}</span>}
+      {icon && <span className="text-(--hint)">{icon}</span>}
       <span className="flex-1">{children}</span>
-      {hint && <span className="text-xs text-zinc-500">{hint}</span>}
+      {hint && <span className="text-xs text-(--hint)">{hint}</span>}
     </Dropdown.Item>
   );
 }
@@ -41,10 +41,10 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Dropdown.Sub>
       <Dropdown.SubTrigger
-        className={cn(menuItemClass, "data-[state=open]:bg-white/10")}
+        className={cn(menuItemClass, "data-[state=open]:bg-(--ink)/10")}
       >
         <span className="flex-1">{label}</span>
-        <ChevronRight size={14} className="text-zinc-500" />
+        <ChevronRight size={14} className="text-(--hint)" />
       </Dropdown.SubTrigger>
       <Dropdown.Portal>
         <Dropdown.SubContent
@@ -52,7 +52,7 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
           alignOffset={-4}
           collisionPadding={8}
           style={popStyle}
-          className="canvas-panel canvas-pop z-[61] min-w-44 rounded-xl p-1"
+          className="canvas-panel canvas-pop z-[61] min-w-44  p-1"
         >
           {children}
         </Dropdown.SubContent>
@@ -62,7 +62,7 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const Divider = () => (
-  <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
+  <Dropdown.Separator className="mx-2 my-1 h-px bg-(--ink)/6" />
 );
 
 /** The right-click menu. It only lists what can be done with what was clicked. */
@@ -128,7 +128,7 @@ export function ContextMenu({
           aria-label="Canvas actions"
           aria-labelledby={undefined}
           style={popStyle}
-          className="canvas-panel canvas-pop z-[60] w-52 rounded-xl p-1"
+          className="canvas-panel canvas-pop z-[60] w-52  p-1"
           onContextMenu={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
         >

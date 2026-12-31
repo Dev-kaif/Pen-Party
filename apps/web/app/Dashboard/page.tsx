@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import {
   CodeSheet,
   NameSheet,
@@ -11,23 +11,7 @@ import { PhoneDashboard } from "@/Component/dashboard/PhoneDashboard";
 import type { Dialog } from "@/Component/dashboard/shared";
 import { useDashboard } from "@/Component/dashboard/useDashboard";
 import { landingTheme } from "@/Component/landing/fonts";
-
-const PHONE = "(max-width: 767px)";
-
-function watchWidth(changed: () => void) {
-  const query = window.matchMedia(PHONE);
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
-}
-
-/** Phones and larger screens get their own layout, never a mix of the two. */
-function useIsPhone() {
-  return useSyncExternalStore(
-    watchWidth,
-    () => window.matchMedia(PHONE).matches,
-    () => null,
-  );
-}
+import { useIsPhone } from "@/Component/useIsPhone";
 
 export default function DashboardPage() {
   const board = useDashboard();

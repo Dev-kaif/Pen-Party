@@ -10,5 +10,7 @@ const hand = Patrick_Hand({
   variable: "--font-hand",
 });
 
+/** Just the fonts, for pages with their own styles. */
+export const fontVariables = [grotesk.variable, hand.variable];
 /** Classes for a page drawn in the style of the landing page. */
 export const landingTheme = `landing ${grotesk.variable} ${hand.variable}`;

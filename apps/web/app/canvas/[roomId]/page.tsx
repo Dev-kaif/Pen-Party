@@ -12,7 +12,8 @@ import { isLight } from "@repo/canvas-engine";
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_STYLE,
-  readBackground,
+  chosenBackground,
+  themeBackground,
   type CanvasBackground,
   type CanvasStyle,
   type DrawingMode,
@@ -43,15 +44,25 @@ import {
 } from "../../../Component/canvas-ui/useGeneration";
 import { getOwnKey } from "../../../Component/ai/ownKey";
 import { requestSolution } from "../../../Component/ai/requests";
-import { useCanvasEvent } from "../../../Component/canvas-ui/hooks";
+import {
+  useCanvasEvent,
+  useViewport,
+} from "../../../Component/canvas-ui/hooks";
 import { MathPanel } from "../../../Component/canvas-ui/MathPanel";
 import { ContextMenu } from "../../../Component/canvas-ui/menus";
 import { ShortcutsDialog } from "../../../Component/canvas-ui/ShortcutsDialog";
 import { StylePanel } from "../../../Component/canvas-ui/StylePanel";
-import { Toolbar } from "../../../Component/canvas-ui/Toolbar";
-import { TopBar } from "../../../Component/canvas-ui/TopBar";
+import { PhoneToolbar, Toolbar } from "../../../Component/canvas-ui/Toolbar";
+import { PhoneHeader, TopBar } from "../../../Component/canvas-ui/TopBar";
+import { EmptyState } from "../../../Component/canvas-ui/EmptyState";
+import { exampleCanvas } from "../../../Component/canvas-ui/exampleCanvas";
+import {
+  useCanvasTheme,
+  useDeviceDark,
+} from "../../../Component/canvas-ui/theme";
+import { useIsPhone } from "../../../Component/useIsPhone";
 import { ViewControls } from "../../../Component/canvas-ui/ViewControls";
-import { getUserId } from "../../../Component/auth/session";
+import { getUserId, useUser } from "../../../Component/auth/session";
 import axios, { isSignedOutError } from "../../../Component/axios";
 import { useConfirm } from "../../../Component/confirm/confirm";
 import { useNotification } from "../../../Component/notification/notification";
@@ -104,11 +115,13 @@ export default function CanvasPage({
   });
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [panel, setPanel] = useState<SidePanel>(null);
-  const [stylePanelHeight, setStylePanelHeight] = useState(0);
   // Open while set. The reason is empty when the person asked for it.
   const [keyDialog, setKeyDialog] = useState<{ reason?: string } | null>(null);
   const openedByPlot = useRef(false);
-  const [styleOpen, setStyleOpen] = useState(false);
+  // Open unless hidden by hand.
+  const [mapOpen, setMapOpen] = useState(true);
+  /** Null while the background follows the device. */
+  const chosen = useRef<CanvasBackground | null>(null);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -126,6 +139,10 @@ export default function CanvasPage({
   const socketRef = useRef(socket);
   const people = useCollaborators(userId);
   const readOnly = room?.role === "VIEWER";
+  const phone = useIsPhone() ?? false;
+  const viewport = useViewport();
+  const user = useUser();
+  const dark = useDeviceDark();
 
   const showSolution = (message: unknown) => {
     const analysis = parseAnalysis(message);
@@ -172,8 +189,12 @@ export default function CanvasPage({
     controls?.refreshSettings();
   };
   const updateBackground = (change: Partial<CanvasBackground>) => {
-    const background = { ...settingsRef.current.background, ...change };
-    updateSettings({ background });
+    chosen.current = { ...settingsRef.current.background, ...change };
+    updateSettings({ background: chosen.current });
+  };
+  const resetBackground = () => {
+    chosen.current = null;
+    updateSettings({ background: themeBackground(!!dark) });
   };
   const savePreferences = () => {
     try {
@@ -181,7 +202,10 @@ export default function CanvasPage({
         PREFERENCES_KEY,
         JSON.stringify({
           style: styleRef.current,
-          settings: settingsRef.current,
+          settings: {
+            ...settingsRef.current,
+            background: chosen.current ?? undefined,
+          },
         }),
       );
     } catch {
@@ -194,10 +218,11 @@ export default function CanvasPage({
     try {
       const saved = JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? "{}");
       styleRef.current = { ...DEFAULT_STYLE, ...saved.style };
+      chosen.current = chosenBackground(saved.settings?.background);
       settingsRef.current = {
         ...settingsRef.current,
         ...saved.settings,
-        background: readBackground(saved.settings?.background),
+        background: chosen.current ?? settingsRef.current.background,
       };
       setStyle(styleRef.current);
       setSettings(settingsRef.current);
@@ -205,6 +230,14 @@ export default function CanvasPage({
       // Keep the defaults.
     }
   }, []);
+
+  useEffect(() => {
+    if (dark === null || chosen.current) return;
+    const background = themeBackground(dark);
+    settingsRef.current = { ...settingsRef.current, background };
+    setSettings(settingsRef.current);
+    controls?.refreshSettings();
+  }, [dark, controls]);
 
   // Find the room, then open its canvas. Temporary problems are retried.
   useEffect(() => {
@@ -392,6 +425,87 @@ export default function CanvasPage({
     ]);
 
   const light = isLight(settings.background.color);
+  useCanvasTheme(light);
+  const back = async () => {
+    if (
+      !drawingAtRisk ||
+      (await confirm({
+        title: "Leave without your AI drawing?",
+        description: "It is not on the canvas yet, so it will be lost.",
+        action: "Leave",
+        danger: true,
+      }))
+    )
+      router.push("/Dashboard");
+  };
+  const openExample = () => {
+    if (!controls || !viewport) return;
+    const { width, height, offsetX, offsetY, zoom } = viewport;
+    const center = {
+      x: (width / 2 - offsetX) / zoom,
+      y: (height / 2 - offsetY) / zoom,
+    };
+    if (controls.insertGeneratedElements(exampleCanvas(center, phone)) && phone)
+      controls.zoomToFit();
+  };
+  const ai = {
+    readOnly,
+    ready: !!controls,
+    hasSelection: !!selection?.count,
+    aiTask,
+    openPanel: panel,
+    onGenerate: () => openPanel("generate"),
+    onImprove: () => openPanel("improve"),
+    onSolve: () => void solve(),
+    onStopSolving: () => {
+      solveRequest.current?.abort();
+      setSolving(false);
+    },
+    onOwnKey: () => setKeyDialog({}),
+  };
+  const menuActions = {
+    readOnly,
+    isOwner: room?.role === "OWNER",
+    ready: !!controls,
+    hasSelection: !!selection?.count,
+    mapShown: mapOpen,
+    onBack: () => void back(),
+    onImport: importSvg,
+    onExport: (format: "png" | "svg") => void exportAs(format),
+    onClear: () => {
+      if (controls?.clearCanvas())
+        addNotification("success", "Canvas cleared. Undo brings it back.");
+    },
+    onBackground: () => setBackgroundOpen(true),
+    onShortcuts: () => setShortcutsOpen(true),
+    onFit: () => controls?.zoomToFit(),
+    onToggleMap: () => setMapOpen((open) => !open),
+  };
+  const header = {
+    title: room?.name ?? "",
+    connected: connection.connection === "connected",
+    pending: connection.pending,
+    readOnly,
+    ready: !!controls,
+    people: [
+      ...(user && userId ? [{ userId, name: user.name }] : []),
+      ...people,
+    ],
+    shareOpen,
+    onShare: () => setShareOpen((open) => !open),
+  };
+  const tools = {
+    mode,
+    readOnly,
+    disabled: !controls,
+    keepTool: settings.keepTool,
+    mathOpen: panel === "math",
+    onMode: (next: DrawingMode) => controls?.setMode(next),
+    onKeepTool: (keepTool: boolean) => updateSettings({ keepTool }),
+    onMath: toggleMath,
+    onFiles: (files: File[]) => void controls?.insertFiles(files),
+    ai,
+  };
   if (failure)
     return (
       <JoinScreen
@@ -404,7 +518,7 @@ export default function CanvasPage({
     <TooltipProvider delayDuration={450} skipDelayDuration={300}>
       <main
         style={{ backgroundColor: settings.background.color }}
-        className="fixed inset-0 select-none overflow-hidden text-zinc-100 [color-scheme:dark]"
+        className="fixed inset-0 overflow-hidden text-(--ink) select-none"
       >
         <canvas
           ref={canvasRef}
@@ -415,90 +529,54 @@ export default function CanvasPage({
         {!controls && (
           <p
             role="status"
-            className="pointer-events-none fixed inset-0 flex items-center justify-center text-sm text-zinc-500"
+            className="pointer-events-none fixed inset-0 flex items-center justify-center text-sm text-(--hint)"
           >
             Opening canvas…
           </p>
         )}
-        <TopBar
-          title={room?.name ?? ""}
-          connected={connection.connection === "connected"}
-          pending={connection.pending}
-          readOnly={readOnly}
-          isOwner={room?.role === "OWNER"}
-          ready={!!controls}
-          people={people}
-          hasSelection={!!selection?.count}
-          aiTask={aiTask}
-          openPanel={panel}
-          stylePanelOpen={styleOpen}
-          onBack={async () => {
-            if (
-              !drawingAtRisk ||
-              (await confirm({
-                title: "Leave without your AI drawing?",
-                description: "It is not on the canvas yet, so it will be lost.",
-                action: "Leave",
-                danger: true,
-              }))
-            )
-              router.push("/Dashboard");
-          }}
-          onImport={importSvg}
-          onExport={(format) => void exportAs(format)}
-          onClear={() => {
-            if (controls?.clearCanvas())
-              addNotification(
-                "success",
-                "Canvas cleared. Undo brings it back.",
-              );
-          }}
-          shareOpen={shareOpen}
-          onShare={() => setShareOpen((open) => !open)}
-          onBackground={() => setBackgroundOpen(true)}
-          onShortcuts={() => setShortcutsOpen(true)}
-          onGenerate={() => openPanel("generate")}
-          onImprove={() => openPanel("improve")}
-          onSolve={() => void solve()}
-          onStopSolving={() => {
-            solveRequest.current?.abort();
-            setSolving(false);
-          }}
-          onOwnKey={() => setKeyDialog({})}
-          onStylePanel={() => setStyleOpen((open) => !open)}
-        />
-        {!readOnly && controls && (
+        {phone ? (
+          <PhoneHeader {...header} onBack={() => void back()} />
+        ) : (
+          <TopBar {...header} menu={menuActions} />
+        )}
+        {!readOnly && controls && !shareOpen && !(phone && panel) && (
           <StylePanel
             mode={mode}
             style={style}
             selection={selection}
+            phone={phone}
             eraserSize={settings.eraserSize}
             light={light}
-            className={styleOpen ? "" : "max-md:hidden"}
             onStyle={updateStyle}
             onEraserSize={(eraserSize) => updateSettings({ eraserSize })}
             onCommand={(command) => controls.runCanvasCommand(command)}
-            onHeight={setStylePanelHeight}
           />
         )}
-        <Toolbar
-          mode={mode}
-          readOnly={readOnly}
-          disabled={!controls}
-          keepTool={settings.keepTool}
-          mathOpen={panel === "math"}
-          onMode={(next) => controls?.setMode(next)}
-          onKeepTool={(keepTool) => updateSettings({ keepTool })}
-          onMath={toggleMath}
-          onFiles={(files) => void controls?.insertFiles(files)}
-        />
+        {phone ? (
+          <PhoneToolbar {...tools} menu={menuActions} />
+        ) : (
+          <Toolbar {...tools} />
+        )}
         <ViewControls
           controls={controls}
           readOnly={readOnly}
-          showHint={!panel}
-          light={light}
-          stylePanelHeight={stylePanelHeight}
+          phone={phone}
+          viewport={viewport}
+          mapOpen={mapOpen}
         />
+        {controls &&
+          viewport &&
+          !viewport.content &&
+          !readOnly &&
+          !panel &&
+          !shareOpen && (
+            <EmptyState
+              phone={phone}
+              canShare={!readOnly}
+              onExample={openExample}
+              onGenerate={() => openPanel("generate")}
+            />
+          )}
 
         {controls && room && (
           <>
@@ -529,7 +607,7 @@ export default function CanvasPage({
                 />
               ) : null,
             )}
-            <div className="pointer-events-none fixed left-1/2 top-[68px] z-30 flex -translate-x-1/2 flex-col items-center gap-2 md:top-4">
+            <div className="pointer-events-none fixed top-[70px] left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 md:top-3.5">
               {generations.map((generation) =>
                 panel === generation.mode ? null : (
                   <GenerationStatus
@@ -575,7 +653,9 @@ export default function CanvasPage({
         {backgroundOpen && (
           <BackgroundPanel
             background={settings.background}
+            chosen={!!chosen.current}
             onChange={updateBackground}
+            onReset={resetBackground}
             onClose={() => setBackgroundOpen(false)}
           />
         )}

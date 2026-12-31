@@ -28,10 +28,10 @@ export function IconButton({
           type="button"
           aria-label={label}
           className={cn(
-            "canvas-press flex size-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 disabled:pointer-events-none disabled:opacity-30",
+            "canvas-press flex size-9 shrink-0 items-center justify-center text-(--ink) disabled:pointer-events-none disabled:opacity-35",
             active
-              ? "bg-indigo-500 text-white"
-              : "[@media(hover:hover)]:hover:bg-white/10 [@media(hover:hover)]:hover:text-white",
+              ? "bg-(--ink) text-(--panel)"
+              : "[@media(hover:hover)]:hover:bg-(--ink)/10",
             className,
           )}
           {...props}
@@ -44,7 +44,7 @@ export function IconButton({
           side={side}
           sideOffset={8}
           collisionPadding={8}
-          className="pointer-events-none z-[90] flex items-center gap-2 rounded-lg border border-white/10 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-100 shadow-lg"
+          className="pointer-events-none z-[90] flex items-center gap-2 bg-(--ink) px-2.5 py-1.5 text-xs font-bold text-(--paper)"
         >
           {label}
           {shortcut && <Key>{shortcut}</Key>}
@@ -56,7 +56,7 @@ export function IconButton({
 
 export function Key({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-block min-w-5 rounded bg-white/10 px-1.5 py-px text-center font-sans text-[11px] text-zinc-300">
+    <kbd className="inline-block min-w-5 border border-current px-1 text-center font-sans text-[11px] opacity-70">
       {children}
     </kbd>
   );
@@ -71,11 +71,11 @@ export function Button({
     <button
       type="button"
       className={cn(
-        "canvas-press inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium disabled:pointer-events-none disabled:opacity-40",
-        tone === "primary" && "bg-indigo-500 text-white hover:bg-indigo-400",
+        "canvas-press inline-flex h-10 items-center justify-center gap-1.5 px-3.5 text-sm font-bold disabled:pointer-events-none disabled:opacity-40",
+        tone === "primary" && "bg-(--ink) text-(--panel)",
         tone === "default" &&
-          "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.13]",
-        tone === "danger" && "bg-red-500/15 text-red-300 hover:bg-red-500/25",
+          "border-2 border-(--line) text-(--ink) hover:bg-(--ink)/8",
+        tone === "danger" && "border-2 border-(--danger) text-(--danger)",
         className,
       )}
       {...props}
@@ -89,12 +89,15 @@ export function Panel({
   onClose,
   from,
   className,
+  plain = false,
   children,
 }: {
   title: string;
   onClose: () => void;
   from: string;
   className?: string;
+  /** Without a line under the title. */
+  plain?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -102,12 +105,19 @@ export function Panel({
       aria-label={title}
       style={{ "--from": from } as CSSProperties}
       className={cn(
-        "canvas-panel canvas-pop fixed z-40 flex flex-col overflow-hidden rounded-xl text-zinc-100",
+        "canvas-panel canvas-pop fixed z-40 flex flex-col overflow-hidden",
         className,
+        // On phones every panel is a sheet from the bottom.
+        "max-md:inset-x-0! max-md:top-auto! max-md:bottom-0! max-md:z-50 max-md:max-h-[70dvh]! max-md:w-full! max-md:max-w-full! max-md:border-x-0 max-md:border-b-0",
       )}
     >
-      <header className="flex items-center justify-between border-b border-white/[0.07] py-2 pl-4 pr-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
+      <header
+        className={cn(
+          "flex items-center justify-between py-2 pr-2 pl-4",
+          !plain && "border-b-2 border-(--soft)",
+        )}
+      >
+        <h2 className="text-lg font-bold tracking-[-0.03em]">{title}</h2>
         <IconButton
           label="Close"
           side="bottom"
@@ -132,7 +142,7 @@ export function Choices<T extends string | number>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex gap-1 rounded-lg bg-black/30 p-0.5">
+    <div className="flex border-2 border-(--line)">
       {options.map((option) => (
         <button
           key={option.value}
@@ -142,10 +152,10 @@ export function Choices<T extends string | number>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "canvas-press flex h-7 flex-1 items-center justify-center rounded-md text-xs font-medium",
+            "canvas-press flex h-9 flex-1 items-center justify-center text-[13px] font-bold",
             option.value === value
-              ? "bg-white/15 text-white"
-              : "text-zinc-400 hover:text-white",
+              ? "bg-(--mark) text-(--on-mark)"
+              : "text-(--ink) hover:bg-(--ink)/8",
           )}
         >
           {option.content}
@@ -172,7 +182,7 @@ export function StatusBar({
   return (
     <div
       role="status"
-      className="canvas-panel canvas-pop pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-xl py-1.5 pl-3 pr-1.5 text-[13px] text-zinc-200"
+      className="canvas-panel canvas-pop pointer-events-auto flex items-center gap-2 py-1.5 pr-1.5 pl-3 text-sm font-bold whitespace-nowrap"
     >
       {busy && <LoaderCircle size={14} className="animate-spin" />}
       {children}

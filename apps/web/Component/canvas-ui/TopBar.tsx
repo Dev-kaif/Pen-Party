@@ -1,337 +1,134 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
-import {
-  ArrowLeft,
-  Check,
-  FileCode2,
-  FileUp,
-  Image as ImageIcon,
-  Keyboard,
-  Link2,
-  KeyRound,
-  LoaderCircle,
-  Menu,
-  Palette,
-  Sparkles,
-  Trash2,
-  WandSparkles,
-  Calculator,
-  Grid3x3,
-} from "lucide-react";
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { Check, ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button, IconButton } from "./controls";
-import { MenuItem } from "./menus";
+import { CanvasMenu, type MenuActions } from "./CanvasMenu";
 import type { Collaborator } from "./Collaborators";
-import { AI_TASK_LABELS, type AiTask } from "./useGeneration";
 
-function MenuContent({
-  align,
-  children,
-}: {
-  align: "start" | "end";
-  children: ReactNode;
-}) {
-  return (
-    <Dropdown.Portal>
-      <Dropdown.Content
-        align={align}
-        sideOffset={8}
-        collisionPadding={8}
-        style={
-          {
-            "--from": "var(--radix-dropdown-menu-content-transform-origin)",
-          } as React.CSSProperties
-        }
-        className="canvas-panel canvas-pop z-[60] min-w-56 rounded-xl p-1"
-      >
-        {children}
-      </Dropdown.Content>
-    </Dropdown.Portal>
-  );
-}
-
-export function TopBar({
-  title,
-  connected,
-  pending,
-  readOnly,
-  isOwner,
-  ready,
-  people,
-  hasSelection,
-  aiTask,
-  openPanel,
-  stylePanelOpen,
-  onBack,
-  onImport,
-  onExport,
-  onClear,
-  shareOpen,
-  onShare,
-  onBackground,
-  onShortcuts,
-  onGenerate,
-  onImprove,
-  onSolve,
-  onStopSolving,
-  onOwnKey,
-  onStylePanel,
-}: {
+type HeaderProps = {
   title: string;
   connected: boolean;
   pending: number;
   readOnly: boolean;
-  isOwner: boolean;
   ready: boolean;
-  people: Collaborator[];
-  hasSelection: boolean;
-  /** The AI request that is under way. */
-  aiTask: AiTask | null;
-  openPanel: string | null;
-  stylePanelOpen: boolean;
-  onBack: () => void;
-  onImport: (file: File) => void;
-  onExport: (format: "png" | "svg") => void;
-  onClear: () => void;
+  /** The reader first, then everyone else who is here. */
+  people: Pick<Collaborator, "userId" | "name">[];
   shareOpen: boolean;
   onShare: () => void;
-  onBackground: () => void;
-  onShortcuts: () => void;
-  onGenerate: () => void;
-  onImprove: () => void;
-  onSolve: () => void;
-  onStopSolving: () => void;
-  onOwnKey: () => void;
-  onStylePanel: () => void;
-}) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const status = !connected
+};
+
+function Status({
+  connected,
+  pending,
+  icon,
+}: Pick<HeaderProps, "connected" | "pending"> & { icon?: boolean }) {
+  const text = !connected
     ? pending
       ? `Offline, ${pending} unsaved`
       : "Reconnecting…"
     : pending
       ? "Saving…"
       : "Saved";
-  const marker = (name: AiTask) =>
-    aiTask === name ? (
-      <LoaderCircle
-        size={14}
-        aria-label="In progress"
-        className="animate-spin"
-      />
-    ) : openPanel === name ? (
-      <Check size={14} aria-label="Open" />
-    ) : undefined;
   return (
-    <header className="pointer-events-none fixed inset-x-4 top-4 z-30 flex items-start justify-between gap-2 *:pointer-events-auto">
-      <div className="canvas-panel flex min-w-0 items-center rounded-xl p-1">
-        <Dropdown.Root modal={false}>
-          <Dropdown.Trigger
-            aria-label="Menu"
-            className="canvas-press flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10"
-          >
-            <Menu size={17} />
-          </Dropdown.Trigger>
-          <MenuContent align="start">
-            <MenuItem icon={<ArrowLeft size={15} />} onSelect={onBack}>
-              Back to all canvases
-            </MenuItem>
-            <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
-            {!readOnly && (
-              <MenuItem
-                icon={<FileUp size={15} />}
-                disabled={!ready}
-                onSelect={() => fileInput.current?.click()}
-              >
-                Import SVG…
-              </MenuItem>
-            )}
-            <MenuItem
-              icon={<ImageIcon size={15} />}
-              disabled={!ready}
-              onSelect={() => onExport("png")}
-            >
-              Export {hasSelection ? "selection as " : ""}PNG
-            </MenuItem>
-            <MenuItem
-              icon={<FileCode2 size={15} />}
-              disabled={!ready}
-              onSelect={() => onExport("svg")}
-            >
-              Export {hasSelection ? "selection as " : ""}SVG
-            </MenuItem>
-            <MenuItem icon={<Grid3x3 size={15} />} onSelect={onBackground}>
-              Background…
-            </MenuItem>
-            <MenuItem
-              icon={<Keyboard size={15} />}
-              hint="?"
-              onSelect={onShortcuts}
-            >
-              Keyboard shortcuts
-            </MenuItem>
-            {isOwner && (
-              <>
-                <Dropdown.Separator className="mx-2 my-1 h-px bg-white/[0.07]" />
-                <MenuItem
-                  danger
-                  icon={<Trash2 size={15} className="text-red-300" />}
-                  disabled={!ready}
-                  onSelect={onClear}
-                >
-                  Clear canvas
-                </MenuItem>
-              </>
-            )}
-          </MenuContent>
-        </Dropdown.Root>
-        <div className="flex min-w-0 items-center gap-2 px-2">
-          <h1 className="max-w-24 truncate text-[13px] font-semibold text-zinc-100 sm:max-w-52">
-            {title}
-          </h1>
-          <span
-            role="status"
-            className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-400"
-          >
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                connected ? "bg-emerald-400" : "bg-amber-400",
-              )}
-            />
-            <span className={connected ? "hidden sm:inline" : ""}>
-              {status}
-            </span>
-          </span>
-          {readOnly && (
-            <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-zinc-300">
-              View only
-            </span>
-          )}
-        </div>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".svg,image/svg+xml"
-          hidden
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) onImport(file);
-          }}
-        />
-      </div>
+    <span
+      role="status"
+      className={cn(
+        "flex shrink-0 items-center gap-1 text-[13px]",
+        connected ? "text-(--hint)" : "bg-(--mark) px-1 text-(--on-mark)",
+      )}
+    >
+      {icon && connected && !pending && <Check size={14} aria-hidden />}
+      {text}
+    </span>
+  );
+}
 
-      <div className="canvas-panel flex shrink-0 items-center gap-1 rounded-xl p-1">
-        {people.length > 0 && (
-          <ul
-            aria-label="Also here"
-            className="hidden items-center -space-x-1.5 px-1.5 sm:flex"
-          >
-            {people.slice(0, 4).map((person) => (
-              <li
-                key={person.userId}
-                title={person.name}
-                style={{ backgroundColor: person.color }}
-                className="flex size-6 items-center justify-center rounded-full text-[11px] font-semibold text-black ring-2 ring-[#17171f]"
-              >
-                {person.name.slice(0, 1).toUpperCase()}
-              </li>
-            ))}
-            {people.length > 4 && (
-              <li className="flex size-6 items-center justify-center rounded-full bg-zinc-700 text-[10px] font-semibold text-white ring-2 ring-[#17171f]">
-                +{people.length - 4}
-              </li>
-            )}
-          </ul>
-        )}
-        {!readOnly && (
-          <IconButton
-            label="Style"
-            side="bottom"
-            active={stylePanelOpen}
-            className="size-8 md:hidden"
-            onClick={onStylePanel}
-          >
-            <Palette size={16} />
-          </IconButton>
-        )}
-        {!readOnly && (
-          <Button
-            className="max-sm:w-8 max-sm:px-0"
-            disabled={!ready}
-            aria-expanded={shareOpen}
-            onClick={onShare}
-          >
-            <Link2 size={14} />
-            <span className="max-sm:sr-only">Share</span>
-          </Button>
-        )}
-        <Dropdown.Root modal={false}>
-          <Dropdown.Trigger asChild>
-            <Button tone="primary" disabled={!ready}>
-              {aiTask ? (
-                <LoaderCircle size={14} className="animate-spin" />
-              ) : (
-                <Sparkles size={14} />
-              )}
-              {aiTask ? (
-                <span className="max-sm:sr-only">{AI_TASK_LABELS[aiTask]}</span>
-              ) : (
-                "AI"
-              )}
-            </Button>
-          </Dropdown.Trigger>
-          <MenuContent align="end">
-            {!readOnly && (
-              <>
-                <MenuItem
-                  icon={<Sparkles size={15} />}
-                  hint={marker("generate")}
-                  onSelect={onGenerate}
-                >
-                  Generate a drawing…
-                </MenuItem>
-                <MenuItem
-                  icon={<WandSparkles size={15} />}
-                  hint={marker("improve")}
-                  disabled={!hasSelection && aiTask !== "improve"}
-                  onSelect={onImprove}
-                >
-                  Improve selection…
-                </MenuItem>
-              </>
-            )}
-            {aiTask === "solve" ? (
-              <MenuItem
-                icon={<Calculator size={15} />}
-                hint={marker("solve")}
-                onSelect={onStopSolving}
-              >
-                Stop solving
-              </MenuItem>
-            ) : (
-              <MenuItem
-                icon={<Calculator size={15} />}
-                disabled={!!aiTask}
-                onSelect={onSolve}
-              >
-                Solve {hasSelection ? "selection" : "canvas"}
-                {aiTask && (
-                  <span className="block text-xs">
-                    Wait for the current one to finish
-                  </span>
-                )}
-              </MenuItem>
-            )}
-            <MenuItem icon={<KeyRound size={15} />} onSelect={onOwnKey}>
-              Your own AI key…
-            </MenuItem>
-          </MenuContent>
-        </Dropdown.Root>
+function ViewOnly() {
+  return (
+    <span className="shrink-0 border border-(--line) px-1.5 text-[11px] font-bold">
+      View only
+    </span>
+  );
+}
+
+function People({
+  people,
+  most,
+}: Pick<HeaderProps, "people"> & { most: number }) {
+  if (!people.length) return null;
+  const face =
+    "-ml-2 flex size-[30px] shrink-0 items-center justify-center rounded-full border-2 border-(--paper) bg-(--ink) text-[13px] font-bold text-(--paper)";
+  return (
+    <ul aria-label="Here now" className="flex shrink-0 pl-2">
+      {people.slice(0, most).map((person) => (
+        <li key={person.userId} title={person.name} className={face}>
+          {[...person.name][0]?.toUpperCase()}
+        </li>
+      ))}
+      {people.length > most && (
+        <li className={face}>+{people.length - most}</li>
+      )}
+    </ul>
+  );
+}
+
+function Share({ ready, shareOpen, onShare }: HeaderProps) {
+  return (
+    <button
+      type="button"
+      disabled={!ready}
+      aria-expanded={shareOpen}
+      onClick={onShare}
+      className="canvas-press h-10 w-[76px] shrink-0 bg-(--ink) text-sm font-bold text-(--paper) disabled:opacity-50"
+    >
+      Share
+    </button>
+  );
+}
+
+export function TopBar(props: HeaderProps & { menu: MenuActions }) {
+  const { title, readOnly, people } = props;
+  return (
+    <header className="pointer-events-none fixed inset-x-3.5 top-3.5 z-30 flex items-start justify-between gap-3 *:pointer-events-auto">
+      <div className="canvas-panel flex h-[46px] min-w-0 items-center gap-1.5 pr-3.5 pl-1">
+        <CanvasMenu {...props.menu} />
+        <h1 className="max-w-[min(360px,30vw)] truncate text-[15px] font-bold tracking-[-0.02em]">
+          {title}
+        </h1>
+        <Status {...props} icon />
+        {readOnly && <ViewOnly />}
       </div>
+      <div className="flex shrink-0 items-center gap-3.5 pt-0.5">
+        <People people={people} most={4} />
+        {!readOnly && <Share {...props} />}
+      </div>
+    </header>
+  );
+}
+
+export function PhoneHeader(props: HeaderProps & { onBack: () => void }) {
+  const { title, readOnly, people } = props;
+  return (
+    <header className="fixed inset-x-0 top-0 z-30 flex h-[61px] items-center gap-2 border-b-2 border-(--line) bg-(--paper) pr-2.5 pl-1.5 text-(--ink)">
+      <button
+        type="button"
+        aria-label="Back to all canvases"
+        onClick={props.onBack}
+        className="canvas-press flex size-11 shrink-0 items-center justify-center"
+      >
+        <ChevronLeft />
+      </button>
+      <div className="min-w-0 flex-1 leading-tight">
+        <h1 className="truncate text-[17px] font-bold tracking-[-0.03em]">
+          {title}
+        </h1>
+        <div className="flex items-center gap-1.5">
+          <Status {...props} />
+          {readOnly && <ViewOnly />}
+        </div>
+      </div>
+      <People people={people} most={3} />
+      {!readOnly && <Share {...props} />}
     </header>
   );
 }

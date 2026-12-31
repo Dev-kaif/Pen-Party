@@ -38,11 +38,10 @@
 /* Canvas workspace */
 @layer components {
   .canvas-panel {
-    border: 1px solid rgb(255 255 255 / 0.09);
-    background: #17171f;
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.4),
-      0 12px 32px -8px rgb(0 0 0 / 0.55);
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    font-family: var(--font-grotesk), system-ui, sans-serif;
   }
   /* Set --from to the corner or edge the panel opens from. */
   .canvas-pop {
@@ -56,34 +55,42 @@
     }
   }
   .canvas-press {
+    cursor: pointer;
     transition:
       transform 120ms cubic-bezier(0.23, 1, 0.32, 1),
       background-color 100ms ease,
       color 100ms ease;
   }
   .canvas-press:active:not(:disabled) {
-    transform: scale(0.95);
+    transform: scale(0.97);
   }
   .canvas-press:focus-visible,
   .canvas-field:focus-visible {
-    outline: 2px solid #818cf8;
+    outline: 3px solid var(--ink);
     outline-offset: 1px;
   }
   .canvas-field {
     width: 100%;
-    border: 1px solid rgb(255 255 255 / 0.1);
-    border-radius: 8px;
-    background: #0f0f15;
+    border: 2px solid var(--line);
+    background: transparent;
     padding: 6px 10px;
-    font-size: 13px;
-    color: #f4f4f7;
-    color-scheme: dark;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .canvas-field::placeholder {
+    color: var(--hint);
+  }
+  .canvas-field option {
+    background: var(--panel);
   }
   .canvas-range {
     width: 100%;
     height: 20px;
-    accent-color: #818cf8;
+    accent-color: var(--ink);
     cursor: pointer;
+  }
+  .canvas-hand {
+    font-family: var(--font-hand), cursive;
   }
   /* Draws the line around the rocket on the login page once. */
   .auth-draw {
@@ -108,6 +115,57 @@
     .auth-draw {
       animation: none;
     }
+  }
+}
+
+/* Colors of panels, menus and dialogs. The canvas picks by its background. */
+@layer base {
+  :root,
+  html body[data-canvas="light"] {
+    --paper: #ffffff;
+    --panel: #ffffff;
+    --ink: #111111;
+    --mark: #ffeb3b;
+    --on-mark: #111111;
+    --hint: #55554f;
+    --line: #111111;
+    --soft: #d6d6d1;
+    --danger: #b42318;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #111110;
+      --panel: #1e1e1c;
+      --ink: #f5f5f2;
+      --hint: #b4b4ae;
+      --line: #8a8a82;
+      --soft: #44443f;
+      --danger: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  html body[data-canvas="dark"] {
+    --paper: #111110;
+    --panel: #1e1e1c;
+    --ink: #f5f5f2;
+    --mark: #ffeb3b;
+    --on-mark: #111111;
+    --hint: #b4b4ae;
+    --line: #8a8a82;
+    --soft: #44443f;
+    --danger: #ff8a80;
+    color-scheme: dark;
+  }
+  body[data-canvas] {
+    font-family: var(--font-grotesk), system-ui, sans-serif;
+  }
+}
+
+/* A short window has no room for the map under the style options. */
+@media (min-width: 768px) and (max-height: 860px) {
+  body:has(aside[aria-label="Style"]) .canvas-map {
+    display: none;
   }
 }
 
@@ -473,5 +531,32 @@
     .dash-row[aria-current="true"]::before {
       transition: none;
     }
+  }
+}
+
+/* The canvas. */
+@layer components {
+  /* On dark, the AI choices are written in highlighter. */
+  body[data-canvas="dark"] .ai-item .ai-title {
+    color: var(--mark);
+  }
+  .ink-mark {
+    background: var(--mark);
+    color: var(--on-mark);
+    padding-inline: 0.18em;
+    clip-path: polygon(
+      0 6%,
+      34% 0,
+      70% 3%,
+      99% 0,
+      100% 38%,
+      99% 62%,
+      100% 95%,
+      62% 100%,
+      28% 96%,
+      0 100%,
+      1% 60%,
+      0 34%
+    );
   }
 }

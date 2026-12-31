@@ -71,7 +71,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="canvas-panel m-auto max-h-[85dvh] w-[min(600px,calc(100vw-2rem))] overflow-y-auto rounded-2xl p-0 text-zinc-100 backdrop:bg-black/50"
+      className="canvas-panel m-auto max-h-[85dvh] w-[min(600px,calc(100vw-2rem))] overflow-y-auto  p-0 text-(--ink) backdrop:bg-black/50"
     >
       <div className="p-5">
         <div className="mb-4 flex items-center justify-between">
@@ -80,7 +80,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             aria-label="Close"
-            className="canvas-press -mr-1.5 rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+            className="canvas-press -mr-1.5  p-1.5 text-(--hint) hover:bg-(--ink)/10 hover:text-(--ink)"
             onClick={onClose}
           >
             <X size={18} />
@@ -100,9 +100,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               {TOOLS.map(({ label, shortcut, Icon }) => (
                 <li
                   key={label}
-                  className="flex h-[52px] items-center gap-2.5 rounded-lg bg-white/[0.04] px-3 text-[13px] leading-tight text-zinc-200"
+                  className="flex h-[52px] items-center gap-2.5  bg-(--ink)/6 px-3 text-[13px] leading-tight text-(--ink)"
                 >
-                  <Icon size={16} className="shrink-0 text-zinc-400" />
+                  <Icon size={16} className="shrink-0 text-(--hint)" />
                   <span className="flex-1">{label}</span>
                   <Key>{shortcut}</Key>
                 </li>
@@ -113,13 +113,13 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               {rows.map(([label, ...keys]) => (
                 <div
                   key={label}
-                  className="flex h-[37px] break-inside-avoid items-center justify-between gap-4 border-b border-white/[0.06] text-[13px]"
+                  className="flex h-[37px] break-inside-avoid items-center justify-between gap-4 border-b border-(--soft) text-[13px]"
                 >
-                  <dt className="text-zinc-200">{label}</dt>
+                  <dt className="text-(--ink)">{label}</dt>
                   <dd className="flex shrink-0 items-center gap-1">
                     {keys.map((key) =>
                       /^[a-z]/.test(key) ? (
-                        <span key={key} className="text-xs text-zinc-400">
+                        <span key={key} className="text-xs text-(--hint)">
                           {key}
                         </span>
                       ) : (
