@@ -1,10 +1,53 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { createAuthClient } from "better-auth/react";
 import { BACKEND_URL } from "../Config";
+import type { AuthError } from "./fields";
 
 /** The session itself is in a cookie that scripts cannot read. */
 export const authClient = createAuthClient({ baseURL: BACKEND_URL });
+
+/** An answer of the client, where not reaching the server is an error too. */
+export async function settled<T>(
+  answer: Promise<{ data: T | null; error: AuthError | null }>,
+): Promise<{ data: T | null; error: AuthError | null }> {
+  return answer.catch(() => ({ data: null, error: { status: 0 } }));
+}
+
+/** A page of ours in full, for links that come from somewhere else. */
+export const ourAddress = (path: string) =>
+  new URL(path, window.location.origin).href;
+
+type AuthFeatures = { email: boolean; google: boolean };
+/** Expected until the server says otherwise, so that nothing jumps in. */
+const ALL_FEATURES: AuthFeatures = { email: true, google: true };
+let features = ALL_FEATURES;
+let asked = false;
+
+function watchFeatures(onChange: () => void) {
+  if (!asked) {
+    asked = true;
+    fetch(`${BACKEND_URL}/api/auth-features`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("No answer");
+        features = (await response.json()) as AuthFeatures;
+        onChange();
+      })
+      .catch(() => {
+        asked = false;
+      });
+  }
+  return () => {};
+}
+
+/** Which ways to log in and which emails the server is set up for. */
+export const useAuthFeatures = () =>
+  useSyncExternalStore(
+    watchFeatures,
+    () => features,
+    () => ALL_FEATURES,
+  );
 
 const sessionStore = authClient.$store.atoms.session!;
 

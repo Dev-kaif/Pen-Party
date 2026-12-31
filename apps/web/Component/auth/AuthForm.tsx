@@ -1,129 +1,79 @@
 "use client";
 
-import { useRef, useState, type ComponentProps, type FormEvent } from "react";
-import { LoaderCircle } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Fold } from "../Fold";
-import { authClient } from "./session";
+import type { SentEmail } from "./CheckEmail";
+import {
+  authLink,
+  AuthText,
+  AuthTitle,
+  explain,
+  FormProblem,
+  isEmail,
+  PASSWORD_MIN_LENGTH,
+  PasswordField,
+  SubmitButton,
+  TextField,
+  type AuthError,
+  type Field,
+  type Problem,
+} from "./fields";
+import { GoogleButton } from "./GoogleButton";
+import {
+  authClient,
+  ourAddress,
+  returnPath,
+  settled,
+  useAuthFeatures,
+} from "./session";
 
-const PASSWORD_MIN_LENGTH = 8;
-
-type Field = "name" | "email" | "password";
-type Problem = { field?: Field; message: string };
-
-/** Turns what the server says into something that helps. */
-function explain(error: {
-  code?: string;
-  status: number;
-  message?: string;
-}): Problem {
-  switch (error.code) {
-    case "INVALID_EMAIL_OR_PASSWORD":
-      return { field: "password", message: "Wrong email or password." };
-    case "USER_ALREADY_EXISTS":
-    case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
-      return {
-        field: "email",
-        message: "This email already has an account. Log in instead.",
-      };
-    case "INVALID_EMAIL":
-      return { field: "email", message: "Enter a valid email address." };
-    case "INVALID_NAME":
-      return { field: "name", message: `${error.message}.` };
-  }
-  if (error.status === 429)
-    return { message: "Too many attempts. Wait a minute and try again." };
-  return { message: "Something went wrong. Try again." };
-}
-
-/** The last value there was, so that a text can still be read as it leaves. */
-function useLast<T>(value: T | undefined) {
-  const [last, setLast] = useState(value);
-  if (value !== undefined && value !== last) setLast(value);
-  return value ?? last;
-}
-
-function TextField({
-  label,
-  problem,
-  children,
-  ...props
-}: ComponentProps<"input"> & {
-  id: Field;
-  label: string;
-  problem: Problem | null;
-}) {
-  const failed = problem?.field === props.id;
-  const message = useLast(failed ? problem.message : undefined);
-  return (
-    <div>
-      <label
-        htmlFor={props.id}
-        className="mb-[9px] block text-[17px] leading-5 font-bold"
-      >
-        {label}
-      </label>
-      <div className="auth-input relative">
-        <input
-          name={props.id}
-          required
-          aria-invalid={failed}
-          aria-describedby={failed ? `${props.id}-note` : undefined}
-          className="auth-field"
-          {...props}
-        />
-        {children}
-      </div>
-      <Fold open={failed}>
-        <p
-          id={`${props.id}-note`}
-          role="alert"
-          className="pt-2 text-[15px] font-medium text-(--error)"
-        >
-          {message}
-        </p>
-      </Fold>
-    </div>
-  );
+/** Why Google sent someone back. */
+function googleProblem(error: string | null): Problem | null {
+  if (!error || error === "access_denied") return null;
+  return {
+    message:
+      error === "account_not_linked"
+        ? "This email signed up with a password, but was never confirmed. Choose “Forgot your password?” to make the account yours."
+        : "Logging in with Google did not work. Try again.",
+  };
 }
 
 export function AuthForm({
   mode,
-  joining,
+  next,
+  googleError,
   onSwitch,
+  onSent,
 }: {
   mode: "login" | "signup";
-  /** Whether an invite link brought them here. */
-  joining: boolean;
+  /** The page that asked for an account. */
+  next: string | null;
+  googleError: string | null;
   onSwitch: () => void;
+  /** The email has to be confirmed before anything else. */
+  onSent: (sent: SentEmail) => void;
 }) {
   const isLogin = mode === "login";
+  const features = useAuthFeatures();
   const form = useRef<HTMLFormElement>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-
-  const general = problem && !problem.field ? problem.message : undefined;
-  const generalMessage = useLast(general);
-  const submitLabel = isLogin
-    ? busy
-      ? "Logging in…"
-      : "Log in"
-    : busy
-      ? "Creating your account…"
-      : "Create account";
+  const [busy, setBusy] = useState<"form" | "google" | null>(null);
+  const [problem, setProblem] = useState(() => googleProblem(googleError));
 
   // The email stays when changing between the two. Errors and passwords do not.
   const [shownMode, setShownMode] = useState(mode);
   if (shownMode !== mode) {
     setShownMode(mode);
     setProblem(null);
-    setShowPassword(false);
   }
 
-  const fail = (next: Problem) => {
-    setProblem(next);
-    if (next.field)
-      form.current?.querySelector<HTMLInputElement>(`#${next.field}`)?.focus();
+  const fail = (reason: Problem) => {
+    setBusy(null);
+    setProblem(reason);
+    if (reason.field)
+      form.current
+        ?.querySelector<HTMLInputElement>(`#${reason.field}`)
+        ?.focus();
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -136,7 +86,7 @@ export function AuthForm({
     const password = text("password");
     if (!isLogin && !name)
       return fail({ field: "name", message: "Enter your name." });
-    if (!/^\S+@\S+\.\S+$/.test(email))
+    if (!isEmail(email))
       return fail({ field: "email", message: "Enter a valid email address." });
     if (!password)
       return fail({ field: "password", message: "Enter your password." });
@@ -145,35 +95,52 @@ export function AuthForm({
         field: "password",
         message: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
       });
-    setBusy(true);
+    setBusy("form");
     setProblem(null);
-    // A new account is logged in right away. The page then moves on by itself.
-    const { error } = await (
-      isLogin
-        ? authClient.signIn.email({ email, password })
-        : authClient.signUp.email({ name, email, password })
-    ).catch(() => ({ error: { status: 0, code: undefined } }));
-    if (!error) return;
-    setBusy(false);
-    fail(
-      error.status
-        ? explain(error)
-        : { message: "Pen Party could not be reached. Try again." },
+    const callbackURL = ourAddress(returnPath(next));
+    if (isLogin) {
+      const { error } = await settled(
+        authClient.signIn.email({ email, password }),
+      );
+      // The page moves on by itself once there is a session.
+      if (!error) return;
+      if (error.code !== "EMAIL_NOT_VERIFIED") return fail(explain(error));
+      const sent = await settled(
+        authClient.sendVerificationEmail({ email, callbackURL }),
+      );
+      return onSent({ email, error: sent.error });
+    }
+    const { data, error } = await settled(
+      authClient.signUp.email({ name, email, password, callbackURL }),
     );
+    if (error) return fail(explain(error));
+    if (!data?.token) onSent({ email });
+  };
+
+  const withGoogle = async () => {
+    setBusy("google");
+    setProblem(null);
+    const back = new URLSearchParams({ login: "true" });
+    if (next) back.set("next", next);
+    // Leaves for Google when it works.
+    const { error } = await settled(
+      authClient.signIn.social({
+        provider: "google",
+        callbackURL: ourAddress(returnPath(next)),
+        errorCallbackURL: ourAddress(`/auth?${back}`),
+      }),
+    );
+    if (error) fail(explain(error as AuthError));
   };
 
   return (
-    <div className="border-3 border-(--ink) bg-(--paper) px-[22px] pt-6 pb-[26px] md:px-9 md:pt-8 md:pb-[29px]">
-      <h1 className="text-[clamp(32px,calc((100vw-90px)/6.62),61px)] leading-none font-bold tracking-[-0.062em] whitespace-nowrap">
-        <span key={mode} className="auth-swap">
-          {isLogin ? "Welcome back" : "Pick up a pen"}
-        </span>
-      </h1>
-      {joining && (
-        <p className="mt-4 text-[17px] leading-6">
+    <>
+      <AuthTitle>{isLogin ? "Welcome back" : "Pick up a pen"}</AuthTitle>
+      {next?.startsWith("/join/") && (
+        <AuthText>
           Someone invited you to a canvas. {isLogin ? "Log in" : "Sign up"} to
           join it.
-        </p>
+        </AuthText>
       )}
       <form
         ref={form}
@@ -203,65 +170,51 @@ export function AuthForm({
           autoComplete="email"
           autoCapitalize="none"
           spellCheck={false}
+          maxLength={254}
           problem={problem}
         />
-        <TextField
+        <PasswordField
           key={mode}
-          id="password"
           label="Password"
-          type={showPassword ? "text" : "password"}
-          placeholder={
-            isLogin ? undefined : `${PASSWORD_MIN_LENGTH} characters or more`
-          }
-          autoComplete={isLogin ? "current-password" : "new-password"}
-          maxLength={128}
+          isNew={!isLogin}
           problem={problem}
-          style={{ paddingRight: 80 }}
-        >
+        />
+        <FormProblem problem={problem} />
+        <SubmitButton busy={busy === "form"}>
+          {isLogin
+            ? busy === "form"
+              ? "Logging in…"
+              : "Log in"
+            : busy === "form"
+              ? "Creating your account…"
+              : "Create account"}
+        </SubmitButton>
+      </form>
+      {features.google && (
+        <div className="mt-3">
+          <GoogleButton busy={!!busy} onClick={withGoogle} />
+        </div>
+      )}
+      <div className="mt-[22px] flex flex-col gap-2.5 text-[17px] leading-6">
+        {isLogin && features.email && (
+          <p>
+            <Link href="/auth/forgot" className={authLink}>
+              Forgot your password?
+            </Link>
+          </p>
+        )}
+        <p>
+          {isLogin ? "New here?" : "Already have an account?"}{" "}
           <button
             type="button"
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute inset-y-[3px] right-[3px] auth-press cursor-pointer px-3 text-[17px] font-bold"
-            onClick={() => setShowPassword((shown) => !shown)}
+            disabled={!!busy}
+            onClick={onSwitch}
+            className={authLink}
           >
-            {showPassword ? "Hide" : "Show"}
+            {isLogin ? "Create an account" : "Log in"}
           </button>
-        </TextField>
-        <Fold open={!!general} className="-mb-5">
-          <p
-            role="alert"
-            className="mb-5 border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
-          >
-            {generalMessage}
-          </p>
-        </Fold>
-        <button
-          type="submit"
-          disabled={busy}
-          className="landing-button -mt-0.5 h-[62px]! cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
-        >
-          {busy && (
-            <LoaderCircle
-              size={20}
-              className="animate-spin [animation-duration:600ms]"
-            />
-          )}
-          <span key={submitLabel} className="auth-swap">
-            {submitLabel}
-          </span>
-        </button>
-      </form>
-      <p className="mt-[22px] text-[17px] leading-6">
-        {isLogin ? "New here?" : "Already have an account?"}{" "}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onSwitch}
-          className="auth-switch cursor-pointer px-1 -mx-1 font-bold underline decoration-2 underline-offset-[5px]"
-        >
-          {isLogin ? "Create an account" : "Log in"}
-        </button>
-      </p>
-    </div>
+        </p>
+      </div>
+    </>
   );
 }
