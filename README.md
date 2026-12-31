@@ -35,8 +35,8 @@ You need [Node.js](https://nodejs.org) 26 or newer, [pnpm](https://pnpm.io/insta
 **1. Get the code**
 
 ```bash
-git clone https://github.com/Dev-kaif/SketchWiz-Ai.git
-cd SketchWiz-Ai
+git clone https://github.com/Dev-kaif/Pen-Party.git
+cd Pen-Party
 pnpm install
 ```
 

@@ -4,7 +4,7 @@ import { order } from "./order";
 import { Reveal } from "./Reveal";
 import { StartButton } from "./StartButton";
 
-const REPO_URL = "https://github.com/Dev-kaif/SketchWiz-Ai";
+const REPO_URL = "https://github.com/Dev-kaif/Pen-Party";
 const AUTHOR_URL = "https://www.devkaif.com/";
 
 export function Footer() {
