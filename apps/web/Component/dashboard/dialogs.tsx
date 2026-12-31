@@ -18,9 +18,9 @@ import {
 import { inviteQuery } from "../rooms/queries";
 import { isRefusal } from "../QueryProvider";
 
-type SheetProps = { open: boolean; onClose: () => void };
+export type SheetProps = { open: boolean; onClose: () => void };
 
-function Sheet({
+export function Sheet({
   open,
   title,
   onClose,

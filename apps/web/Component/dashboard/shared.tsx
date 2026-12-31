@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RoomEntry } from "../rooms/api";
@@ -39,8 +40,16 @@ export function SharedTag() {
   );
 }
 
-export function Account({ board }: { board: Dashboard }) {
-  const { user } = board;
+/** The person's own menu. It links to where they are not. */
+export function AccountMenu({
+  user,
+  link,
+  onLogOut,
+}: {
+  user: { name: string; email: string } | null | undefined;
+  link: { href: string; label: string };
+  onLogOut: () => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -54,11 +63,22 @@ export function Account({ board }: { board: Dashboard }) {
           <p className="truncate font-bold">{user?.name}</p>
           <p className="truncate text-sm text-(--hint)">{user?.email}</p>
         </DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => void board.logOut()}>
-          Log out
+        <DropdownMenuItem asChild>
+          <Link href={link.href}>{link.label}</Link>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onLogOut}>Log out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+export function Account({ board }: { board: Dashboard }) {
+  return (
+    <AccountMenu
+      user={board.user}
+      link={{ href: "/account", label: "Your profile" }}
+      onLogOut={() => void board.logOut()}
+    />
   );
 }
 
@@ -181,13 +201,7 @@ export function ListNote({ board }: { board: Dashboard }) {
         ))}
       </div>
     );
-  const note = !board.rooms
-    ? null
-    : board.shown.length
-      ? null
-      : board.rooms.length
-        ? "No canvas matches."
-        : "No canvases yet. Start one, or join with a code.";
+  const note = board.rooms && !board.shown.length && "No canvas matches.";
   if (board.failed && !board.rooms)
     return (
       <div className="px-5 py-10 md:px-12">

@@ -104,7 +104,7 @@ export async function signOut() {
   return true;
 }
 
-const PROTECTED = /^\/(Dashboard|canvas|join)(\/|$)/;
+const PROTECTED = /^\/(Dashboard|account|canvas|join)(\/|$)/;
 
 export function isProtected(path: string) {
   return PROTECTED.test(path);
