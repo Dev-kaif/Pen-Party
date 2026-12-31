@@ -600,33 +600,11 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("join_room"),
     roomId,
   }),
-  z.object({
-    type: z.literal("leave_room"),
-    roomId,
-  }),
   chatSend,
   chatReply,
   chatResult,
   chatTyping,
   chatRead,
-  z.object({
-    type: z.literal("canvas:create"),
-    roomId,
-    operationId,
-    element: canvasElement,
-  }),
-  z.object({
-    type: z.literal("canvas:update"),
-    roomId,
-    operationId,
-    element: canvasElement,
-  }),
-  z.object({
-    type: z.literal("canvas:delete"),
-    roomId,
-    operationId,
-    elementId: z.string().min(1).max(512),
-  }),
   z.object({
     type: z.literal("canvas:batch"),
     roomId,

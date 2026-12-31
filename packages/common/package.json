@@ -1,8 +1,6 @@
 {
   "name": "@repo/common",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
   "type": "module",
   "scripts": {
     "build": "tsc -b"
@@ -15,8 +13,6 @@
     "./chat": "./dist/chat.js",
     "./mutations": "./dist/mutations.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "zod": "^4.6.7"

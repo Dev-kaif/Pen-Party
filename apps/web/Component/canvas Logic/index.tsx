@@ -1056,9 +1056,7 @@ export default async function initDraw(
       requestSync();
       return;
     }
-    const kind = String(operation.kind ?? operation.type)
-      .replace("canvas:", "")
-      .replace("_element", "");
+    const kind = String(operation.kind).replace("_element", "");
     const { payload } = operation;
     const element = operation.element ?? payload?.element ?? payload;
     const id: unknown = operation.elementId ?? element?.id;
@@ -1070,11 +1068,7 @@ export default async function initDraw(
     }
     unconfirmed.delete(operation.operationId);
     revision = next;
-    if (kind === "clear") {
-      const ids = [...confirmed.keys()];
-      confirmed.clear();
-      refresh(ids);
-    } else if (typeof id === "string") {
+    if (typeof id === "string") {
       if (kind === "delete") confirmed.delete(id);
       else confirmed.set(id, element);
       refresh([id]);
@@ -1150,11 +1144,6 @@ export default async function initDraw(
       case "canvas:batch":
         if (Array.isArray(data.operations))
           data.operations.forEach(applyOperation);
-        return;
-      case "canvas:create":
-      case "canvas:update":
-      case "canvas:delete":
-        applyOperation(data);
         return;
       case "canvas:preview":
         showRemotePreview(Number(data.userId), data.preview);

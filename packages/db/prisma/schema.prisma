@@ -28,7 +28,6 @@ model User {
   room          Room[]
   chatMessages  ChatMessage[]
   memberships   RoomMember[]
-  assets        Asset[]
   operations    CanvasOperation[]
   aiUsage       AiUsage[]
 }
@@ -144,7 +143,6 @@ model ChatMessage {
   @@index([roomId, id])
 }
 
-/// Drawings from before canvas operations existed. Not messages.
 enum RoomRole {
   OWNER
   EDITOR
@@ -175,7 +173,6 @@ model Canvas {
   room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   elements   CanvasElement[]
   operations CanvasOperation[]
-  snapshots  CanvasSnapshot[]
 }
 
 model CanvasElement {
@@ -204,28 +201,4 @@ model CanvasOperation {
 
   @@index([canvasId, createdAt])
   @@unique([canvasId, revision])
-}
-
-model CanvasSnapshot {
-  id        Int      @id @default(autoincrement())
-  canvasId  Int
-  revision  BigInt
-  state     Json     @db.JsonB
-  createdAt DateTime @default(now())
-  canvas    Canvas   @relation(fields: [canvasId], references: [id], onDelete: Cascade)
-
-  @@unique([canvasId, revision])
-}
-
-model Asset {
-  id          String   @id @default(cuid())
-  ownerId     Int
-  storageKey  String   @unique
-  contentType String
-  sizeBytes   BigInt
-  checksum    String?
-  createdAt   DateTime @default(now())
-  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-
-  @@index([ownerId, createdAt])
 }

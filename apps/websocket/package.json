@@ -1,7 +1,6 @@
 {
   "name": "websocket",
   "version": "1.0.0",
-  "main": "index.js",
   "type": "module",
   "scripts": {
     "build": "tsc -b",
@@ -22,9 +21,7 @@
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2"
   },
-  "author": "",
   "license": "ISC",
-  "description": "",
   "engines": {
     "node": ">=26"
   }

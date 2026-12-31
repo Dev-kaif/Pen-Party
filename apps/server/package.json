@@ -1,7 +1,6 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "main": "index.js",
   "type": "module",
   "scripts": {
     "build": "tsc -b",
@@ -25,10 +24,8 @@
     "multer": "2.5.0",
     "zod": "^4.6.7"
   },
-  "author": "",
   "devDependencies": {},
   "license": "ISC",
-  "description": "",
   "engines": {
     "node": ">=26"
   }

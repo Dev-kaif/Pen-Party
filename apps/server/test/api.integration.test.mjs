@@ -159,54 +159,6 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   const { room: detailed } = await details.json();
   assert.equal(detailed.role, "OWNER");
   assert.equal("invites" in detailed, false);
-  const canvas = await client.canvas.findUnique({ where: { roomId } });
-  await client.canvasElement.create({
-    data: {
-      id: `${canvas.id}:clear-shape`,
-      canvasId: canvas.id,
-      revision: 1n,
-      properties: { id: "clear-shape", type: "text" },
-    },
-  });
-  await client.canvasOperation.create({
-    data: {
-      operationId: `clear-${Date.now()}`,
-      canvasId: canvas.id,
-      revision: 1n,
-      actorId: userId,
-      kind: "upsert_element",
-      payload: { id: "clear-shape" },
-    },
-  });
-  await client.canvas.update({
-    where: { id: canvas.id },
-    data: { revision: 1n },
-  });
-  await client.canvasSnapshot.create({
-    data: { canvasId: canvas.id, revision: 1n, state: { shapes: [] } },
-  });
-  const cleared = await fetch(`${baseUrl}/api/room/delete/content/${roomId}`, {
-    method: "DELETE",
-    headers,
-  });
-  assert.equal(cleared.status, 200);
-  assert.equal(
-    await client.canvasElement.count({ where: { canvasId: canvas.id } }),
-    0,
-  );
-  // The history stays, with the clearing as its latest entry.
-  const operations = await client.canvasOperation.findMany({
-    where: { canvasId: canvas.id },
-    orderBy: { revision: "asc" },
-  });
-  assert.deepEqual(
-    operations.map(({ kind }) => kind),
-    ["upsert_element", "clear"],
-  );
-  assert.equal(
-    await client.canvasSnapshot.count({ where: { canvasId: canvas.id } }),
-    0,
-  );
   const unauthorized = await fetch(`${baseUrl}/api/rooms`);
   assert.equal(unauthorized.status, 401);
 
@@ -216,11 +168,6 @@ test("signup, signin, protected room APIs and content clearing retain API contra
     headers: outsiderHeaders,
   });
   assert.equal(deniedRoom.status, 404);
-  const deniedClear = await fetch(
-    `${baseUrl}/api/room/delete/content/${roomId}`,
-    { method: "DELETE", headers: outsiderHeaders },
-  );
-  assert.equal(deniedClear.status, 404);
   const deniedDelete = await fetch(`${baseUrl}/api/room/delete/${roomId}`, {
     method: "DELETE",
     headers: outsiderHeaders,
@@ -230,11 +177,11 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   await client.roomMember.create({
     data: { roomId, userId: outsider.id, role: "VIEWER" },
   });
-  const viewerClear = await fetch(
-    `${baseUrl}/api/room/delete/content/${roomId}`,
-    { method: "DELETE", headers: outsiderHeaders },
-  );
-  assert.equal(viewerClear.status, 403);
+  const viewerDelete = await fetch(`${baseUrl}/api/room/delete/${roomId}`, {
+    method: "DELETE",
+    headers: outsiderHeaders,
+  });
+  assert.equal(viewerDelete.status, 403);
   const allowedRoom = await fetch(`${baseUrl}/api/room/${roomId}/details`, {
     headers: outsiderHeaders,
   });
@@ -530,12 +477,6 @@ test("chat history comes in pages, for members only, with an unread count", asyn
     await write(3, 120);
     assert.equal((await page(late)).unread, 3);
 
-    // Clearing the drawing keeps the conversation.
-    await fetch(`${baseUrl}/api/room/delete/content/${room.id}`, {
-      method: "DELETE",
-      headers: { cookie: owner.cookie, origin: ORIGIN },
-    });
-    assert.equal((await page(owner)).messages.at(-1).text, "message 122");
     await fetch(`${baseUrl}/api/room/delete/${room.id}`, {
       method: "DELETE",
       headers: { cookie: owner.cookie, origin: ORIGIN },

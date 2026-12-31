@@ -79,6 +79,9 @@ after(async () => {
   await client.$disconnect();
 });
 
+const saveMessage = (roomId, operation) =>
+  JSON.stringify({ type: "canvas:batch", roomId, operations: [operation] });
+
 test("auth, room isolation, safe parsing and serialized concurrent drawing writes", async () => {
   const token = user.cookie;
   const [sender, sameRoom, otherRoom] = await Promise.all([
@@ -93,9 +96,8 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
 
   const broadcast = nextMessage(sameRoom);
   sender.send(
-    JSON.stringify({
-      type: "canvas:create",
-      roomId: rooms[0].id,
+    saveMessage(rooms[0].id, {
+      kind: "create",
       operationId: `draw-${rooms[0].id}-first`,
       element: { id: "shape-shared", type: "line", x1: 0, y1: 0, x2: 3, y2: 4 },
     }),
@@ -129,9 +131,8 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   });
   for (let i = 0; i < concurrentCount; i++) {
     sender.send(
-      JSON.stringify({
-        type: "canvas:update",
-        roomId: rooms[0].id,
+      saveMessage(rooms[0].id, {
+        kind: "update",
         operationId: `draw-${rooms[0].id}-${i}`,
         element: {
           id: "shape-shared",
@@ -167,9 +168,8 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   socket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
   await new Promise((resolve) => setTimeout(resolve, 40));
   socket.send(
-    JSON.stringify({
-      type: "canvas:update",
-      roomId: rooms[0].id,
+    saveMessage(rooms[0].id, {
+      kind: "update",
       operationId: `draw-${rooms[0].id}-nonmember`,
       element: {
         id: "unauthorized-shape",
@@ -193,9 +193,8 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   socket.send(JSON.stringify({ type: "join_room", roomId: rooms[0].id }));
   await new Promise((resolve) => setTimeout(resolve, 40));
   socket.send(
-    JSON.stringify({
-      type: "canvas:update",
-      roomId: rooms[0].id,
+    saveMessage(rooms[0].id, {
+      kind: "update",
       operationId: `draw-${rooms[0].id}-viewer`,
       element: { id: "viewer-shape", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
     }),
@@ -213,9 +212,8 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   await new Promise((resolve) => setTimeout(resolve, 40));
   const noRevokedMemberLeak = nextMessage(socket, 150);
   ownerSocket.send(
-    JSON.stringify({
-      type: "canvas:update",
-      roomId: rooms[0].id,
+    saveMessage(rooms[0].id, {
+      kind: "update",
       operationId: `draw-${rooms[0].id}-removed`,
       element: {
         id: "private-after-removal",
@@ -314,9 +312,8 @@ test("a flood of cursor updates does not disconnect or block edits", async () =>
       }),
     );
   socket.send(
-    JSON.stringify({
-      type: "canvas:create",
-      roomId,
+    saveMessage(roomId, {
+      kind: "create",
       operationId: `flood-${Date.now()}`,
       element: { id: "after-flood", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
     }),

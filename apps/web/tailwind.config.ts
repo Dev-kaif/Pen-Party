@@ -1,12 +1,7 @@
-// tailwind.config.ts
 import animate from "tailwindcss-animate";
 
 const config = {
-  content: [
-    "./app/**/*.tsx",
-    "./Component/**/*.tsx",
-    "../../packages/ui/src/**/*.{js,jsx,ts,tsx}",
-  ],
+  content: ["./app/**/*.tsx", "./Component/**/*.tsx"],
   plugins: [animate],
   theme: {
     extend: {

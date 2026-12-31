@@ -1,7 +1,6 @@
 {
   "name": "@repo/db",
   "version": "1.0.0",
-  "description": "",
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
@@ -27,7 +26,5 @@
     "./canvas": "./dist/canvas.js",
     "./chat": "./dist/chat.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC"
 }

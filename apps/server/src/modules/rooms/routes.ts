@@ -1,5 +1,4 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   client,
@@ -339,40 +338,6 @@ router.get("/room/:roomId/canvas", async (req, res, next) => {
     if (!canvas)
       throw new AppError(404, "Canvas not found", "CANVAS_NOT_FOUND");
     res.json(canvas);
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.delete("/room/delete/content/:roomId", async (req, res, next) => {
-  try {
-    const roomId = roomIdFrom(req.params.roomId);
-    await requireRole(roomId, req.user!.id, ["OWNER"]);
-    await client.$transaction(async (tx) => {
-      const [canvas] = await tx.$queryRaw<Array<{ id: number }>>`
-        SELECT "id" FROM "Canvas" WHERE "roomId" = ${roomId} FOR UPDATE
-      `;
-      if (canvas) {
-        await tx.canvasElement.deleteMany({ where: { canvasId: canvas.id } });
-        await tx.canvasSnapshot.deleteMany({ where: { canvasId: canvas.id } });
-        const updated = await tx.canvas.update({
-          where: { id: canvas.id },
-          data: { revision: { increment: 1 } },
-          select: { revision: true },
-        });
-        await tx.canvasOperation.create({
-          data: {
-            operationId: `clear-${randomUUID()}`,
-            canvasId: canvas.id,
-            revision: updated.revision,
-            actorId: req.user!.id,
-            kind: "clear",
-            payload: {},
-          },
-        });
-      }
-    });
-    res.json({ message: "Content deleted successfully." });
   } catch (error) {
     next(error);
   }

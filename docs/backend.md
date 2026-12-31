@@ -124,15 +124,6 @@ Deletes the room with its canvas and chat. Only an owner can delete it.
 - `401`: not logged in, or the session has ended.
 - `403` or `404`: caller is not the room owner or not a member.
 
-### `DELETE /api/room/delete/content/:roomId` (protected)
-
-Deletes the elements and snapshots of the canvas and records the clearing as an operation. The room and its chat stay. Only an owner can clear it.
-
-- `200`: `{ "message": "Content deleted successfully." }`
-- `500`: deletion or database error.
-- `401`: not logged in, or the session has ended.
-- `403` or `404`: caller is not the room owner or not a member.
-
 ### `POST /api/analyze/ai` (protected multipart image upload)
 
 Accepts `multipart/form-data` with `roomId` and an `image` file (PNG, JPEG or WebP, maximum 10 MiB), a typed `question`, or both. Returns `{ "problems": [{ "problem", "steps", "answer", "box" }] }` in reading order. `answer` is `null` for a problem that could not be read, and the list is empty when none could. `box` is where the problem is in the picture, from 0 to 1. Output that does not have this form is asked for once more and never passed on. Solving a drawing needs a vision-capable model.
@@ -172,7 +163,6 @@ Client message types:
 | Type          | Required fields                                                                    | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `join_room`   | `roomId` number                                                                    | Adds this connection to the in-memory room only after database membership is confirmed.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `leave_room`  | `roomId` number                                                                    | Removes this connection from that room.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `chat:send`   | `roomId`, `clientId` (UUID), `text` (1–1000 characters), optional `at` and `about` | Saves a chat message and broadcasts `chat:message` to everyone in the room, including the sender. The same `clientId` is only saved once, so a retry is safe. `at` (canvas coordinates) also shows it beside the sender's cursor. `about` is the id of a solution the message asks the AI about. Limited to 10 messages per 10 seconds. A message that cannot be saved is answered with `chat:rejected` (`rate`, `forbidden` or `not_in_room`). Viewers can chat, but not send `/draw`, `/improve` or `/solve`. |
 | `chat:reply`  | `roomId`, `id`, `reply`                                                            | Saves what the AI answered to the sender's own `/solve` or question as a message from the AI, once per message, and broadcasts it as `chat:message`. `reply` is `{ kind: "solution", problems }`, `{ kind: "text", text }` or `{ kind: "drawing", title, elements, before }`. Not for viewers.                                                                                                                                                                                                                  |
 | `chat:result` | `roomId`, `id`, `elementIds`                                                       | Links the sender's own command to the elements it added, and broadcasts that.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -241,24 +231,20 @@ erDiagram
   Room ||--o| Canvas : has
   Canvas ||--o{ CanvasElement : contains
   Canvas ||--o{ CanvasOperation : records
-  Canvas ||--o{ CanvasSnapshot : snapshots
-  User ||--o{ Asset : owns
   Room ||--o{ ChatMessage : discusses
 ```
 
 - `Room.adminId` remains the existing owner identifier, preserving existing room ownership and IDs. `RoomMember` adds unique per-room membership and owner/editor/viewer roles; existing owners are inserted as `OWNER` by the additive migration. Newly created rooms create their owner membership and empty canvas in the same database write.
 - `Canvas` is the current canvas record for a room and carries the latest monotonically increasing revision.
-- `CanvasElement` is the materialized current state. `CanvasOperation` stores durable, ordered changes with client operation IDs; both are updated in one transaction. `CanvasSnapshot` remains available for future compaction, but snapshots and operation pruning are not implemented.
+- `CanvasElement` is the materialized current state. `CanvasOperation` stores durable, ordered changes with client operation IDs; both are updated in one transaction.
 - Clients use `GET /api/room/:roomId/canvas` for current state and can request missed operations with `afterRevision`.
-- WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. An update names the properties it changes in `changed`, and only those are replaced, so two people can change different things about one element; an update of a deleted element does nothing. The rule is `applyMutation` in `packages/common/src/mutations.ts`, shared with the web app, which shows the last known state of the server with its own unconfirmed changes on top. A batch has at most 100 operations and is saved as a whole; larger edits are sent as several batches. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left.
+- WebSocket clients send every change in a `canvas:batch`. The server commits it before acknowledging or broadcasting it. An update names the properties it changes in `changed`, and only those are replaced, so two people can change different things about one element; an update of a deleted element does nothing. The rule is `applyMutation` in `packages/common/src/mutations.ts`, shared with the web app, which shows the last known state of the server with its own unconfirmed changes on top. A batch has at most 100 operations and is saved as a whole; larger edits are sent as several batches. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left.
 - Inline image data sent by the existing AI flow is still carried in element JSONB and operation payloads. This can make rows and messages large; moving image bytes to object storage is a follow-up.
 - `ChatMessage` holds the conversation of a room, with the replies of the AI.
 
 ### Persistence and synchronization strategy
 
 `CanvasElement` is authoritative for current state and `CanvasOperation` is the ordered recovery log. There is no automatic operation compaction yet, so the operation log grows with persistent edits.
-
-Snapshots, compaction, incremental reconnect, and authoritative operation replay are intentionally deferred until the canvas protocol has stable operation IDs and explicit update/delete semantics. This avoids claiming recovery guarantees the existing protocol cannot provide.
 
 ### Migrations
 
@@ -270,7 +256,7 @@ The `drop_legacy_chat` migration removes the `Chat` table, in which drawings wer
 
 - Room listing goes through memberships, which use a unique `(roomId,userId)` constraint and `(userId,roomId)` index.
 - Join codes have a unique index. The chat history is read in pages of 50 messages.
-- Canvas state has a unique room key; element, operation, and snapshot access are indexed by canvas and revision/time. Operation IDs are unique for duplicate prevention.
+- Canvas state has a unique room key; element and operation access are indexed by canvas and revision/time. Operation IDs are unique for duplicate prevention.
 - Image uploads are held in memory and limited to 10 MiB. AI requests are synchronous from the HTTP caller's perspective and can consume substantial memory/latency. Large-scale jobs/queues are not introduced.
 - WebSocket connection membership uses room-indexed sets. Each drawing event performs one indexed membership query for the sender and current recipients, down from separate sender and fan-out queries. The fan-out query is not repeated per recipient. This still adds one database membership query to each event; no performance gain is claimed or measured here.
 - HTTP AI limits and WebSocket message limits use bounded in-memory fixed-window counters. They protect one service process; replicas have independent counters.
@@ -278,7 +264,7 @@ The `drop_legacy_chat` migration removes the `Chat` table, in which drawings wer
 ### Security
 
 - HTTP and WebSocket services check the same Better Auth session. Logging out ends it for both.
-- HTTP room reads, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
+- HTTP room reads, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
 - WebSocket joins verify a room membership. People who are removed while connected are taken out at the next event in the room, or within 10 seconds, and the others see them leave. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.

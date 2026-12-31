@@ -18,7 +18,7 @@ import {
   type CanvasMutation,
 } from "@repo/db/canvas";
 import type { Connection, RoomMembership } from "./rooms.js";
-import { announceLeave, broadcast, denyAccess } from "./broadcast.js";
+import { broadcast, denyAccess } from "./broadcast.js";
 import type { RawData } from "ws";
 
 type RawQueryTransaction = {
@@ -311,12 +311,6 @@ export async function handleMessage(
     await announceJoin(connection, memberships, message.roomId);
     return;
   }
-  if (message.type === "leave_room") {
-    if (!connection.rooms.has(message.roomId)) return;
-    memberships.leave(connection, message.roomId);
-    announceLeave(connection, memberships, message.roomId);
-    return;
-  }
   if (!connection.rooms.has(message.roomId)) {
     if (message.type === "chat:send")
       rejectChat(connection, message, "not_in_room");
@@ -328,17 +322,6 @@ export async function handleMessage(
         operationIds: message.operations.map(({ operationId }) => ({
           operationId,
         })),
-      });
-    else if (
-      message.type === "canvas:create" ||
-      message.type === "canvas:update" ||
-      message.type === "canvas:delete"
-    )
-      send(connection.socket, {
-        type: "canvas:ack",
-        roomId: message.roomId,
-        error: "room_access_denied",
-        operationIds: [{ operationId: message.operationId }],
       });
     return;
   }
@@ -459,27 +442,7 @@ export async function handleMessage(
     return;
   }
 
-  let mutations: CanvasMutation[];
-  if (message.type === "canvas:create" || message.type === "canvas:update") {
-    mutations = [
-      {
-        kind: message.type === "canvas:create" ? "create" : "update",
-        operationId: message.operationId,
-        element: message.element as { id: string; type: string },
-      },
-    ];
-  } else if (message.type === "canvas:delete") {
-    mutations = [
-      {
-        kind: "delete",
-        operationId: message.operationId,
-        elementId: message.elementId,
-      },
-    ];
-  } else {
-    mutations = message.operations as CanvasMutation[];
-  }
-
+  const mutations = message.operations as CanvasMutation[];
   const refuse = (error: string) =>
     send(connection.socket, {
       type: "canvas:ack",
@@ -492,9 +455,8 @@ export async function handleMessage(
     userId: connection.userId,
     activeUserIds,
     mutations,
-    requireOwner: message.type === "canvas:batch" && message.clear === true,
-    expectedRevision:
-      message.type === "canvas:batch" ? message.expectedRevision : undefined,
+    requireOwner: message.clear === true,
+    expectedRevision: message.expectedRevision,
   }).catch((error) => {
     if (isUnstorable(error)) return null;
     throw error;
@@ -515,40 +477,18 @@ export async function handleMessage(
     revision: persisted.revision,
   });
   if (persisted.operations.length === 0) return;
-  if (message.type === "canvas:batch") {
-    await broadcastSaved(
-      memberships,
-      message.roomId,
-      {
-        type: "canvas:batch",
-        roomId: message.roomId,
-        operations: persisted.operations,
-      },
-      persisted.roles,
-      activeUserIds,
-      connection.socket,
-    );
-  } else {
-    const operation = persisted.operations[0]!;
-    const eventType =
-      operation.kind === "delete"
-        ? "canvas:delete"
-        : operation.kind === "create"
-          ? "canvas:create"
-          : "canvas:update";
-    await broadcastSaved(
-      memberships,
-      message.roomId,
-      {
-        type: eventType,
-        roomId: message.roomId,
-        ...operation,
-      },
-      persisted.roles,
-      activeUserIds,
-      connection.socket,
-    );
-  }
+  await broadcastSaved(
+    memberships,
+    message.roomId,
+    {
+      type: "canvas:batch",
+      roomId: message.roomId,
+      operations: persisted.operations,
+    },
+    persisted.roles,
+    activeUserIds,
+    connection.socket,
+  );
 }
 
 /**
