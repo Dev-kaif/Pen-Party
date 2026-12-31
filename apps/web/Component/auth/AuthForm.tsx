@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, useState, type ComponentProps, type FormEvent } from "react";
-import { Eye, EyeOff, LoaderCircle } from "lucide-react";
-import { Button } from "../canvas-ui/controls";
+import { LoaderCircle } from "lucide-react";
 import { authClient } from "./session";
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -38,22 +37,19 @@ function explain(error: {
 function TextField({
   label,
   problem,
-  hint,
   children,
   ...props
 }: ComponentProps<"input"> & {
   id: Field;
   label: string;
   problem: Problem | null;
-  hint?: string;
 }) {
   const failed = problem?.field === props.id;
-  const note = failed ? problem.message : hint;
   return (
     <div>
       <label
         htmlFor={props.id}
-        className="mb-1.5 block text-[13px] font-medium text-zinc-300"
+        className="mb-[9px] block text-[17px] leading-5 font-bold"
       >
         {label}
       </label>
@@ -62,20 +58,19 @@ function TextField({
           name={props.id}
           required
           aria-invalid={failed}
-          aria-describedby={note ? `${props.id}-note` : undefined}
-          // 16px on phones, or iOS zooms in on the field.
-          className="canvas-field h-11 px-3.5! text-base! aria-invalid:border-red-400/70! sm:text-sm!"
+          aria-describedby={failed ? `${props.id}-note` : undefined}
+          className="auth-field"
           {...props}
         />
         {children}
       </div>
-      {note && (
+      {failed && (
         <p
           id={`${props.id}-note`}
-          role={failed ? "alert" : undefined}
-          className={`mt-1.5 text-xs ${failed ? "text-red-300" : "text-zinc-500"}`}
+          role="alert"
+          className="mt-2 text-[15px] font-medium text-(--error)"
         >
-          {note}
+          {problem.message}
         </p>
       )}
     </div>
@@ -141,31 +136,30 @@ export function AuthForm({
   };
 
   return (
-    <div className="w-full max-w-sm">
-      <h1 className="text-2xl font-semibold tracking-tight text-white">
-        {isLogin ? "Welcome back" : "Create your account"}
+    <div className="border-3 border-(--ink) bg-(--paper) px-[22px] pt-6 pb-[26px] md:px-9 md:pt-8 md:pb-[29px]">
+      <h1 className="text-[clamp(32px,calc((100vw-90px)/6.62),61px)] leading-none font-bold tracking-[-0.062em] whitespace-nowrap">
+        {isLogin ? "Welcome back" : "Pick up a pen"}
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-        {joining
-          ? `Someone invited you to a canvas. ${isLogin ? "Log in" : "Sign up"} to join it.`
-          : isLogin
-            ? "Log in to get back to your canvases."
-            : "Draw, plan and solve problems together on one canvas."}
-      </p>
+      {joining && (
+        <p className="mt-4 text-[17px] leading-6">
+          Someone invited you to a canvas. {isLogin ? "Log in" : "Sign up"} to
+          join it.
+        </p>
+      )}
       <form
         ref={form}
         noValidate
         onSubmit={submit}
         onChange={() => problem && setProblem(null)}
-        className="mt-8 flex flex-col gap-5"
+        className="mt-7 flex flex-col gap-5 md:mt-[25px]"
       >
         {!isLogin && (
           <TextField
             id="name"
-            label="Name"
+            label="Your name"
+            placeholder="Kaif"
             autoComplete="name"
             maxLength={50}
-            hint="Shown to people you draw with."
             problem={problem}
           />
         )}
@@ -173,6 +167,7 @@ export function AuthForm({
           id="email"
           label="Email"
           type="email"
+          placeholder="you@example.com"
           autoComplete="email"
           autoCapitalize="none"
           spellCheck={false}
@@ -182,38 +177,37 @@ export function AuthForm({
           id="password"
           label="Password"
           type={showPassword ? "text" : "password"}
+          placeholder={
+            isLogin ? undefined : `${PASSWORD_MIN_LENGTH} characters or more`
+          }
           autoComplete={isLogin ? "current-password" : "new-password"}
           maxLength={128}
-          hint={
-            isLogin ? undefined : `At least ${PASSWORD_MIN_LENGTH} characters.`
-          }
           problem={problem}
-          style={{ paddingRight: 44 }}
+          style={{ paddingRight: 80 }}
         >
           <button
             type="button"
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="canvas-press absolute inset-y-1 right-1 flex w-9 items-center justify-center rounded-md text-zinc-500 hover:text-zinc-200"
+            className="absolute inset-y-[3px] right-[3px] cursor-pointer px-3 text-[17px] font-bold"
             onClick={() => setShowPassword((shown) => !shown)}
           >
-            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            {showPassword ? "Hide" : "Show"}
           </button>
         </TextField>
         {problem && !problem.field && (
           <p
             role="alert"
-            className="rounded-lg bg-red-400/10 px-3 py-2 text-[13px] text-red-200"
+            className="border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
           >
             {problem.message}
           </p>
         )}
-        <Button
+        <button
           type="submit"
-          tone="primary"
           disabled={busy}
-          className="mt-1 h-11 text-sm"
+          className="landing-button -mt-0.5 h-[62px]! cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
         >
-          {busy && <LoaderCircle size={16} className="animate-spin" />}
+          {busy && <LoaderCircle size={20} className="animate-spin" />}
           {isLogin
             ? busy
               ? "Logging in…"
@@ -221,15 +215,15 @@ export function AuthForm({
             : busy
               ? "Creating your account…"
               : "Create account"}
-        </Button>
+        </button>
       </form>
-      <p className="mt-6 text-sm text-zinc-400">
-        {isLogin ? "New to SketchWiz?" : "Already have an account?"}{" "}
+      <p className="mt-[22px] text-[17px] leading-6">
+        {isLogin ? "New here?" : "Already have an account?"}{" "}
         <button
           type="button"
           disabled={busy}
           onClick={onSwitch}
-          className="canvas-press rounded font-medium text-indigo-300 hover:text-indigo-200"
+          className="cursor-pointer font-bold underline decoration-2 underline-offset-[5px]"
         >
           {isLogin ? "Create an account" : "Log in"}
         </button>
