@@ -113,7 +113,10 @@ export function useDashboard() {
     if (busy) return;
     setBusy(kind);
     try {
-      open((await action()).id);
+      const { id } = await action();
+      // So that the canvas is in the list when they come back.
+      void client.invalidateQueries(roomsQuery);
+      open(id);
     } catch (error) {
       showError(error, fallback);
       setBusy(null);
