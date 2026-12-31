@@ -16,3 +16,6 @@ export * from "./text.js";
 export * from "./arrow.js";
 export * from "./curve.js";
 export * from "./diagram.js";
+export * from "./answers.js";
+export * from "./edit.js";
+export * from "./additions.js";
