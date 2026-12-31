@@ -1,13 +1,23 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Drawing } from "./drawings";
+import { Drawing } from "./Drawing";
+import { Highlight, isKeyboard } from "./Highlight";
 import { scenes } from "./scenes";
 
 export function UseCases() {
   const [active, setActive] = useState(0);
+  const [instant, setInstant] = useState(false);
+  const [touched, setTouched] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const { id, label, Scene } = scenes[active]!;
+
+  function choose(next: number, byKey: boolean) {
+    if (next === active) return;
+    setActive(next);
+    setInstant(byKey);
+    setTouched(true);
+  }
 
   function onKeyDown(event: KeyboardEvent) {
     const last = scenes.length - 1;
@@ -19,7 +29,7 @@ export function UseCases() {
     }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    setActive(next);
+    choose(next, true);
     tabs.current[next]?.focus();
   }
 
@@ -31,8 +41,13 @@ export function UseCases() {
           role="tablist"
           aria-label="Uses"
           onKeyDown={onKeyDown}
-          className="grid grid-cols-2 border-b-3 border-(--ink) md:grid-cols-4"
+          className="relative grid grid-cols-2 border-b-3 border-(--ink) md:grid-cols-4"
         >
+          <Highlight
+            at={active}
+            instant={instant}
+            className="landing-highlight-grid h-16 w-1/2 md:w-1/4"
+          />
           {scenes.map((scene, i) => (
             <button
               key={scene.id}
@@ -45,7 +60,7 @@ export function UseCases() {
               aria-selected={i === active}
               aria-controls="use-panel"
               tabIndex={i === active ? 0 : -1}
-              onClick={() => setActive(i)}
+              onClick={(event) => choose(i, isKeyboard(event))}
               className="landing-choice h-16 text-[21px] tracking-[-0.02em]"
             >
               {scene.name}
@@ -62,7 +77,9 @@ export function UseCases() {
             key={id}
             viewBox="0 0 1290 654"
             label={label}
-            className="landing-scene block h-auto w-full"
+            step={touched ? 25 : 60}
+            instant={instant}
+            className="block h-auto w-full"
           >
             <Scene />
           </Drawing>

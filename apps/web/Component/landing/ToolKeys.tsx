@@ -17,7 +17,8 @@ import {
   Triangle,
   Type,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { order } from "./order";
+import { Reveal } from "./Reveal";
 
 const tools = [
   { key: "V", name: "Select", Icon: MousePointer2 },
@@ -51,20 +52,25 @@ export function ToolKeys() {
 
   return (
     <section id="tools" className="landing-wrap pt-[136px] pb-[136px]">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <h2 className="landing-h2">One key per tool</h2>
-        <p className="landing-text max-w-[420px] lg:w-[420px]">
+      <Reveal className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <h2 className="landing-rise landing-h2">One key per tool</h2>
+        <p
+          style={order(1)}
+          className="landing-rise landing-text max-w-[420px] lg:w-[420px]"
+        >
           Your hand stays on the drawing. Press a letter and the tool changes.
         </p>
-      </div>
-      <ul className="mt-12 grid grid-cols-4 pt-0.5 pl-0.5 lg:grid-cols-7">
-        {tools.map(({ key, name, Icon }) => (
+      </Reveal>
+      <Reveal
+        as="ul"
+        className="mt-12 grid grid-cols-4 pt-0.5 pl-0.5 lg:grid-cols-7"
+      >
+        {tools.map(({ key, name, Icon }, i) => (
           <li
             key={key}
-            className={cn(
-              "-mt-0.5 -ml-0.5 flex flex-col justify-between gap-1.5 border-2 border-(--ink) p-2.5 md:h-[180px] md:p-[18px]",
-              picked === key && "bg-(--mark) text-(--on-mark)",
-            )}
+            data-picked={picked === key || undefined}
+            style={order(i)}
+            className="landing-key -mt-0.5 -ml-0.5 flex flex-col justify-between gap-1.5 border-2 border-(--ink) p-2.5 md:h-[180px] md:p-[18px]"
           >
             <Icon aria-hidden className="size-[22px]" />
             <kbd className="font-[inherit] text-[36px] leading-none font-bold md:text-[60px]">
@@ -75,7 +81,7 @@ export function ToolKeys() {
             </span>
           </li>
         ))}
-      </ul>
+      </Reveal>
     </section>
   );
 }
