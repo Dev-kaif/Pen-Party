@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AiSection } from "../Component/landing/AiSection";
 import { landingTheme } from "../Component/landing/fonts";
 import { Faq } from "../Component/landing/Faq";
@@ -6,8 +7,15 @@ import { Hero } from "../Component/landing/Hero";
 import { order } from "../Component/landing/order";
 import { Reveal } from "../Component/landing/Reveal";
 import { CodeSection } from "../Component/landing/CodeSection";
+import { StructuredData } from "../Component/landing/StructuredData";
 import { ToolKeys } from "../Component/landing/ToolKeys";
 import { UseCases } from "../Component/landing/UseCases";
+import { SITE_TITLE } from "../lib/site";
+
+export const metadata: Metadata = {
+  title: { absolute: SITE_TITLE },
+  alternates: { canonical: "/" },
+};
 
 const extras = [
   {
@@ -27,6 +35,7 @@ const extras = [
 export default function LandingPage() {
   return (
     <div className={landingTheme}>
+      <StructuredData />
       <Hero />
       <main>
         <UseCases />

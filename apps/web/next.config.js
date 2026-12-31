@@ -44,6 +44,16 @@ const nextConfig = {
         { key: "Content-Security-Policy", value: contentSecurityPolicy },
       ],
     },
+    // Not for search engines: these belong to people, or carry a secret.
+    ...[
+      "/Dashboard/:path*",
+      "/canvas/:path*",
+      "/join/:path*",
+      "/auth/:page(forgot|reset|verify)",
+    ].map((source) => ({
+      source,
+      headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+    })),
   ],
 };
 

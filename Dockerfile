@@ -30,8 +30,10 @@ FROM build AS web-files
 # These end up in the pages, so changing them needs a new build.
 ARG NEXT_PUBLIC_BACKEND_URL=http://localhost:5001
 ARG NEXT_PUBLIC_WS_URL=ws://localhost:8000
+ARG NEXT_PUBLIC_SITE_URL=
 ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL \
-  NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
+  NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL \
+  NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 RUN NEXT_OUTPUT=standalone pnpm --filter web build
 
 FROM base AS services
@@ -56,6 +58,7 @@ FROM base AS web
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=web-files --chown=node:node /app/apps/web/.next/standalone .
 COPY --from=web-files --chown=node:node /app/apps/web/.next/static apps/web/.next/static
+COPY --from=web-files --chown=node:node /app/apps/web/public apps/web/public
 USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
