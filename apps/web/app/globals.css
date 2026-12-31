@@ -354,3 +354,124 @@
     }
   }
 }
+
+/* The list of canvases, in the style of the landing page. */
+@layer components {
+  body:has(.dash-page) {
+    --hint: #55554f;
+  }
+  @media (prefers-color-scheme: dark) {
+    body:has(.dash-page) {
+      --hint: #b4b4ae;
+    }
+  }
+  .dash-title {
+    font-size: clamp(34px, 3.9vw, 56px);
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.06em;
+  }
+  @media (max-width: 767px) {
+    .dash-title {
+      font-size: 38px;
+    }
+  }
+  .dash-hand {
+    font-family: var(--font-hand), cursive;
+  }
+  /* The highlighter across the chosen canvas. */
+  .dash-row {
+    position: relative;
+    isolation: isolate;
+  }
+  .dash-row::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 8px 5px 8px 0;
+    background: var(--mark);
+    clip-path: polygon(
+      0 3%,
+      36% 0,
+      72% 4%,
+      100% 2%,
+      99.2% 36%,
+      100% 56%,
+      99% 97%,
+      52% 100%,
+      18% 96%,
+      0 98%
+    );
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  .dash-row[aria-current="true"] {
+    color: var(--on-mark);
+  }
+  .dash-row[aria-current="true"]::before {
+    transform: none;
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .dash-row:not([aria-current="true"]):hover::before {
+      transform: none;
+      opacity: 0.35;
+    }
+  }
+  .dash-row:focus-visible {
+    outline-offset: -6px;
+  }
+  .dash-face {
+    border: 2px solid var(--paper);
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .dash-fade {
+    transition: opacity 200ms ease;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  /* Portalled out of the page. In the middle, or at the bottom on phones. */
+  .dash-sheet {
+    position: fixed;
+    z-index: 50;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: min(440px, 100%);
+    max-height: 100dvh;
+    overflow-y: auto;
+    border: 3px solid var(--ink);
+    background: var(--paper);
+    padding: 24px 20px 28px;
+    transition:
+      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @media (max-width: 767px) {
+    .dash-sheet {
+      top: auto;
+      bottom: 0;
+      translate: -50% 0;
+      width: 100%;
+      border-width: 3px 0 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dash-sheet {
+      transition: opacity 200ms ease;
+      @starting-style {
+        transform: none;
+      }
+    }
+    .dash-row[aria-current="true"]::before {
+      transition: none;
+    }
+  }
+}
