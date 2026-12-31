@@ -130,7 +130,7 @@ export const serverEnv = () => {
         .int()
         .min(512)
         .max(64_000)
-        .default(8192),
+        .default(16_384),
       OPENROUTER_API_KEY: optionalSetting,
       OPENROUTER_MODEL: z
         .string()
@@ -152,7 +152,7 @@ export const serverEnv = () => {
         .int()
         .min(512)
         .max(64_000)
-        .default(8192),
+        .default(16_384),
       CLOUDFLARE_API_TOKEN: optionalSetting,
       CLOUDFLARE_ACCOUNT_ID: optionalSetting,
       CLOUDFLARE_AI_MODEL: optionalSetting.pipe(

@@ -1,6 +1,6 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeImage, askWithKey, checkKey, generateVector } from "@repo/ai";
+import { askWithKey, checkKey, generateVector, solve } from "@repo/ai";
 
 const secret = "sk-personal-secret-12345";
 const diagram = JSON.stringify({
@@ -52,12 +52,16 @@ test("OpenRouter is asked directly with the key and model", async () => {
 });
 
 test("Google is asked directly, with the picture", async () => {
-  const calls = fake(() => google('{"analysisResult":[{"result":"2"}]}'));
-  const [solution] = await analyzeImage(
-    askWithKey({ provider: "google", key: secret }),
-    { base64: "AAAA", mimeType: "image/png" },
+  const calls = fake(() =>
+    google(
+      '{"problems":[{"problem":"1 + 1","steps":[],"answer":"2","box":[0,0,500,500]}]}',
+    ),
   );
-  assert.equal(solution.result, "2");
+  const [solution] = await solve(
+    askWithKey({ provider: "google", key: secret }),
+    { image: { base64: "AAAA", mimeType: "image/png" } },
+  );
+  assert.equal(solution.answer, "2");
   assert.equal(calls.length, 1);
   assert.match(
     calls[0].url,

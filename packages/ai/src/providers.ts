@@ -25,7 +25,7 @@ export const DEFAULT_MODELS = {
   openrouter: "deepseek/deepseek-v4.1-flash",
 } as const;
 const DEFAULT_TIMEOUT_MS = 120_000;
-const DEFAULT_MAX_TOKENS = 8192;
+const DEFAULT_MAX_TOKENS = 16_384;
 
 export type Completion = {
   content: string | undefined;
@@ -245,7 +245,9 @@ export const google = ({
                     thinkingLevel:
                       reasoning === "none" && model.includes("flash-lite")
                         ? ThinkingLevel.MINIMAL
-                        : ThinkingLevel.LOW,
+                        : reasoning === "medium"
+                          ? ThinkingLevel.MEDIUM
+                          : ThinkingLevel.LOW,
                   },
                 }),
             ...(signal ? { abortSignal: signal } : {}),

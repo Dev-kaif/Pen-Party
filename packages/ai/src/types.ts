@@ -11,7 +11,7 @@ export type AIRequest = {
   json?: boolean;
   size: "word" | "answer" | "drawing";
   temperature: number;
-  reasoning: "none" | "low";
+  reasoning: "none" | "low" | "medium";
   signal?: AbortSignal;
 };
 /** Sends one request to whichever AI is in use and returns its answer. */
