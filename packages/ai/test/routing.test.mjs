@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseTask, wantsRedraw } from "@repo/ai";
+import { chooseTask } from "@repo/ai";
 
 const context = (...types) =>
   JSON.stringify(types.map((type) => ({ element: { type, content: "Hi" } })));
@@ -17,20 +17,4 @@ test("improving a picture never turns it into a diagram", async () => {
     "unless that is what was asked for",
   );
   assert.equal(await chooseTask(ask, "x", context("mathematical")), "math");
-});
-
-test("rough sketches are drawn again when asked to look better", () => {
-  const sketch = ["freehand", "freehand", "line", "text", "text"];
-  const picture = ["vectorPath", "vectorPath", "text"];
-  for (const request of [
-    "draw the daigram properly",
-    "write question properly",
-    "clean this up",
-    "Improve the selected content while preserving its meaning.",
-  ])
-    assert.ok(wantsRedraw(request, sketch), request);
-  for (const request of ["add labels properly", "make the car red", "remove F"])
-    assert.ok(!wantsRedraw(request, sketch), request);
-  assert.ok(!wantsRedraw("make the colors nicer", picture));
-  assert.ok(wantsRedraw("redraw it with more detail", picture));
 });

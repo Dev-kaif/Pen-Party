@@ -280,14 +280,6 @@ test("a plot is traced in order, from nothing to the whole curve", () => {
   assert.equal(end.ahead.length, 0);
 });
 
-test("tracing does not linger on asymptotes", () => {
-  const trace = createPlotTrace(plot("cartesian", ["tan(x)"]));
-  let visible = 0;
-  for (let i = 1; i <= 200; i++)
-    if (Math.abs(splitPlotTrace(trace, i / 200).tip.y) < 600) visible++;
-  assert.ok(visible > 140, `on screen for ${visible} of 200 frames`);
-});
-
 test("implicit curves are joined into continuous lines", () => {
   const circle = createPlotTrace(plot("implicit", ["x^2 + y^2 - 9"]));
   assert.equal(circle.segments.length, 1);

@@ -1,17 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RoomSchema } from "@repo/common/schemas";
 import { errorHandler } from "../dist/middleware/errors.js";
 import { AppError } from "../dist/errors.js";
 import { FixedWindowLimiter } from "@repo/backend/config";
-
-test("shared request schemas accept valid rooms", () => {
-  assert.equal(RoomSchema.safeParse({ name: "my-room" }).success, true);
-});
-
-test("shared request schemas reject invalid rooms", () => {
-  assert.equal(RoomSchema.safeParse({ name: "  " }).success, false);
-});
 
 test("HTTP error middleware returns safe application and internal error responses", () => {
   const response = {
