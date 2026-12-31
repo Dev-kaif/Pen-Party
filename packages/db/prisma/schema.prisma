@@ -133,6 +133,8 @@ model ChatMessage {
   reply      Json?
   /// The command an AI message answers, or the solution a question is about.
   replyToId  Int?
+  /// Only for its sender: a command and its answer, until the result is kept.
+  isPrivate  Boolean  @default(false)
   room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   replyTo    ChatMessage?  @relation("replies", fields: [replyToId], references: [id], onDelete: Cascade)

@@ -74,6 +74,8 @@ export type ChatMessage = {
   reply: AiReply | null;
   /** The message the AI answers, or the solution a question is about. */
   replyToId: number | null;
+  /** Only its sender has it, until they keep what the AI made. */
+  isPrivate: boolean;
   createdAt: string;
 };
 export type ChatPage = {

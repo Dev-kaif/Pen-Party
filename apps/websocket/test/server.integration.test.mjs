@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { auth } from "@repo/auth";
 import { createWebSocketServer } from "../dist/server.js";
 import { client } from "@repo/db/access";
+import { listChatMessages } from "@repo/db/chat";
 
 let user;
 let outsider;
@@ -403,8 +404,10 @@ test("chat reaches everyone once, is saved, and obeys roles and limits", async (
     assert.equal(of(inboxA, "chat:rejected").at(-1).reason, "forbidden");
     say(b, "/draw a cat");
     await settle();
-    const command = of(inboxA, "chat:message").at(-1).message;
-    assert.equal(command.command, "draw");
+    // What people ask the AI is theirs until they keep the result.
+    assert.equal(of(inboxA, "chat:message").length, 2);
+    const command = of(inboxB, "chat:message").at(-1).message;
+    assert.deepEqual([command.command, command.isPrivate], ["draw", true]);
     // Only the sender can link a result to it.
     send(a, { type: "chat:result", id: command.id, elementIds: ["x"] });
     await settle();
@@ -412,6 +415,8 @@ test("chat reaches everyone once, is saved, and obeys roles and limits", async (
     send(b, { type: "chat:result", id: command.id, elementIds: ["x"] });
     await settle();
     assert.deepEqual(of(inboxA, "chat:result")[0].elementIds, ["x"]);
+    const kept = of(inboxA, "chat:message").at(-1).message;
+    assert.deepEqual([kept.id, kept.isPrivate], [command.id, false]);
 
     // Reading only moves forward.
     const read = async () =>
@@ -465,13 +470,19 @@ test("AI answers are saved once, for the person who asked", async () => {
       ],
     });
     const [a, b] = [await connect(viewer.cookie), await connect(editor.cookie)];
-    const inboxA = collect(a);
+    const [inboxA, inboxB] = [collect(a), collect(b)];
     const send = (socket, body) =>
       socket.send(JSON.stringify({ roomId, ...body }));
     const messages = (inbox) =>
       inbox.filter((m) => m.type === "chat:message").map((m) => m.message);
+    /** Waits for the answer itself, as a busy computer can take a while. */
     const say = async (socket, text, about) => {
-      send(socket, { type: "chat:send", clientId: randomUUID(), text, about });
+      const clientId = randomUUID();
+      const inbox = socket === a ? inboxA : inboxB;
+      send(socket, { type: "chat:send", clientId, text, about });
+      const isAnswered = () =>
+        inbox.some((m) => (m.message ?? m).clientId === clientId);
+      for (let i = 0; i < 100 && !isAnswered(); i++) await settle(50);
       await settle();
     };
     const answer = async (socket, id, reply) => {
@@ -485,16 +496,28 @@ test("AI answers are saved once, for the person who asked", async () => {
       kind: "solution",
       problems: [{ problem: "1 + 1", steps: ["Add"], answer: "2" }],
     };
+    const { unread: unreadBefore } = await listChatMessages(roomId, viewer.id);
     await say(b, "/solve");
-    const asked = messages(inboxA).at(-1);
+    const asked = messages(inboxB).at(-1);
     await answer(a, asked.id, solution);
     await answer(b, asked.id, { kind: "text", text: "not a solution" });
     await answer(b, asked.id, { ...solution, problems: [{ problem: "x" }] });
-    assert.equal(messages(inboxA).length, 1);
+    assert.equal(messages(inboxB).length, 1);
     await answer(b, asked.id, solution);
     await answer(b, asked.id, solution);
-    assert.equal(messages(inboxA).length, 2);
-    const reply = messages(inboxA)[1];
+    const reply = messages(inboxB)[1];
+    // Not even after removing it, nor to someone who guesses its number.
+    send(b, { type: "chat:result", id: reply.id, elementIds: ["not-kept"] });
+    await settle();
+    assert.equal(messages(inboxA).length, 0);
+    assert.ok(!inboxA.some((m) => m.type === "chat:result"));
+    const visible = await listChatMessages(roomId, viewer.id);
+    assert.ok(!visible.messages.some(({ id }) => id === reply.id));
+    assert.equal(visible.unread, unreadBefore);
+    await say(b, "Is this right?", reply.id);
+    const early = messages(inboxB).at(-1);
+    await answer(b, early.id, { kind: "text", text: "Yes." });
+    assert.equal(messages(inboxA).length, 0);
     assert.deepEqual(reply.reply, solution);
     assert.deepEqual(
       [reply.name, reply.replyToId, reply.userId],
@@ -505,6 +528,11 @@ test("AI answers are saved once, for the person who asked", async () => {
     await settle();
     assert.ok(
       inboxA.some((m) => m.type === "chat:result" && m.id === reply.id),
+    );
+    // Now everything that led to it is there, in order.
+    assert.deepEqual(
+      messages(inboxA).map(({ id }) => id),
+      [asked.id, reply.id, early.id, early.id + 1],
     );
 
     await say(a, "Why?", reply.id);
@@ -525,16 +553,17 @@ test("AI answers are saved once, for the person who asked", async () => {
     };
     await answer(b, asked.id, drawing);
     await say(b, "/draw a house");
-    const wanted = messages(inboxA).at(-1);
+    const wanted = messages(inboxB).at(-1);
     await answer(b, wanted.id, { ...drawing, elements: [{ id: "l" }] });
     await answer(b, wanted.id, { ...drawing, title: "x".repeat(200) });
     await answer(b, wanted.id, {
       ...drawing,
       elements: [{ ...drawing.elements[0], note: "x".repeat(210_000) }],
     });
-    assert.equal(messages(inboxA).at(-1).id, wanted.id);
+    assert.equal(messages(inboxB).at(-1).id, wanted.id);
     await answer(b, wanted.id, drawing);
-    assert.deepEqual(messages(inboxA).at(-1).reply, drawing);
+    assert.deepEqual(messages(inboxB).at(-1).reply, drawing);
+    assert.ok(!messages(inboxA).some(({ id }) => id >= wanted.id));
     // The AI has nothing to say to other messages.
     await say(b, "Thanks");
     const count = messages(inboxA).length;

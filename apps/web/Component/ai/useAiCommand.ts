@@ -168,7 +168,8 @@ const NOT_POSTED =
 
 /**
  * One AI request at a time. What goes on the canvas is a preview first, that
- * is kept or removed. This belongs to the page, so closing the chat does not
+ * is kept or removed. Until it is kept, the others do not see any of it, also
+ * not in the chat. This belongs to the page, so closing the chat does not
  * lose a request.
  */
 export function useAiCommand(
@@ -450,9 +451,7 @@ export function useAiCommand(
       setPreview(null);
     },
     remove: () => {
-      // Linked to an answer that never came: everyone reads "Removed".
-      if (preview?.command === "solve") link(preview);
-      else if (preview) setResult(preview.messageId, [NOT_KEPT]);
+      if (preview) setResult(preview.messageId, [NOT_KEPT]);
       setPreview(null);
     },
     /** Puts back a drawing that was not kept, or removed later. */

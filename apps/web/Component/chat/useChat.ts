@@ -167,7 +167,8 @@ export function useChat(
     switch (event.type) {
       case "chat:message": {
         const { message } = event;
-        const known = message.id <= newest.current;
+        // Kept results of others can be older than what is here already.
+        const known = messages.some(({ id }) => id === message.id);
         receive([message]);
         setMessages((current) => merge(current, [message]));
         if (!message.reply) stopTyping(message.userId);

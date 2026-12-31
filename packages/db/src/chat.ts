@@ -1,5 +1,6 @@
 import {
   CHAT_PAGE_SIZE,
+  NOT_KEPT,
   readChatCommand,
   type AiReply,
   type ChatCommand,
@@ -18,6 +19,7 @@ const fields = {
   elementIds: true,
   reply: true,
   replyToId: true,
+  isPrivate: true,
   createdAt: true,
   user: { select: { name: true } },
 } as const;
@@ -49,12 +51,17 @@ export async function saveChatMessage(input: {
 }) {
   const { about, ...message } = input;
   const command = readChatCommand(input.text)?.command;
-  const replyToId =
-    about && !command && (await isSolution(input.roomId, about))
-      ? about
-      : undefined;
+  const solution =
+    about && !command
+      ? await findSolution(input.roomId, input.userId, about)
+      : null;
   const { count } = await client.chatMessage.createMany({
-    data: { ...message, command, replyToId },
+    data: {
+      ...message,
+      command,
+      replyToId: solution?.id,
+      isPrivate: !!command || !!solution?.isPrivate,
+    },
     skipDuplicates: true,
   });
   const row = await client.chatMessage.findFirst({
@@ -85,7 +92,7 @@ export async function saveAiReply({
 }) {
   const asked = await client.chatMessage.findFirst({
     where: { id, roomId, userId, reply: { equals: Prisma.AnyNull } },
-    select: { command: true, replyToId: true },
+    select: { command: true, replyToId: true, isPrivate: true },
   });
   const fits =
     reply.kind === "solution"
@@ -104,6 +111,7 @@ export async function saveAiReply({
         text: "",
         reply: reply as Prisma.InputJsonObject,
         replyToId: id,
+        isPrivate: asked!.isPrivate,
       },
     ],
     skipDuplicates: true,
@@ -115,31 +123,80 @@ export async function saveAiReply({
   return { message: toMessage(row), isNew: count > 0 };
 }
 
-/** Whether a message is a solution people can ask about. */
-async function isSolution(roomId: number, id: number) {
+/** What someone may read: everything but the private messages of others. */
+const visibleTo = (userId: number) => ({
+  OR: [{ isPrivate: false }, { userId }],
+});
+
+/** A solution that someone can see, and so can ask about. */
+async function findSolution(roomId: number, userId: number, id: number) {
   const row = await client.chatMessage.findFirst({
-    where: { id, roomId },
-    select: { reply: true },
+    where: { id, roomId, ...visibleTo(userId) },
+    select: { id: true, reply: true, isPrivate: true },
   });
-  return (row?.reply as AiReply | null | undefined)?.kind === "solution";
+  return (row?.reply as AiReply | null | undefined)?.kind === "solution"
+    ? row
+    : null;
 }
 
-/** Links a command to what it added. Only its sender can. */
-export async function setChatResult(input: {
+/**
+ * Links a command to what it added. Only its sender can. Keeping something
+ * also shows the others what led to it: returns the messages that are new to
+ * them, or null when nothing was saved.
+ */
+export async function setChatResult({
+  roomId,
+  userId,
+  id,
+  elementIds,
+}: {
   roomId: number;
   userId: number;
   id: number;
   elementIds: string[];
 }) {
-  const { elementIds, ...where } = input;
-  const { count } = await client.chatMessage.updateMany({
-    where: {
-      ...where,
-      OR: [{ command: { not: null } }, { reply: { not: Prisma.AnyNull } }],
-    },
-    data: { elementIds },
+  return client.$transaction(async (tx) => {
+    const { count } = await tx.chatMessage.updateMany({
+      where: {
+        id,
+        roomId,
+        userId,
+        OR: [{ command: { not: null } }, { reply: { not: Prisma.AnyNull } }],
+      },
+      data: { elementIds },
+    });
+    if (!count) return null;
+    const { isPrivate, replyToId } = await tx.chatMessage.findUniqueOrThrow({
+      where: { id },
+      select: { isPrivate: true, replyToId: true },
+    });
+    const isKept = elementIds.length > 0 && !elementIds.includes(NOT_KEPT);
+    if (!isPrivate || !isKept) return { isPrivate, shared: [] };
+    // The command, its answer, and the questions about that with theirs.
+    const thread = new Set([replyToId ?? id, id]);
+    for (let size = 0; size < thread.size;) {
+      size = thread.size;
+      const replies = await tx.chatMessage.findMany({
+        where: { replyToId: { in: [...thread] }, roomId, userId },
+        select: { id: true },
+      });
+      for (const reply of replies) thread.add(reply.id);
+    }
+    const hidden = { id: { in: [...thread] }, roomId, userId, isPrivate: true };
+    const rows = await tx.chatMessage.findMany({
+      where: hidden,
+      orderBy: { id: "asc" },
+      select: fields,
+    });
+    await tx.chatMessage.updateMany({
+      where: hidden,
+      data: { isPrivate: false },
+    });
+    return {
+      isPrivate: false,
+      shared: rows.map((row) => toMessage({ ...row, isPrivate: false })),
+    };
   });
-  return count > 0;
 }
 
 /** Remembers how far someone has read. It never goes back. */
@@ -157,7 +214,11 @@ export async function listChatMessages(
 ): Promise<ChatPage> {
   const [rows, member] = await Promise.all([
     client.chatMessage.findMany({
-      where: { roomId, ...(before ? { id: { lt: before } } : {}) },
+      where: {
+        roomId,
+        ...visibleTo(userId),
+        ...(before ? { id: { lt: before } } : {}),
+      },
       orderBy: { id: "desc" },
       take: CHAT_PAGE_SIZE + 1,
       select: fields,
@@ -171,6 +232,7 @@ export async function listChatMessages(
     where: {
       roomId,
       userId: { not: userId },
+      isPrivate: false,
       id: { gt: member?.chatReadId ?? 0 },
     },
   });

@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, EyeOff, X } from "lucide-react";
 import {
   CHAT_MAX_LENGTH,
   readChatCommand,
@@ -448,7 +448,7 @@ function Messages(props: ChatPanelProps) {
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-  }, [atBottom, lastId, markRead]);
+  }, [atBottom, messages.length, lastId, markRead]);
 
   const own = (message: ChatMessage) => message.userId === userId;
   const solutions = new Map(
@@ -526,6 +526,14 @@ function Messages(props: ChatPanelProps) {
                         : rootOf(message, messages)
                     }
                   />
+                )}
+                {message.isPrivate && (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-sm text-(--hint)">
+                    <EyeOff size={14} aria-hidden />
+                    {ai.preview?.messageId === message.id
+                      ? "Only you see this until you keep it"
+                      : "Only you see this"}
+                  </p>
                 )}
               </li>
             ) : (

@@ -248,13 +248,25 @@ async function handleChat(
     await markChatRead(roomId, userId, message.id);
     return;
   }
-  const tell = (payload: unknown) =>
+  const tellAll = (payload: unknown) =>
     broadcastSaved(memberships, roomId, payload, roles, activeUserIds);
+  /** Private messages only go to the other tabs of the same person. */
+  const tell = async (payload: unknown, isPrivate: boolean) => {
+    if (!isPrivate) return tellAll(payload);
+    for (const member of memberships.room(roomId))
+      if (member.userId === userId) send(member.socket, payload);
+  };
   if (message.type === "chat:result") {
     const { id, elementIds } = message;
     if (role === "VIEWER") return;
-    if (await setChatResult({ roomId, userId, id, elementIds }))
-      await tell({ type: "chat:result", roomId, id, elementIds });
+    const saved = await setChatResult({ roomId, userId, id, elementIds });
+    if (!saved) return;
+    for (const message of saved.shared)
+      await tellAll({ type: "chat:message", roomId, message });
+    await tell(
+      { type: "chat:result", roomId, id, elementIds },
+      saved.isPrivate,
+    );
     return;
   }
   if (message.type === "chat:reply") {
@@ -263,7 +275,7 @@ async function handleChat(
     const saved = await saveAiReply({ roomId, userId, id, reply });
     if (!saved) return;
     const payload = { type: "chat:message", roomId, message: saved.message };
-    if (saved.isNew) await tell(payload);
+    if (saved.isNew) await tell(payload, saved.message.isPrivate);
     else send(connection.socket, payload);
     return;
   }
@@ -281,7 +293,7 @@ async function handleChat(
   if (!saved) return;
   const payload = { type: "chat:message", roomId, message: saved.message, at };
   // Sent again after a lost answer: the others have it already.
-  if (saved.isNew) await tell(payload);
+  if (saved.isNew) await tell(payload, saved.message.isPrivate);
   else send(connection.socket, payload);
 }
 
