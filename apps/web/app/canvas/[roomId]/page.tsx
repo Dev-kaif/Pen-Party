@@ -56,10 +56,8 @@ import { PhoneToolbar, Toolbar } from "../../../Component/canvas-ui/Toolbar";
 import { PhoneHeader, TopBar } from "../../../Component/canvas-ui/TopBar";
 import { EmptyState } from "../../../Component/canvas-ui/EmptyState";
 import { exampleCanvas } from "../../../Component/canvas-ui/exampleCanvas";
-import {
-  useCanvasTheme,
-  useDeviceDark,
-} from "../../../Component/canvas-ui/theme";
+import { useCanvasTheme } from "../../../Component/canvas-ui/theme";
+import { setTheme, useTheme } from "../../../Component/theme/theme";
 import { useIsPhone } from "../../../Component/useIsPhone";
 import { ViewControls } from "../../../Component/canvas-ui/ViewControls";
 import { getUserId, useUser } from "../../../Component/auth/session";
@@ -120,8 +118,8 @@ export default function CanvasPage({
   const openedByPlot = useRef(false);
   // Open unless hidden by hand.
   const [mapOpen, setMapOpen] = useState(true);
-  /** Null while the background follows the device. */
-  const chosen = useRef<CanvasBackground | null>(null);
+  /** The parts of the background that do not follow the theme. */
+  const chosen = useRef<Partial<CanvasBackground>>({});
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -142,7 +140,7 @@ export default function CanvasPage({
   const phone = useIsPhone() ?? false;
   const viewport = useViewport();
   const user = useUser();
-  const dark = useDeviceDark();
+  const theme = useTheme();
 
   const showSolution = (message: unknown) => {
     const analysis = parseAnalysis(message);
@@ -188,13 +186,19 @@ export default function CanvasPage({
     savePreferences();
     controls?.refreshSettings();
   };
-  const updateBackground = (change: Partial<CanvasBackground>) => {
-    chosen.current = { ...settingsRef.current.background, ...change };
-    updateSettings({ background: chosen.current });
+  const chooseBackground = (
+    choice: Partial<CanvasBackground>,
+    dark = theme === "dark",
+  ) => {
+    const { color, ...rest } = choice;
+    const themed = themeBackground(dark);
+    // The theme's own color is not a choice, so that it can change with it.
+    chosen.current = color && color !== themed.color ? choice : rest;
+    updateSettings({ background: { ...themed, ...chosen.current } });
   };
-  const resetBackground = () => {
-    chosen.current = null;
-    updateSettings({ background: themeBackground(!!dark) });
+  const changeTheme = (dark: boolean) => {
+    setTheme(dark ? "dark" : "light");
+    chooseBackground({ ...chosen.current, color: undefined }, dark);
   };
   const savePreferences = () => {
     try {
@@ -204,7 +208,7 @@ export default function CanvasPage({
           style: styleRef.current,
           settings: {
             ...settingsRef.current,
-            background: chosen.current ?? undefined,
+            background: chosen.current,
           },
         }),
       );
@@ -222,7 +226,7 @@ export default function CanvasPage({
       settingsRef.current = {
         ...settingsRef.current,
         ...saved.settings,
-        background: chosen.current ?? settingsRef.current.background,
+        background: { ...settingsRef.current.background, ...chosen.current },
       };
       setStyle(styleRef.current);
       setSettings(settingsRef.current);
@@ -232,12 +236,15 @@ export default function CanvasPage({
   }, []);
 
   useEffect(() => {
-    if (dark === null || chosen.current) return;
-    const background = themeBackground(dark);
+    if (!theme) return;
+    const background = {
+      ...themeBackground(theme === "dark"),
+      ...chosen.current,
+    };
     settingsRef.current = { ...settingsRef.current, background };
     setSettings(settingsRef.current);
     controls?.refreshSettings();
-  }, [dark, controls]);
+  }, [theme, controls]);
 
   // Find the room, then open its canvas. Temporary problems are retried.
   useEffect(() => {
@@ -491,6 +498,8 @@ export default function CanvasPage({
       ...(user && userId ? [{ userId, name: user.name }] : []),
       ...people,
     ],
+    dark: !light,
+    onDark: changeTheme,
     shareOpen,
     onShare: () => setShareOpen((open) => !open),
   };
@@ -653,9 +662,11 @@ export default function CanvasPage({
         {backgroundOpen && (
           <BackgroundPanel
             background={settings.background}
-            chosen={!!chosen.current}
-            onChange={updateBackground}
-            onReset={resetBackground}
+            chosen={Object.keys(chosen.current).length > 0}
+            onChange={(change) =>
+              chooseBackground({ ...chosen.current, ...change })
+            }
+            onReset={() => chooseBackground({})}
             onClose={() => setBackgroundOpen(false)}
           />
         )}

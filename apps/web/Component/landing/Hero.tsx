@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+import { ThemeSwitch } from "../theme/ThemeSwitch";
 import Link from "next/link";
 import { useUser } from "../auth/session";
 import { StartButton } from "./StartButton";
@@ -35,15 +37,23 @@ export function Hero() {
             </a>
           ))}
         </div>
-        <div className="flex items-center justify-end gap-3.5 md:gap-6">
+        <div className="flex items-center justify-end gap-3.5 max-[379px]:gap-2 md:gap-6">
+          <ThemeSwitch className="h-[49px] w-[84px] max-[379px]:w-[72px]" />
+          {/* Phones have room for one of the two. */}
           {!user && (
-            <Link href="/auth?login=true" className="landing-link">
+            <Link
+              href="/auth?login=true"
+              className="landing-link max-md:flex max-md:h-[49px] max-md:items-center max-md:border-3 max-md:border-(--ink) max-md:px-4 max-md:font-bold max-md:whitespace-nowrap max-[379px]:px-2.5!"
+            >
               Log in
             </Link>
           )}
           <Link
             href={user ? "/Dashboard" : "/auth"}
-            className="landing-press flex h-[49px] items-center bg-(--ink) px-3.5 whitespace-nowrap text-(--paper) md:px-5"
+            className={cn(
+              "landing-press flex h-[49px] items-center bg-(--ink) px-3.5 whitespace-nowrap text-(--paper) md:px-5",
+              !user && "max-md:hidden",
+            )}
           >
             {user ? "Dashboard" : "Get started"}
           </Link>

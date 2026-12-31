@@ -3,6 +3,7 @@
 import { Check, ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CanvasMenu, type MenuActions } from "./CanvasMenu";
+import { ThemeSwitch } from "../theme/ThemeSwitch";
 import type { Collaborator } from "./Collaborators";
 
 type HeaderProps = {
@@ -13,6 +14,9 @@ type HeaderProps = {
   ready: boolean;
   /** The reader first, then everyone else who is here. */
   people: Pick<Collaborator, "userId" | "name">[];
+  /** Whether this canvas is dark. Its background can differ from the theme. */
+  dark: boolean;
+  onDark: (dark: boolean) => void;
   shareOpen: boolean;
   onShare: () => void;
 };
@@ -51,10 +55,8 @@ function ViewOnly() {
   );
 }
 
-function People({
-  people,
-  most,
-}: Pick<HeaderProps, "people"> & { most: number }) {
+function People({ people }: Pick<HeaderProps, "people">) {
+  const most = 4;
   if (!people.length) return null;
   const face =
     "-ml-2 flex size-[30px] shrink-0 items-center justify-center rounded-full border-2 border-(--paper) bg-(--ink) text-[13px] font-bold text-(--paper)";
@@ -99,7 +101,12 @@ export function TopBar(props: HeaderProps & { menu: MenuActions }) {
         {readOnly && <ViewOnly />}
       </div>
       <div className="flex shrink-0 items-center gap-3.5 pt-0.5">
-        <People people={people} most={4} />
+        <ThemeSwitch
+          dark={props.dark}
+          onChange={props.onDark}
+          className="h-10 w-[72px]"
+        />
+        <People people={people} />
         {!readOnly && <Share {...props} />}
       </div>
     </header>
@@ -127,7 +134,21 @@ export function PhoneHeader(props: HeaderProps & { onBack: () => void }) {
           {readOnly && <ViewOnly />}
         </div>
       </div>
-      <People people={people} most={3} />
+      <ThemeSwitch
+        dark={props.dark}
+        onChange={props.onDark}
+        className="h-10 w-[74px] max-[359px]:w-16"
+      />
+      {people.length > 1 && (
+        <span
+          role="img"
+          aria-label={`${people.length} people here`}
+          title={people.map(({ name }) => name).join(", ")}
+          className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-(--ink) text-[15px] font-bold text-(--paper)"
+        >
+          {people.length}
+        </span>
+      )}
       {!readOnly && <Share {...props} />}
     </header>
   );

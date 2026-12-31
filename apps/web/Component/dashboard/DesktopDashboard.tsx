@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { useState } from "react";
 import { LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -61,12 +62,13 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
           <Logo />
         </div>
         <Filters board={board} className="flex border-2 border-(--ink)" />
-        <div className="ml-auto flex min-w-[440px] flex-1 items-center justify-end gap-3.5">
+        <div className="ml-auto flex min-w-[540px] flex-1 items-center justify-end gap-3.5">
           <Search
             board={board}
             className="h-[52px] max-w-[230px] min-w-32 flex-1"
           />
           <JoinField board={board} />
+          <ThemeSwitch className="h-[52px] w-[86px]" />
           <Account board={board} />
         </div>
       </header>

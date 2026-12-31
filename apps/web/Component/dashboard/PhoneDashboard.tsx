@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { Plus } from "lucide-react";
 import { ActivityList, Faces, Preview } from "./parts";
 import {
@@ -21,7 +22,10 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
       <header>
         <div className="flex items-center justify-between px-5 pt-4">
           <Logo />
-          <Account board={board} />
+          <div className="flex items-center gap-3">
+            <ThemeSwitch className="h-11 w-20" />
+            <Account board={board} />
+          </div>
         </div>
         <div className="px-5 pt-3.5 pb-3.5">
           <Search board={board} className="h-[52px] w-full" />

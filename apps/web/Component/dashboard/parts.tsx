@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { exportSvg } from "@repo/canvas-engine";
+import { exportSvg, type CanvasElement } from "@repo/canvas-engine";
 import { cn } from "@/lib/utils";
 import {
   listActivity,
@@ -10,6 +10,7 @@ import {
   type Activity,
   type RoomEntry,
 } from "../rooms/api";
+import { useTheme } from "../theme/theme";
 import { describe, timeAgo } from "./format";
 
 const initial = (name: string) => [...name.trim()][0]?.toUpperCase() ?? "?";
@@ -56,40 +57,36 @@ export function Preview({
   room: RoomEntry;
   className?: string;
 }) {
-  const [picture, setPicture] = useState<{ id: number; src: string }>();
+  const dark = useTheme() === "dark";
+  const [loaded, setLoaded] = useState<{
+    id: number;
+    elements: CanvasElement[];
+  }>();
   useEffect(() => {
     let current = true;
-    const dark = window.matchMedia("(prefers-color-scheme: dark)");
-    let draw = () => {};
-    listElements(room.id).then(
-      (elements) => {
-        draw = () => {
-          let src = "";
-          try {
-            if (elements.length)
-              src = `data:image/svg+xml,${encodeURIComponent(
-                exportSvg(elements, {
-                  background: dark.matches ? "#111110" : "#ffffff",
-                  padding: 40,
-                }),
-              )}`;
-          } catch {
-            // Something old on the canvas cannot be drawn. Show no picture.
-          }
-          if (current) setPicture({ id: room.id, src });
-        };
-        draw();
-        dark.addEventListener("change", draw);
-      },
-      () => current && setPicture({ id: room.id, src: "" }),
-    );
+    const show = (elements: CanvasElement[]) =>
+      current && setLoaded({ id: room.id, elements });
+    listElements(room.id).then(show, () => show([]));
     return () => {
       current = false;
-      dark.removeEventListener("change", draw);
     };
   }, [room.id, room.editedAt]);
 
-  const src = picture?.id === room.id ? picture.src : undefined;
+  const elements = loaded?.id === room.id ? loaded.elements : undefined;
+  const src = useMemo(() => {
+    if (!elements?.length) return elements && "";
+    try {
+      return `data:image/svg+xml,${encodeURIComponent(
+        exportSvg(elements, {
+          background: dark ? "#111110" : "#ffffff",
+          padding: 40,
+        }),
+      )}`;
+    } catch {
+      // Something old on the canvas cannot be drawn. Show no picture.
+      return "";
+    }
+  }, [elements, dark]);
   return (
     <div
       className={cn("flex items-center justify-center p-6", className)}

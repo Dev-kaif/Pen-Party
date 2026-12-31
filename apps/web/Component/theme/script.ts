@@ -1,0 +1,21 @@
+// Apart from the hook, because the server puts the script on the page.
+export const KEY = "sketchwiz:theme";
+export const DEVICE_DARK = "(prefers-color-scheme: dark)";
+
+/**
+ * Runs before anything is painted, so pages never flash in the other theme.
+ * Keeps `data-theme` on the page up to date from then on: it is the person's
+ * own choice, or else what their device uses.
+ */
+export const themeScript = `(() => {
+  const device = matchMedia("${DEVICE_DARK}");
+  const apply = () => {
+    let theme;
+    try { theme = localStorage.getItem("${KEY}"); } catch {}
+    if (theme !== "light" && theme !== "dark") theme = device.matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+  };
+  apply();
+  device.addEventListener("change", apply);
+  addEventListener("storage", (event) => event.key === "${KEY}" && apply());
+})()`;

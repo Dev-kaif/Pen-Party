@@ -29,7 +29,7 @@ export function BackgroundPanel({
   onClose,
 }: {
   background: CanvasBackground;
-  /** False while the background follows the device. */
+  /** False while the background follows the theme. */
   chosen: boolean;
   onChange: (change: Partial<CanvasBackground>) => void;
   onReset: () => void;
@@ -69,7 +69,7 @@ export function BackgroundPanel({
           Only you see this background.
         </p>
         <Button disabled={!chosen} onClick={onReset}>
-          Follow my device
+          Follow the theme
         </Button>
       </div>
     </Panel>

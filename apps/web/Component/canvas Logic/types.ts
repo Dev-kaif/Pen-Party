@@ -41,27 +41,18 @@ export const LIGHT_BACKGROUND: CanvasBackground = {
 export const themeBackground = (dark: boolean) =>
   dark ? DEFAULT_BACKGROUND : LIGHT_BACKGROUND;
 
-/** A saved choice. The default of earlier versions was never a choice. */
-export function chosenBackground(value: unknown): CanvasBackground | null {
-  if (!value) return null;
-  const background = readBackground(value);
-  return background.color === "#0d0d12" && background.pattern === "dots"
-    ? null
-    : background;
-}
-
-/** A saved background, or the default for anything that is not one. */
-function readBackground(value: unknown): CanvasBackground {
+/**
+ * The parts of a background someone picked. The rest follows the theme. The
+ * default of earlier versions was never a choice.
+ */
+export function chosenBackground(value: unknown): Partial<CanvasBackground> {
   const { color, pattern } = (value ?? {}) as Partial<CanvasBackground>;
+  if (color === "#0d0d12" && pattern === "dots") return {};
   return {
-    color:
-      typeof color === "string" && /^#[\da-f]{6}$/i.test(color)
-        ? color
-        : DEFAULT_BACKGROUND.color,
-    pattern:
-      pattern === "grid" || pattern === "plain" || pattern === "dots"
-        ? pattern
-        : DEFAULT_BACKGROUND.pattern,
+    ...(typeof color === "string" && /^#[\da-f]{6}$/i.test(color) && { color }),
+    ...((pattern === "grid" || pattern === "plain" || pattern === "dots") && {
+      pattern,
+    }),
   };
 }
 

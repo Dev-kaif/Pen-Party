@@ -118,6 +118,25 @@
   }
 }
 
+/* Light or dark, highlighted by the theme of the page, or by data-dark. */
+@layer components {
+  .theme-switch > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  [data-theme="light"] .theme-switch:not([data-dark]) > :first-child,
+  [data-theme="dark"] .theme-switch:not([data-dark]) > :last-child,
+  .theme-switch[data-dark="false"] > :first-child,
+  .theme-switch[data-dark="true"] > :last-child {
+    background: var(--mark);
+    color: var(--on-mark);
+  }
+}
+
 /* Colors of panels, menus and dialogs. The canvas picks by its background. */
 @layer base {
   :root,
@@ -133,17 +152,15 @@
     --danger: #b42318;
     color-scheme: light;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #111110;
-      --panel: #1e1e1c;
-      --ink: #f5f5f2;
-      --hint: #b4b4ae;
-      --line: #8a8a82;
-      --soft: #44443f;
-      --danger: #ff8a80;
-      color-scheme: dark;
-    }
+  :root[data-theme="dark"] {
+    --paper: #111110;
+    --panel: #1e1e1c;
+    --ink: #f5f5f2;
+    --hint: #b4b4ae;
+    --line: #8a8a82;
+    --soft: #44443f;
+    --danger: #ff8a80;
+    color-scheme: dark;
   }
   html body[data-canvas="dark"] {
     --paper: #111110;
@@ -169,7 +186,7 @@
   }
 }
 
-/* Landing page. Follows the light or dark setting of the visitor's device. */
+/* Landing page. */
 @layer components {
   body:has(.landing) {
     --paper: #ffffff;
@@ -186,21 +203,18 @@
     --cta-ink: #111111;
     --cta-button: #111111;
     --cta-button-ink: #ffffff;
-    color-scheme: light dark;
     background: var(--paper);
   }
-  @media (prefers-color-scheme: dark) {
-    body:has(.landing) {
-      --paper: #111110;
-      --ink: #f5f5f2;
-      --stage: #1a1a18;
-      --rule: #55554f;
-      --band: #1e1e1c;
-      --cta: #111110;
-      --cta-ink: #ffeb3b;
-      --cta-button: #ffeb3b;
-      --cta-button-ink: #111111;
-    }
+  [data-theme="dark"] body:has(.landing) {
+    --paper: #111110;
+    --ink: #f5f5f2;
+    --stage: #1a1a18;
+    --rule: #55554f;
+    --band: #1e1e1c;
+    --cta: #111110;
+    --cta-ink: #ffeb3b;
+    --cta-button: #ffeb3b;
+    --cta-button-ink: #111111;
   }
   .landing {
     overflow-x: clip;
@@ -363,12 +377,10 @@
     --hint: #55554f;
     --error: #b3261e;
   }
-  @media (prefers-color-scheme: dark) {
-    body:has(.auth-page) {
-      --grid: #232322;
-      --hint: #b4b4ae;
-      --error: #ff9b91;
-    }
+  [data-theme="dark"] body:has(.auth-page) {
+    --grid: #232322;
+    --hint: #b4b4ae;
+    --error: #ff9b91;
   }
   .auth-page {
     position: relative;
@@ -418,10 +430,8 @@
   body:has(.dash-page) {
     --hint: #55554f;
   }
-  @media (prefers-color-scheme: dark) {
-    body:has(.dash-page) {
-      --hint: #b4b4ae;
-    }
+  [data-theme="dark"] body:has(.dash-page) {
+    --hint: #b4b4ae;
   }
   .dash-title {
     font-size: clamp(34px, 3.9vw, 56px);
