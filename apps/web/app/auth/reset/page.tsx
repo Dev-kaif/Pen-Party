@@ -16,7 +16,6 @@ import {
   type Problem,
 } from "@/Component/auth/fields";
 import { authClient, checkSession, settled } from "@/Component/auth/session";
-import { landingTheme } from "@/Component/landing/fonts";
 
 function ResetPage() {
   const token = useSearchParams().get("token");
@@ -112,7 +111,7 @@ function ResetPage() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className={`${landingTheme} min-h-dvh`} />}>
+    <Suspense>
       <ResetPage />
     </Suspense>
   );

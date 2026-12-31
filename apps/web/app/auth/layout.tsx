@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { AuthFrame } from "@/Component/auth/AuthShell";
 
 /** Links from emails carry a secret, so their address goes nowhere else. */
 export const metadata: Metadata = {
@@ -11,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
-  return children;
+  return <AuthFrame>{children}</AuthFrame>;
 }

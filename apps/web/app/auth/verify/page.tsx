@@ -18,7 +18,6 @@ import {
   returnPath,
   settled,
 } from "@/Component/auth/session";
-import { landingTheme } from "@/Component/landing/fonts";
 
 /** Asks for a click, as mail scanners open every link in an email. */
 function VerifyPage() {
@@ -86,7 +85,7 @@ function VerifyPage() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className={`${landingTheme} min-h-dvh`} />}>
+    <Suspense>
       <VerifyPage />
     </Suspense>
   );

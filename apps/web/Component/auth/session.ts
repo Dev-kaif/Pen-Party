@@ -67,6 +67,15 @@ export function getUserId() {
 /** Asks the server whether the session still counts. */
 export async function checkSession() {
   await sessionStore.get().refetch();
+  // Logging in makes the client ask as well, which cancels the question above.
+  if (sessionStore.get().isRefetching)
+    await new Promise<void>((resolve) => {
+      const stop = sessionStore.listen(({ isRefetching }) => {
+        if (isRefetching) return;
+        stop();
+        resolve();
+      });
+    });
   return getUserId() !== null;
 }
 

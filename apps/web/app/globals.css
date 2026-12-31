@@ -836,6 +836,10 @@
       background-position: 20px 30px;
     }
   }
+  /* No empty card while it is not known yet what goes in it. */
+  .auth-main:not(:has(h1)) {
+    display: none;
+  }
   .auth-main {
     padding-block: 72px calc(16px + 24 * var(--roomy));
   }

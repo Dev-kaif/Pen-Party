@@ -12,7 +12,6 @@ import {
   settled,
   useUser,
 } from "@/Component/auth/session";
-import { landingTheme } from "@/Component/landing/fonts";
 
 function AuthPage() {
   const searchParams = useSearchParams();
@@ -70,7 +69,7 @@ function AuthPage() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className={`${landingTheme} min-h-dvh`} />}>
+    <Suspense>
       <AuthPage />
     </Suspense>
   );
