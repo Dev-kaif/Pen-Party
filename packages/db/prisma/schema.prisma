@@ -27,6 +27,7 @@ model User {
   accounts      Account[]
   room          Room[]
   Chat          Chat[]
+  chatMessages  ChatMessage[]
   memberships   RoomMember[]
   assets        Asset[]
   operations    CanvasOperation[]
@@ -99,6 +100,7 @@ model Room {
   adminId   Int
   admin     User         @relation(fields: [adminId], references: [id])
   Chat      Chat[]
+  messages  ChatMessage[]
   members   RoomMember[]
   invites   RoomInvite[]
   canvas    Canvas?
@@ -116,6 +118,34 @@ model RoomInvite {
   @@unique([roomId, role])
 }
 
+/// What people write to each other on a canvas.
+model ChatMessage {
+  id         Int      @id @default(autoincrement())
+  roomId     Int
+  userId     Int
+  /// Made by the sender, so that sending again never posts twice.
+  clientId   String
+  text       String   @db.VarChar(1000)
+  /// The AI command it starts with: draw, improve or solve.
+  command    String?
+  /// What the command added to the canvas.
+  elementIds String[] @default([])
+  createdAt  DateTime @default(now())
+  /// What the AI answered, as data. Set only on messages from the AI.
+  reply      Json?
+  /// The command an AI message answers, or the solution a question is about.
+  replyToId  Int?
+  room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replyTo    ChatMessage?  @relation("replies", fields: [replyToId], references: [id], onDelete: Cascade)
+  replies    ChatMessage[] @relation("replies")
+
+  @@unique([userId, clientId])
+  @@index([replyToId])
+  @@index([roomId, id])
+}
+
+/// Drawings from before canvas operations existed. Not messages.
 model Chat {
   id      Int    @id @default(autoincrement())
   message String
@@ -138,6 +168,8 @@ model RoomMember {
   roomId    Int
   userId    Int
   role      RoomRole @default(EDITOR)
+  /// The last chat message this member has seen.
+  chatReadId Int     @default(0)
   createdAt DateTime @default(now())
   room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)

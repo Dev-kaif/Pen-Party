@@ -49,8 +49,19 @@ export async function joinRoomWithCode(code: string, userId: number) {
     if (!room) return null;
     // Skipping duplicates covers people who are in already, and the same person
     // joining twice at once.
+    // Messages from before they joined are there to read, but not as unread.
+    const newest = await tx.chatMessage.findFirst({
+      where: { roomId: room.id },
+      orderBy: { id: "desc" },
+      select: { id: true },
+    });
     await tx.roomMember.createMany({
-      data: { roomId: room.id, userId, role: room.inviteRole },
+      data: {
+        roomId: room.id,
+        userId,
+        role: room.inviteRole,
+        chatReadId: newest?.id ?? 0,
+      },
       skipDuplicates: true,
     });
     // The code for editing lifts a viewer. No code ever takes access away.

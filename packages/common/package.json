@@ -11,7 +11,8 @@
     "@repo/typescript-config": "workspace:*"
   },
   "exports": {
-    "./schemas": "./dist/schemas.js"
+    "./schemas": "./dist/schemas.js",
+    "./chat": "./dist/chat.js"
   },
   "keywords": [],
   "author": "",

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  CHAT_MAX_LENGTH,
+  DRAWING_MAX_LENGTH,
+  type DrawnElement,
+} from "./chat.js";
 
 const aiCoordinate = z.number().finite().min(-100_000).max(100_000);
 const aiPositiveDimension = z.number().finite().positive().max(100_000);
@@ -487,6 +492,96 @@ const canvasMutation = z.discriminatedUnion("kind", [
     elementId: z.string().min(1).max(512),
   }),
 ]);
+const chatRoomId = z.number().int().positive();
+const messageId = z.number().int().positive().max(2_147_483_647);
+/** Made by the sender, so that sending again never posts twice. */
+const clientId = z.uuid();
+
+const drawnElement = canvasElement.transform((value) => value as DrawnElement);
+const aiText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // PostgreSQL cannot store the null character.
+    .refine((text) => !text.includes("\0"));
+const solvedProblem = z.object({
+  problem: z
+    .string()
+    .max(1000)
+    .refine((text) => !text.includes("\0")),
+  steps: z.array(aiText(500)).max(30),
+  answer: aiText(300).nullable(),
+  missing: aiText(200).optional(),
+});
+export const SolvedProblemsSchema = z.array(solvedProblem).max(12);
+export const AiReplySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("solution"), problems: SolvedProblemsSchema }),
+  z.object({ kind: z.literal("text"), text: aiText(2000) }),
+  z
+    .object({
+      kind: z.literal("drawing"),
+      title: aiText(80),
+      elements: z.array(drawnElement).max(500),
+      before: z.array(drawnElement).max(500).optional(),
+    })
+    .refine((value) => {
+      const json = JSON.stringify(value);
+      return (
+        json.length <= DRAWING_MAX_LENGTH + 1000 && !json.includes("\\u0000")
+      );
+    }, "The drawing is too large"),
+]);
+/** A question about a solution, with what was asked about it before. */
+export const FollowUpSchema = z.object({
+  problems: SolvedProblemsSchema.min(1),
+  earlier: z
+    .array(z.object({ question: aiText(1000), answer: aiText(2000) }))
+    .max(6),
+  question: aiText(1000),
+});
+
+const chatSend = z.object({
+  type: z.literal("chat:send"),
+  roomId: chatRoomId,
+  clientId,
+  // PostgreSQL cannot store the null character.
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CHAT_MAX_LENGTH)
+    .refine((text) => !text.includes("\0")),
+  /** Where the sender points, for a message shown beside their cursor. */
+  at: z.object({ x: z.number(), y: z.number() }).optional(),
+  /** The solution this asks the AI about. */
+  about: messageId.optional(),
+});
+/** What the AI answered to a message of the sender. */
+const chatReply = z.object({
+  type: z.literal("chat:reply"),
+  roomId: chatRoomId,
+  id: messageId,
+  reply: AiReplySchema,
+});
+const chatResult = z.object({
+  type: z.literal("chat:result"),
+  roomId: chatRoomId,
+  id: messageId,
+  elementIds: z.array(z.string().min(1).max(64)).min(1).max(500),
+});
+const chatTyping = z.object({
+  type: z.literal("chat:typing"),
+  roomId: chatRoomId,
+  typing: z.boolean(),
+});
+const chatRead = z.object({
+  type: z.literal("chat:read"),
+  roomId: chatRoomId,
+  id: messageId,
+});
+
 export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("join_room"),
@@ -501,11 +596,11 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     roomId: z.number().int().positive(),
     message: socketPayload,
   }),
-  z.object({
-    type: z.literal("ai"),
-    roomId: z.number().int().positive(),
-    message: socketPayload,
-  }),
+  chatSend,
+  chatReply,
+  chatResult,
+  chatTyping,
+  chatRead,
   z.object({
     type: z.literal("canvas:create"),
     roomId: z.number().int().positive(),
@@ -563,3 +658,4 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     presence: z.record(z.string(), z.unknown()),
   }),
 ]);
+export type WebSocketMessage = z.infer<typeof WebSocketMessageSchema>;
