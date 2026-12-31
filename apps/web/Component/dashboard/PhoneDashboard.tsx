@@ -1,7 +1,11 @@
 "use client";
 
 import { ThemeSwitch } from "../theme/ThemeSwitch";
+import { useState } from "react";
 import { Plus } from "lucide-react";
+import { Fold } from "../Fold";
+import { holdInView } from "../holdInView";
+import type { RoomEntry } from "../rooms/api";
 import { ActivityList, Faces, Preview } from "./parts";
 import {
   Account,
@@ -13,10 +17,41 @@ import {
   status,
   type LayoutProps,
 } from "./shared";
+import { useListMotion } from "./useListMotion";
+
+/** Loaded once it is first opened, and kept so that it can close smoothly. */
+function Details({
+  open,
+  room,
+  ...actions
+}: LayoutProps & { open: boolean; room: RoomEntry }) {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return (
+    <Fold open={open}>
+      {opened && (
+        <div className="px-5 pt-2.5 pb-5">
+          <Preview
+            room={room}
+            className="h-[200px] border-3 border-(--ink) p-3"
+          />
+          <div className="my-4 min-h-14">
+            <ActivityList room={room} limit={2} />
+          </div>
+          <Actions room={room} {...actions} />
+        </div>
+      )}
+    </Fold>
+  );
+}
 
 export function PhoneDashboard({ board, onDialog }: LayoutProps) {
   // The first canvas starts open. Tapping an open one closes it.
   const openId = board.pickedId === null ? board.shown[0]?.id : board.pickedId;
+  const list = useListMotion(
+    board.shown.map(({ id }) => id),
+    { instant: !!board.search, slides: false },
+  );
   return (
     <div className="min-h-dvh pb-[72px]">
       <header>
@@ -38,7 +73,7 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
 
       <main>
         <ListNote board={board} />
-        <ul>
+        <ul ref={list}>
           {board.shown.map((room) => {
             const open = room.id === openId;
             return (
@@ -47,7 +82,10 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
                   type="button"
                   aria-expanded={open}
                   aria-current={open}
-                  onClick={() => board.pick(open ? 0 : room.id)}
+                  onClick={(event) => {
+                    board.pick(open ? 0 : room.id);
+                    if (!open) holdInView(event.currentTarget);
+                  }}
                   className="dash-row flex min-h-[87px] w-full cursor-pointer items-center gap-3 px-5 py-2 text-left"
                 >
                   <span className="min-w-0 flex-1">
@@ -60,18 +98,12 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
                   </span>
                   <Faces members={room.members} />
                 </button>
-                {open && (
-                  <div className="px-5 pt-2.5 pb-5">
-                    <Preview
-                      room={room}
-                      className="h-[200px] border-3 border-(--ink) p-3"
-                    />
-                    <div className="my-4">
-                      <ActivityList room={room} ownId={board.ownId} limit={2} />
-                    </div>
-                    <Actions room={room} board={board} onDialog={onDialog} />
-                  </div>
-                )}
+                <Details
+                  open={open}
+                  room={room}
+                  board={board}
+                  onDialog={onDialog}
+                />
               </li>
             );
           })}
@@ -82,7 +114,7 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
         <button
           type="button"
           onClick={() => onDialog({ kind: "create" })}
-          className="flex cursor-pointer items-center justify-center gap-3 bg-(--ink) text-(--paper)"
+          className="dash-new flex cursor-pointer items-center justify-center gap-3 bg-(--ink) text-(--paper)"
         >
           <Plus aria-hidden />
           New canvas
@@ -90,7 +122,7 @@ export function PhoneDashboard({ board, onDialog }: LayoutProps) {
         <button
           type="button"
           onClick={() => onDialog({ kind: "code" })}
-          className="cursor-pointer"
+          className="dash-code cursor-pointer"
         >
           Enter code
         </button>

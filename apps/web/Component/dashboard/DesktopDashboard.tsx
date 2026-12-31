@@ -6,6 +6,7 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ActivityList, Faces, Preview } from "./parts";
+import { useListMotion } from "./useListMotion";
 import {
   Account,
   Actions,
@@ -55,6 +56,11 @@ function JoinField({ board }: Pick<LayoutProps, "board">) {
 export function DesktopDashboard({ board, onDialog }: LayoutProps) {
   const picked =
     board.shown.find(({ id }) => id === board.pickedId) ?? board.shown[0];
+  const list = useListMotion(
+    board.shown.map(({ id }) => id),
+    // Typing in the search must not set the whole list in motion.
+    { instant: !!board.search, slides: true },
+  );
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex min-h-[97px] flex-wrap items-center gap-x-4 gap-y-3 border-b-2 border-(--ink) py-4 pr-6 pl-6 min-[1200px]:pr-12 min-[1200px]:pl-12">
@@ -78,13 +84,13 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
           <button
             type="button"
             onClick={() => onDialog({ kind: "create" })}
-            className="dash-title flex h-[90px] w-full cursor-pointer items-center justify-between bg-(--ink) pr-11 pl-6 text-(--paper) min-[1200px]:pl-12"
+            className="dash-new dash-title flex h-[90px] w-full cursor-pointer items-center justify-between bg-(--ink) pr-11 pl-6 text-(--paper) min-[1200px]:pl-12"
           >
             New canvas
             <Plus aria-hidden className="size-11" />
           </button>
           <ListNote board={board} />
-          <ul>
+          <ul ref={list}>
             {board.shown.map((room) => (
               <li key={room.id} className="border-b-2 border-(--ink)">
                 <button
@@ -110,26 +116,27 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
         {picked && (
           <aside
             aria-label={picked.name}
-            className="flex min-h-0 flex-col overflow-y-auto"
+            className="dash-fade flex min-h-0 flex-col overflow-y-auto"
           >
             <Preview
               room={picked}
               className="min-h-[220px] flex-1 border-b-3 border-(--ink)"
             />
             <div className="px-5 pt-7 min-[1000px]:px-8 pb-[30px]">
-              <h2 className="truncate text-[31px] leading-9 font-bold tracking-[-0.05em]">
+              <h2
+                key={`name ${picked.id}`}
+                className="dash-swap truncate text-[31px] leading-9 font-bold tracking-[-0.05em]"
+              >
                 {picked.name}
               </h2>
-              <p className="truncate text-[17px] text-(--hint)">
+              <p
+                key={`people ${picked.id}`}
+                className="dash-swap truncate text-[17px] text-(--hint)"
+              >
                 With {picked.members.map(({ name }) => name).join(", ")}
               </p>
               <div className="mt-6 mb-7 min-h-[124px]">
-                <ActivityList
-                  room={picked}
-                  ownId={board.ownId}
-                  limit={3}
-                  faces
-                />
+                <ActivityList room={picked} limit={3} faces />
               </div>
               <Actions room={picked} board={board} onDialog={onDialog} />
             </div>

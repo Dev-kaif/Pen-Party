@@ -17,18 +17,16 @@ import {
   type RoomEntry,
 } from "../rooms/api";
 
-/** Mounted only while open, so closing is all there is to report. */
+type SheetProps = { open: boolean; onClose: () => void };
+
 function Sheet({
+  open,
   title,
   onClose,
   children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
+}: SheetProps & { title: string; children: ReactNode }) {
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogTitle>{title}</DialogTitle>
         {children}
@@ -53,15 +51,14 @@ const clean = (text: string) => text.replace(/[^a-z0-9]/gi, "").toUpperCase();
 export function CodeSheet({
   busy,
   onJoin,
-  onClose,
-}: {
+  ...sheet
+}: SheetProps & {
   busy: boolean;
   onJoin: (code: string) => void;
-  onClose: () => void;
 }) {
   const [code, setCode] = useState("");
   return (
-    <Sheet title="Got a code?" onClose={onClose}>
+    <Sheet title="Got a code?" {...sheet}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -113,18 +110,17 @@ export function NameSheet({
   initial = "",
   busy,
   onSubmit,
-  onClose,
-}: {
+  ...sheet
+}: SheetProps & {
   title: string;
   action: string;
   initial?: string;
   busy?: boolean;
   onSubmit: (name: string) => void;
-  onClose: () => void;
 }) {
   const [name, setName] = useState(initial);
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} {...sheet}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -177,7 +173,9 @@ function CopyRow({ label, value }: { label: string; value: string }) {
           onClick={copy}
           className="-ml-0.5 h-14 min-w-24 px-3"
         >
-          {state}
+          <span key={state} className="dash-swap inline-block">
+            {state}
+          </span>
         </Button>
       </div>
     </div>
@@ -187,10 +185,9 @@ function CopyRow({ label, value }: { label: string; value: string }) {
 /** The codes and links that let people in. People are managed on the canvas. */
 export function ShareSheet({
   room,
-  onClose,
-}: {
+  ...sheet
+}: SheetProps & {
   room: RoomEntry;
-  onClose: () => void;
 }) {
   const [codes, setCodes] = useState<InviteCodes>();
   const [role, setRole] = useState<JoinRole>("EDITOR");
@@ -208,7 +205,7 @@ export function ShareSheet({
     };
   }, [room.id]);
   return (
-    <Sheet title="Share canvas" onClose={onClose}>
+    <Sheet title="Share canvas" {...sheet}>
       <p className="mb-5 truncate text-(--hint)">{room.name}</p>
       {error && <p role="alert">{error}</p>}
       {!codes && !error && <p className="text-(--hint)">Loading…</p>}

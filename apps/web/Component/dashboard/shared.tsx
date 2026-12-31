@@ -49,7 +49,7 @@ export function Account({ board }: { board: Dashboard }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Your account"
-        className="shrink-0 cursor-pointer rounded-full"
+        className="canvas-press shrink-0 rounded-full"
       >
         <Avatar name={user?.name ?? ""} className="size-11 text-lg" />
       </DropdownMenuTrigger>

@@ -15,6 +15,7 @@ import {
   type Activity,
   type RoomEntry,
 } from "../rooms/api";
+import { order } from "../landing/order";
 import { useTheme } from "../theme/theme";
 import { describe, timeAgo } from "./format";
 
@@ -63,17 +64,17 @@ export function Preview({
   className?: string;
 }) {
   const dark = useTheme() === "dark";
-  const [loaded, setLoaded] = useState<{
-    id: number;
-    elements: CanvasElement[];
-    fontFace: string;
-  }>();
+  // Kept for every canvas looked at, so going back to one shows it at once.
+  const [loaded, setLoaded] = useState<
+    Record<number, { elements: CanvasElement[]; fontFace: string }>
+  >({});
   useEffect(() => {
     let current = true;
     const show = async (elements: CanvasElement[]) => {
       const fontFace = usesDefaultFont(elements) ? await canvasFontFace() : "";
       if (fontFace) await loadCanvasFont();
-      if (current) setLoaded({ id: room.id, elements, fontFace });
+      if (current)
+        setLoaded((all) => ({ ...all, [room.id]: { elements, fontFace } }));
     };
     listElements(room.id).then(show, () => show([]));
     return () => {
@@ -81,10 +82,8 @@ export function Preview({
     };
   }, [room.id, room.editedAt]);
 
-  const { elements, fontFace } =
-    loaded?.id === room.id
-      ? loaded
-      : { elements: undefined, fontFace: undefined };
+  const elements = loaded[room.id]?.elements;
+  const fontFace = loaded[room.id]?.fontFace;
   const src = useMemo(() => {
     if (!elements?.length) return elements && "";
     try {
@@ -111,63 +110,80 @@ export function Preview({
         // A data address of our own drawing. There is nothing to optimize.
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          key={room.id}
           src={src}
           alt={`Preview of ${room.name}`}
-          className="dash-fade h-full w-full object-contain"
+          className="dash-picture h-full w-full object-contain"
         />
       ) : (
-        <p className="dash-hand text-2xl text-(--hint)">Nothing drawn yet</p>
+        <p
+          key={room.id}
+          className="dash-picture dash-hand text-2xl text-(--hint)"
+        >
+          Nothing drawn yet
+        </p>
       )}
     </div>
   );
 }
 
 function useActivity(room: RoomEntry) {
-  const [result, setResult] = useState<{ id: number; list: Activity[] }>();
+  const [lists, setLists] = useState<Record<number, Activity[]>>({});
   useEffect(() => {
     let current = true;
-    listActivity(room.id).then(
-      (list) => current && setResult({ id: room.id, list }),
-      () => current && setResult({ id: room.id, list: [] }),
-    );
+    const show = (list: Activity[]) =>
+      current && setLists((all) => ({ ...all, [room.id]: list }));
+    listActivity(room.id).then(show, () => show([]));
     return () => {
       current = false;
     };
   }, [room.id, room.editedAt]);
-  return result?.id === room.id ? result.list : undefined;
+  return lists[room.id];
 }
 
+/** What the others changed lately. */
 export function ActivityList({
   room,
-  ownId,
   faces,
   limit,
 }: {
   room: RoomEntry;
-  ownId: number | null;
   faces?: boolean;
   limit: number;
 }) {
   const activity = useActivity(room);
   if (!activity)
     return (
-      <div aria-label="Loading changes" className="flex flex-col gap-4">
-        <Skeleton className="h-[30px] w-full" />
-        <Skeleton className="h-[30px] w-2/3" />
+      <div
+        aria-label="Loading changes"
+        className={cn("flex flex-col", faces ? "gap-4" : "gap-1.5")}
+      >
+        <Skeleton className={cn("w-full", faces ? "h-[30px]" : "h-[25px]")} />
+        <Skeleton className={cn("w-2/3", faces ? "h-[30px]" : "h-[25px]")} />
       </div>
     );
   if (!activity.length)
-    return <p className="text-[17px] text-(--hint)">No changes yet.</p>;
+    return (
+      <p key={room.id} className="dash-rise text-[17px] text-(--hint)">
+        {room.members.length > 1
+          ? "No changes from the others yet."
+          : "Only you are here so far."}
+      </p>
+    );
   return (
-    <ul className={cn("flex flex-col", faces ? "gap-4" : "gap-1.5")}>
-      {activity.slice(0, limit).map((entry) => (
+    <ul
+      key={room.id}
+      className={cn("flex flex-col", faces ? "gap-4" : "gap-1.5")}
+    >
+      {activity.slice(0, limit).map((entry, i) => (
         <li
           key={`${entry.at}-${entry.userId}-${entry.verb}`}
-          className="dash-fade flex items-center gap-3 text-[17px]"
+          style={order(i)}
+          className="dash-rise flex items-center gap-3 text-[17px]"
         >
           {faces && <Avatar name={entry.name} />}
           <span className="min-w-0 flex-1 truncate font-bold">
-            {describe(entry, ownId)}
+            {describe(entry)}
           </span>
           <span className="shrink-0 text-(--hint)">{timeAgo(entry.at)}</span>
         </li>

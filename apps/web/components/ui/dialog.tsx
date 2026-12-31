@@ -16,7 +16,7 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <DialogPortal>
-    <DialogPrimitive.Overlay className="dash-fade fixed inset-0 z-50 bg-[#111110]/60" />
+    <DialogPrimitive.Overlay className="dash-shade fixed inset-0 z-50 bg-[#111110]/60" />
     <DialogPrimitive.Content
       ref={ref}
       aria-describedby={undefined}

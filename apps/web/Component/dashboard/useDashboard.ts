@@ -94,7 +94,6 @@ export function useDashboard() {
 
   return {
     user,
-    ownId: user ? getUserId() : null,
     rooms,
     shown,
     failed,

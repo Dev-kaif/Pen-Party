@@ -143,12 +143,13 @@ router.get("/rooms", async (req, res, next) => {
   }
 });
 
+/** What the others did. Nobody needs to be told about their own changes. */
 router.get("/room/:roomId/activity", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, MEMBERS);
     const operations = await client.canvasOperation.findMany({
-      where: { canvas: { roomId } },
+      where: { canvas: { roomId }, actorId: { not: req.user!.id } },
       orderBy: { revision: "desc" },
       take: 200,
       select: {

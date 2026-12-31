@@ -879,18 +879,77 @@
     );
     transform: scaleX(0);
     transform-origin: left;
+    opacity: 0.35;
+    transition:
+      transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+      opacity 120ms ease;
+  }
+  .dash-row {
+    transition: color 120ms ease;
   }
   .dash-row[aria-current="true"] {
     color: var(--on-mark);
   }
   .dash-row[aria-current="true"]::before {
     transform: none;
-    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+    opacity: 1;
+    transition-duration: 220ms, 120ms;
   }
   @media (hover: hover) and (pointer: fine) {
     .dash-row:not([aria-current="true"]):hover::before {
       transform: none;
-      opacity: 0.35;
+    }
+    .dash-new:hover svg {
+      transform: rotate(90deg);
+    }
+  }
+  .dash-new svg {
+    transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .dash-new:active svg {
+    transform: rotate(90deg) scale(0.9);
+  }
+  .dash-code {
+    transition: background-color 120ms ease;
+  }
+  .dash-code:active {
+    background: var(--mark);
+    color: var(--on-mark);
+  }
+  /* The dark patch behind the chosen option. */
+  .toggle-patch {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--ink);
+    transition: clip-path 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .dash-rise {
+    animation: dash-rise 280ms cubic-bezier(0.23, 1, 0.32, 1)
+      calc(var(--i, 0) * 45ms) backwards;
+  }
+  @keyframes dash-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .dash-swap {
+    transition:
+      opacity 180ms ease,
+      filter 180ms ease;
+    @starting-style {
+      opacity: 0;
+      filter: blur(2px);
+    }
+  }
+  .dash-picture {
+    transition:
+      opacity 220ms ease,
+      transform 280ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.98);
     }
   }
   .dash-row:focus-visible {
@@ -921,12 +980,49 @@
     border: 3px solid var(--ink);
     background: var(--paper);
     padding: 24px 20px 28px;
-    transition:
-      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
-    @starting-style {
+    animation: dash-sheet 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  /* Animations, as only those are waited for before it is taken away. */
+  .dash-sheet[data-state="closed"] {
+    pointer-events: none;
+    animation: dash-sheet-out 140ms ease-out forwards;
+  }
+  .dash-shade {
+    animation: dash-shade 200ms ease;
+  }
+  .dash-shade[data-state="closed"] {
+    animation: dash-shade-out 160ms ease forwards;
+  }
+  @keyframes dash-sheet {
+    from {
       opacity: 0;
       transform: translateY(16px);
+    }
+  }
+  @keyframes dash-sheet-out {
+    to {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes dash-slide {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes dash-slide-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes dash-shade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes dash-shade-out {
+    to {
+      opacity: 0;
     }
   }
   /* The chat on phones slides up from the bottom. */
@@ -946,16 +1042,32 @@
       translate: -50% 0;
       width: 100%;
       border-width: 3px 0 0;
+      animation: dash-slide 320ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .dash-sheet[data-state="closed"] {
+      animation: dash-slide-out 200ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .dash-sheet {
-      transition: opacity 200ms ease;
+      animation: dash-shade 200ms ease;
+    }
+    .dash-sheet[data-state="closed"] {
+      animation: dash-shade-out 160ms ease forwards;
+    }
+    .dash-rise {
+      animation-name: dash-shade;
+    }
+    .dash-picture {
+      transition: opacity 220ms ease;
       @starting-style {
         transform: none;
       }
     }
-    .dash-row[aria-current="true"]::before {
+    .dash-row::before,
+    .dash-row[aria-current="true"]::before,
+    .dash-new svg,
+    .toggle-patch {
       transition: none;
     }
   }

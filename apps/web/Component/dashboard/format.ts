@@ -30,8 +30,8 @@ export function timeAgo(value: string, now = new Date()) {
   return day.charAt(0).toUpperCase() + day.slice(1);
 }
 
-export function describe(entry: Activity, ownId: number | null) {
-  const who = entry.userId === ownId ? "You" : entry.name;
+export function describe(entry: Activity) {
+  const who = entry.name;
   if (entry.verb === "cleared") return `${who} cleared the canvas`;
   const { count, noun } = entry;
   const thing =
