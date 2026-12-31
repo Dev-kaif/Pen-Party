@@ -11,10 +11,10 @@ import {
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { getCanvasSync } from "@repo/db/canvas";
 import { listChatMessages } from "@repo/db/chat";
-import { JoinCodeSchema, RoomSchema } from "@repo/common/schemas";
+import { JoinCodeSchema, MAX_ID, RoomSchema } from "@repo/common/schemas";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
-import { DRAWING_WINDOW_MS, summarize } from "./activity.js";
+import { DRAWING_WINDOW_MS, summarize, type Operation } from "./activity.js";
 
 const router: ExpressRouter = Router();
 router.use(auth);
@@ -35,6 +35,7 @@ function roomIdFrom(value: string) {
   const id = Number(value);
   if (!Number.isSafeInteger(id) || id < 1)
     throw new AppError(400, "Invalid room ID", "INVALID_ROOM_ID");
+  if (id > MAX_ID) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
   return id;
 }
 
@@ -111,30 +112,24 @@ router.get("/rooms", async (req, res, next) => {
               // Names only. Email addresses stay private.
               select: { userId: true, user: { select: { name: true } } },
             },
-            canvas: {
-              select: {
-                operations: {
-                  orderBy: { revision: "desc" },
-                  take: 1,
-                  select: { createdAt: true },
-                },
-              },
-            },
+            canvas: { select: { id: true, updatedAt: true } },
           },
         },
       },
     });
-    const recent = await client.canvasOperation.findMany({
+    // Everyone who changed one of them lately, once for each canvas.
+    const recent = await client.canvasOperation.groupBy({
+      by: ["canvasId", "actorId"],
       where: {
-        canvas: { roomId: { in: memberships.map(({ room }) => room.id) } },
+        canvasId: {
+          in: memberships.flatMap(({ room }) => room.canvas?.id ?? []),
+        },
         createdAt: { gt: new Date(Date.now() - DRAWING_WINDOW_MS) },
       },
-      distinct: ["canvasId", "actorId"],
-      select: { canvas: { select: { roomId: true } } },
     });
     const drawing = new Map<number, number>();
-    for (const { canvas } of recent)
-      drawing.set(canvas.roomId, (drawing.get(canvas.roomId) ?? 0) + 1);
+    for (const { canvasId } of recent)
+      drawing.set(canvasId, (drawing.get(canvasId) ?? 0) + 1);
     res.json({
       rooms: memberships.map(
         ({ role, room: { members, canvas, ...room } }) => ({
@@ -144,8 +139,8 @@ router.get("/rooms", async (req, res, next) => {
             userId,
             name: user.name,
           })),
-          editedAt: canvas?.operations[0]?.createdAt ?? room.createdAt,
-          drawing: drawing.get(room.id) ?? 0,
+          editedAt: canvas?.updatedAt ?? room.createdAt,
+          drawing: (canvas && drawing.get(canvas.id)) ?? 0,
         }),
       ),
     });
@@ -159,18 +154,18 @@ router.get("/room/:roomId/activity", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, MEMBERS);
-    const operations = await client.canvasOperation.findMany({
-      where: { canvas: { roomId }, actorId: { not: req.user!.id } },
-      orderBy: { revision: "desc" },
-      take: 200,
-      select: {
-        actorId: true,
-        actor: { select: { name: true } },
-        kind: true,
-        payload: true,
-        createdAt: true,
-      },
-    });
+    // Only what is told about each change. Its whole element can be a photo.
+    const operations = await client.$queryRaw<Operation[]>`
+      SELECT latest."actorId", actor."name", latest."kind", latest."createdAt",
+        COALESCE(latest."payload" #>> '{element,id}', latest."payload" ->> 'id') AS "elementId",
+        latest."payload" #>> '{element,type}' AS "elementType"
+      FROM (
+        SELECT operation.* FROM "CanvasOperation" operation
+        JOIN "Canvas" canvas ON canvas."id" = operation."canvasId"
+        WHERE canvas."roomId" = ${roomId} AND operation."actorId" <> ${req.user!.id}
+        ORDER BY operation."revision" DESC LIMIT 200
+      ) latest JOIN "User" actor ON actor."id" = latest."actorId"
+      ORDER BY latest."revision" DESC`;
     res.json({ activity: summarize(operations.reverse()) });
   } catch (error) {
     next(error);
@@ -316,7 +311,7 @@ router.get("/room/:roomId/chat", async (req, res, next) => {
       .number()
       .int()
       .positive()
-      .max(2_147_483_647)
+      .max(MAX_ID)
       .optional()
       .safeParse(req.query.before);
     if (!before.success)

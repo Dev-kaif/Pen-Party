@@ -63,7 +63,8 @@ export class CanvasRenderer {
   private liftedKey = "";
   private light = false;
   private resources: ImageResources;
-  private paths = new Map<string, { element: CanvasElement; path: Path2D }>();
+  /** Elements are never changed, only replaced. */
+  private paths = new WeakMap<CanvasElement, Path2D>();
   constructor(
     private canvas: HTMLCanvasElement,
     private context: CanvasRenderingContext2D,
@@ -117,6 +118,7 @@ export class CanvasRenderer {
     }
     const sceneContext = this.sceneCanvas.getContext("2d")!;
     if (this.sceneDirty) {
+      this.resources.begin();
       sceneContext.setTransform(1, 0, 0, 1, 0, 0);
       sceneContext.clearRect(0, 0, width, height);
       sceneContext.setTransform(
@@ -398,8 +400,22 @@ export class CanvasRenderer {
     time = 0,
     fade = 1,
   ) {
-    if (this.light) e = onLightBackground(e);
     ctx.save();
+    try {
+      this.paintElement(ctx, e, time, fade);
+    } catch {
+      // One element that makes no sense must not take the others with it.
+    }
+    ctx.restore();
+  }
+
+  private paintElement(
+    ctx: CanvasRenderingContext2D,
+    e: CanvasElement,
+    time: number,
+    fade: number,
+  ) {
+    if (this.light) e = onLightBackground(e);
     if (e.rotation) {
       const { x, y } = centerOf(geometryBoundsOf(e));
       ctx.translate(x, y);
@@ -527,7 +543,6 @@ export class CanvasRenderer {
         // Of a kind that is not known here. It stays in the scene, unseen.
         break;
     }
-    ctx.restore();
   }
   /** The axes and grid of a plot, growing out from the origin. */
   private drawPlotFrame(
@@ -738,8 +753,8 @@ export class CanvasRenderer {
     if (e.strokeColor) ctx.stroke();
   }
   private pathFor(e: CanvasElement) {
-    const cached = this.paths.get(e.id);
-    if (cached?.element === e) return cached.path;
+    const cached = this.paths.get(e);
+    if (cached) return cached;
     const path = new Path2D();
     if (e.type === "rectangle") path.rect(e.x, e.y, e.width, e.height);
     else if (e.type === "circle")
@@ -779,15 +794,11 @@ export class CanvasRenderer {
       });
       if (e.type === "polygon") path.closePath();
     }
-    this.paths.delete(e.id);
-    this.paths.set(e.id, { element: e, path });
-    if (this.paths.size > 2048)
-      this.paths.delete(this.paths.keys().next().value!);
+    this.paths.set(e, path);
     return path;
   }
   dispose() {
     this.resources.dispose();
-    this.paths.clear();
     this.sceneCanvas.width = 0;
     this.sceneCanvas.height = 0;
     this.overlayCanvas.width = 0;

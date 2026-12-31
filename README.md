@@ -194,7 +194,7 @@ API routes, the WebSocket protocol, the database and every setting are in the [b
 - Set `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_WS_URL` **before building** the web app.
 - Give both services the same `BETTER_AUTH_SECRET`. Make one with `openssl rand -base64 32`; do not use the one from the example file.
 - Put the web app and both services under one parent domain and set `COOKIE_DOMAIN` to it, or logins will not work.
-- Set `CORS_ORIGINS` to the address of the web app and `BETTER_AUTH_URL` to the address of the API server.
+- Set `CORS_ORIGINS` to the address of the web app on both servers, and `BETTER_AUTH_URL` to the address of the API server.
 - Back up the database, then run `pnpm --filter @repo/db exec prisma migrate deploy` before starting a new version.
 
 ## Known limits

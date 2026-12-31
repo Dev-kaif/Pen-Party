@@ -718,3 +718,50 @@ test("the others see that someone was removed, even when nothing happens", async
     a.inbox.some((m) => m.type === "presence:leave" && m.userId === editor.id),
   );
 });
+
+test("only pages of the web app can connect", async () => {
+  const from = async (origin) => {
+    const socket = new WebSocket(endpoint, {
+      headers: { cookie: user.cookie, origin },
+    });
+    return new Promise((resolve) => {
+      socket.on("open", () => {
+        socket.close();
+        resolve("open");
+      });
+      socket.on("error", ({ message }) => resolve(message));
+    });
+  };
+  assert.match(await from("https://elsewhere.example"), /401/);
+  assert.equal(await from("http://localhost:3000"), "open");
+});
+
+test("a huge cursor or preview reaches nobody", async () => {
+  const { editor, open } = await pair();
+  const [a, b] = [await open(user), await open(editor)];
+  const junk = "x".repeat(3_000_000);
+  b.send({ type: "presence:update", presence: { x: 1, y: 2, junk } });
+  b.send({ type: "canvas:preview", preview: { active: true, junk } });
+  await settle(300);
+  const cursor = a.inbox.findLast((m) => m.type === "presence:update");
+  assert.deepEqual(
+    [cursor.presence.x, cursor.presence.y, cursor.presence.junk],
+    [1, 2, undefined],
+  );
+  assert.ok(!a.inbox.some((m) => m.type === "canvas:preview"));
+  assert.equal(a.socket.readyState, WebSocket.OPEN);
+});
+
+test("a drag that loses its connection does not stay on other screens", async () => {
+  const { editor, open } = await pair();
+  const [a, b] = [await open(user), await open(editor)];
+  b.send({ type: "canvas:preview", preview: { active: true, elements: [] } });
+  await settle();
+  // Connected again before the server noticed that the old one is gone.
+  await open(editor);
+  b.socket.terminate();
+  await settle();
+  const last = a.inbox.findLast((m) => m.type === "canvas:preview");
+  assert.equal(last.preview.active, false);
+  assert.ok(!a.inbox.some((m) => m.type === "presence:leave"));
+});

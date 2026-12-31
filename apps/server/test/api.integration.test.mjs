@@ -551,3 +551,33 @@ test("chat history comes in pages, for members only, with an unread count", asyn
     });
   }
 });
+
+test("requests that make no sense are refused, not server errors", async () => {
+  const { cookie } = await person("sense");
+  const status = async (path, options = {}) =>
+    (
+      await fetch(`${baseUrl}/api${path}`, {
+        ...options,
+        headers: {
+          cookie,
+          origin: "http://localhost:3000",
+          ...(typeof options.body === "string" && {
+            "content-type": "application/json",
+          }),
+          ...options.headers,
+        },
+      })
+    ).status;
+  const post = (body, headers) => ({ method: "POST", body, headers });
+  assert.equal(await status("/room/99999999999/details"), 404);
+  assert.equal(await status("/room/%E0/details"), 400);
+  assert.equal(await status("/room", post('{"name":"a\\u0000b"}')), 400);
+  const form = new FormData();
+  form.append("wrong", new Blob(["x"]), "x.png");
+  assert.equal(await status("/generate/vector", post(form)), 400);
+  // Nobody has to be logged in for this one.
+  assert.equal(
+    await status("/auth/get-access-token", post("x".repeat(100_000))),
+    413,
+  );
+});

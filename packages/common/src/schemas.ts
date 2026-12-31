@@ -5,6 +5,9 @@ import {
   type DrawnElement,
 } from "./chat.js";
 
+/** The largest id the database can hold. */
+export const MAX_ID = 2_147_483_647;
+
 const aiCoordinate = z.number().finite().min(-100_000).max(100_000);
 const aiPositiveDimension = z.number().finite().positive().max(100_000);
 const aiStyle = {
@@ -314,7 +317,14 @@ export const RoomSchema = z.object({
   name: z
     .string()
     .transform((name) => name.trim().replace(/\s+/g, " "))
-    .pipe(z.string().min(1).max(50)),
+    .pipe(
+      z
+        .string()
+        .min(1)
+        .max(50)
+        // Neither can be stored.
+        .refine((name) => !/[\0\p{Surrogate}]/u.test(name)),
+    ),
 });
 
 /** The code of a room, the way people type it: any case, dashes, O for 0. */
@@ -496,8 +506,8 @@ const canvasMutation = z.discriminatedUnion("kind", [
     elementId: z.string().min(1).max(512),
   }),
 ]);
-const chatRoomId = z.number().int().positive();
-const messageId = z.number().int().positive().max(2_147_483_647);
+const roomId = z.number().int().positive().max(MAX_ID);
+const messageId = roomId;
 /** Made by the sender, so that sending again never posts twice. */
 const clientId = z.uuid();
 
@@ -548,7 +558,7 @@ export const FollowUpSchema = z.object({
 
 const chatSend = z.object({
   type: z.literal("chat:send"),
-  roomId: chatRoomId,
+  roomId,
   clientId,
   // PostgreSQL cannot store the null character.
   text: z
@@ -565,35 +575,35 @@ const chatSend = z.object({
 /** What the AI answered to a message of the sender. */
 const chatReply = z.object({
   type: z.literal("chat:reply"),
-  roomId: chatRoomId,
+  roomId,
   id: messageId,
   reply: AiReplySchema,
 });
 const chatResult = z.object({
   type: z.literal("chat:result"),
-  roomId: chatRoomId,
+  roomId,
   id: messageId,
   elementIds: z.array(z.string().min(1).max(64)).min(1).max(500),
 });
 const chatTyping = z.object({
   type: z.literal("chat:typing"),
-  roomId: chatRoomId,
+  roomId,
   typing: z.boolean(),
 });
 const chatRead = z.object({
   type: z.literal("chat:read"),
-  roomId: chatRoomId,
+  roomId,
   id: messageId,
 });
 
 export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("join_room"),
-    roomId: z.number().int().positive(),
+    roomId,
   }),
   z.object({
     type: z.literal("leave_room"),
-    roomId: z.number().int().positive(),
+    roomId,
   }),
   chatSend,
   chatReply,
@@ -602,25 +612,25 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   chatRead,
   z.object({
     type: z.literal("canvas:create"),
-    roomId: z.number().int().positive(),
+    roomId,
     operationId,
     element: canvasElement,
   }),
   z.object({
     type: z.literal("canvas:update"),
-    roomId: z.number().int().positive(),
+    roomId,
     operationId,
     element: canvasElement,
   }),
   z.object({
     type: z.literal("canvas:delete"),
-    roomId: z.number().int().positive(),
+    roomId,
     operationId,
     elementId: z.string().min(1).max(512),
   }),
   z.object({
     type: z.literal("canvas:batch"),
-    roomId: z.number().int().positive(),
+    roomId,
     clear: z.boolean().optional(),
     expectedRevision: z.number().int().nonnegative().safe().optional(),
     operations: z
@@ -643,18 +653,23 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("canvas:preview"),
-    roomId: z.number().int().positive(),
+    roomId,
     preview: z.record(z.string(), z.unknown()),
   }),
   z.object({
     type: z.literal("canvas:sync"),
-    roomId: z.number().int().positive(),
+    roomId,
     afterRevision: z.number().int().nonnegative().safe().optional(),
   }),
   z.object({
     type: z.literal("presence:update"),
-    roomId: z.number().int().positive(),
-    presence: z.record(z.string(), z.unknown()),
+    roomId,
+    // Everyone gets this, many times a second, so it holds nothing else.
+    presence: z.object({
+      x: z.number().optional(),
+      y: z.number().optional(),
+      active: z.boolean().optional(),
+    }),
   }),
 ]);
 export type WebSocketMessage = z.infer<typeof WebSocketMessageSchema>;

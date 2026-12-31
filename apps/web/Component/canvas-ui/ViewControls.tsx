@@ -116,6 +116,7 @@ export function ViewControls({
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   useCanvasEvent("history", setHistory);
   const size = phone ? "size-11" : "size-9";
+  const zoom = Math.round((viewport?.zoom ?? 1) * 100);
   return (
     <>
       <div
@@ -200,12 +201,12 @@ export function ViewControls({
               <Minus size={16} />
             </IconButton>
             <IconButton
-              label="Reset zoom"
+              label={`${zoom}%, reset zoom`}
               shortcut="⌘0"
               className="h-9 w-16 text-[13px] font-bold tabular-nums"
               onClick={() => controls?.resetZoom()}
             >
-              {Math.round((viewport?.zoom ?? 1) * 100)}%
+              {zoom}%
             </IconButton>
             <IconButton
               label="Zoom in"

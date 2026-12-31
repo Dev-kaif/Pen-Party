@@ -98,6 +98,8 @@ function send(socket: Connection["socket"], payload: unknown) {
 // network jitter, which would otherwise drop every other message.
 const EPHEMERAL_INTERVAL_MS = 25;
 const ROLE_CACHE_MS = 2000;
+/** Previews are only a help. Larger ones would hold up everyone else. */
+const MAX_PREVIEW_LENGTH = 512 * 1024;
 
 function throttleEphemeral(
   connection: Connection,
@@ -391,7 +393,15 @@ export async function handleMessage(
       return;
     }
     connection.roles.set(message.roomId, role);
-    if (message.type === "canvas:preview" && role === "VIEWER") return;
+    if (
+      message.type === "canvas:preview" &&
+      (role === "VIEWER" || text.length > MAX_PREVIEW_LENGTH)
+    )
+      return;
+    if (message.type === "canvas:preview") {
+      if (message.preview.active) connection.previewing.add(message.roomId);
+      else connection.previewing.delete(message.roomId);
+    }
     if (message.type === "presence:update") {
       const { x, y, active } = message.presence;
       connection.lastPresence.set(
@@ -434,6 +444,7 @@ export async function handleMessage(
       new Set(activeUserIds),
       connection.socket,
       connection.userId,
+      true,
     );
     return;
   }

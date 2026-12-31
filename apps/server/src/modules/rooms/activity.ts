@@ -5,9 +5,10 @@ const SAME_SITTING_MS = 10 * 60_000;
 
 export type Operation = {
   actorId: number;
-  actor: { name: string };
+  name: string;
   kind: string;
-  payload: unknown;
+  elementId: string | null;
+  elementType: string | null;
   createdAt: Date;
 };
 
@@ -30,14 +31,6 @@ const NOUNS: Record<string, Activity["noun"]> = {
   mathematical: "graph",
 };
 
-function target(payload: unknown) {
-  const value = (payload ?? {}) as {
-    id?: string;
-    element?: { id?: string; type?: string };
-  };
-  return { id: value.element?.id ?? value.id, type: value.element?.type };
-}
-
 /**
  * Turns saved operations into a short history, newest first. Dragging a shape
  * saves many changes, so each shape is counted once per sitting.
@@ -56,7 +49,8 @@ export function summarize(oldestFirst: Operation[], limit = 3): Activity[] {
           : operation.kind === "delete_element"
             ? "removed"
             : "cleared";
-    const { id = "", type } = target(operation.payload);
+    const id = operation.elementId ?? "";
+    const type = operation.elementType;
     const last = groups.at(-1);
     const sameSitting =
       last?.userId === operation.actorId &&
@@ -74,7 +68,7 @@ export function summarize(oldestFirst: Operation[], limit = 3): Activity[] {
     } else
       groups.push({
         userId: operation.actorId,
-        name: operation.actor.name,
+        name: operation.name,
         verb,
         at: operation.createdAt,
         ids: new Set([id]),

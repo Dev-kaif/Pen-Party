@@ -43,6 +43,14 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
       .json({ message: "Malformed JSON request", code: "INVALID_JSON" });
     return;
   }
+  // An upload or address that makes no sense is not a fault of the server.
+  const { name, status } = (error ?? {}) as { name?: string; status?: number };
+  if (name === "MulterError" || (status && status >= 400 && status < 500)) {
+    res
+      .status(status ?? 400)
+      .json({ message: "Invalid request", code: "INVALID_REQUEST" });
+    return;
+  }
   const prismaError =
     typeof error === "object" && error !== null && "code" in error
       ? String(error.code)

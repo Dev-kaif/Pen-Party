@@ -4,9 +4,10 @@ import { summarize } from "../dist/modules/rooms/activity.js";
 
 const op = (minute, actorId, kind, id, type) => ({
   actorId,
-  actor: { name: actorId === 1 ? "Meera" : "Arjun" },
+  name: actorId === 1 ? "Meera" : "Arjun",
   kind: `${kind}_element`,
-  payload: kind === "delete" ? { id } : { element: { id, type } },
+  elementId: id,
+  elementType: type ?? null,
   createdAt: new Date(Date.UTC(2026, 0, 1, 10, minute)),
 });
 

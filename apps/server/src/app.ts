@@ -8,7 +8,9 @@ import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { authEnv } from "@repo/backend/env";
 
-const AUTH_ATTEMPTS = /^\/api\/auth\/(sign-in|sign-up)\//;
+/** Wherever a password can be guessed. */
+const AUTH_ATTEMPTS =
+  /^\/api\/auth\/(sign-in|sign-up|change-password|verify-password|delete-user)(\/|$)/;
 
 export function createApp(): Express {
   const origins = authEnv().CORS_ORIGINS;
@@ -65,7 +67,16 @@ export function createApp(): Express {
   app.get("/api/ping", (_req, res) => {
     res.status(200).send("pong");
   });
-  // Before the JSON parser, as Better Auth reads the body itself.
+  // As text, whatever it is. Better Auth reads it from there, and on its own
+  // would accept a body of any size from anyone.
+  app.use(
+    "/api/auth",
+    express.text({
+      // Logging out sends nothing, and has to stay that way.
+      type: (req) => req.headers["content-length"] !== "0",
+      limit: "64kb",
+    }),
+  );
   app.all("/api/auth/*splat", authHandler);
   app.use(express.json({ limit: "1mb" }));
   app.use("/api", roomRoutes);

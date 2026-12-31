@@ -23,7 +23,7 @@ import {
   solve,
   type AIImage,
 } from "@repo/ai";
-import { FollowUpSchema } from "@repo/common/schemas";
+import { FollowUpSchema, MAX_ID } from "@repo/common/schemas";
 import { logger } from "@repo/backend/logger";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
@@ -48,9 +48,33 @@ const limiter = new FixedWindowLimiter(
   env.AI_RATE_WINDOW_MS,
 );
 const activeByUser = new Map<number, number>();
+/**
+ * Failed requests are given back, but the provider still charges for answers
+ * that turn out to be unusable. Without an end to it, asking for something
+ * that always fails would be free.
+ */
+const refunds = new FixedWindowLimiter(5, 24 * 60 * 60_000);
+/** Nothing was answered, so nothing was charged. */
+const UNANSWERED = new Set(["AI_PROVIDER_LIMIT", "AI_MODEL_NO_VISION"]);
+
+function isRefundable(userId: number, error: unknown) {
+  if (!(error instanceof AIError) || UNANSWERED.has(error.code)) return true;
+  // Cancelling does not stop the provider from charging for the work.
+  if (error.code === "AI_CANCELLED") return false;
+  return refunds.consume(String(userId)).allowed;
+}
+
+/** Ends once the person is gone, so that no answer is made for nobody. */
+function untilGone(res: Response) {
+  const controller = new AbortController();
+  res.once("close", () => {
+    if (!res.writableEnded) controller.abort();
+  });
+  return controller.signal;
+}
 async function verifyEditor(req: Request) {
   const id = Number(req.body?.roomId);
-  if (!Number.isSafeInteger(id) || id < 1)
+  if (!Number.isSafeInteger(id) || id < 1 || id > MAX_ID)
     throw new AppError(400, "A valid room ID is required", "INVALID_ROOM_ID");
   const role = await roomRoleForUser(id, req.user!.id);
   if (!role) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
@@ -85,8 +109,7 @@ async function withinDailyLimit<T>(
   try {
     return await run();
   } catch (error) {
-    // Cancelling does not stop the provider from charging for the work.
-    if (!(error instanceof AIError && error.code === "AI_CANCELLED"))
+    if (isRefundable(userId, error))
       await returnAiRequest(userId, taken.day).catch((problem) =>
         logger.error("AI request could not be returned", {
           errorName: problem instanceof Error ? problem.name : "unknown",
@@ -115,13 +138,8 @@ async function loggedVectorRequest(
     hasScreenshot: Boolean(req.file),
   };
   logger.info("AI vector request started", fields);
-  const controller = new AbortController();
-  const onClose = () => {
-    if (!res.writableEnded) controller.abort();
-  };
-  res.once("close", onClose);
   try {
-    const content = await run(controller.signal);
+    const content = await run(untilGone(res));
     logger.info("AI vector request completed", {
       ...fields,
       resultKind: content.kind,
@@ -141,8 +159,6 @@ async function loggedVectorRequest(
       ...(error instanceof AppError ? { errorCode: error.code } : {}),
     });
     throw error;
-  } finally {
-    res.off("close", onClose);
   }
 }
 
@@ -238,10 +254,11 @@ router.post(
       );
     // A typed question can do without a picture.
     const image = req.file || !question ? validateImage(req) : undefined;
+    const signal = untilGone(res);
     await verifyEditor(req);
     try {
       const problems = await withinDailyLimit(req, () =>
-        solve(completeAI, { image, question }),
+        solve(completeAI, { image, question, signal }),
       );
       res.json({ problems });
     } catch (error) {
@@ -260,10 +277,11 @@ router.post(
         "Ask a question about a solution, with up to 1000 characters",
         "INVALID_PROMPT",
       );
+    const signal = untilGone(res);
     await verifyEditor(req);
     try {
       const reply = await withinDailyLimit(req, () =>
-        answerFollowUp(completeAI, followUp.data),
+        answerFollowUp(completeAI, followUp.data, signal),
       );
       res.json({ reply });
     } catch (error) {

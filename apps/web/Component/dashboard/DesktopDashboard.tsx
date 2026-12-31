@@ -23,7 +23,7 @@ function JoinField({ board }: Pick<LayoutProps, "board">) {
   const [code, setCode] = useState("");
   return (
     <form
-      className="flex h-[52px] shrink-0"
+      className="flex h-13 shrink-0"
       onSubmit={(event) => {
         event.preventDefault();
         if (code.trim()) void board.join(code);
@@ -37,7 +37,7 @@ function JoinField({ board }: Pick<LayoutProps, "board">) {
         maxLength={20}
         value={code}
         onChange={(event) => setCode(event.target.value)}
-        className="dash-hand h-[52px] w-[190px] px-3.5 text-2xl uppercase"
+        className="dash-hand h-13 w-47.5 px-3.5 text-2xl uppercase"
       />
       <Button
         type="submit"

@@ -13,7 +13,12 @@ const NAME_MAX_LENGTH = 50;
 /** Other people in a room see this name, so it cannot be empty or endless. */
 function cleanName(name: string) {
   const cleaned = name.trim();
-  if (!cleaned || cleaned.length > NAME_MAX_LENGTH)
+  if (
+    !cleaned ||
+    cleaned.length > NAME_MAX_LENGTH ||
+    // Neither half an emoji nor a null character can be stored.
+    /[\0\p{Surrogate}]/u.test(cleaned)
+  )
     throw new APIError("BAD_REQUEST", {
       code: "INVALID_NAME",
       message: `Enter a name of up to ${NAME_MAX_LENGTH} characters`,

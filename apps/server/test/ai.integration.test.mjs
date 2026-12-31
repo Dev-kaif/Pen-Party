@@ -385,3 +385,83 @@ test("a question about a solution brings the solution along", async () => {
   assert.equal((await ask({ ...body, question: " " })).status, 400);
   assert.equal((await ask({ ...body, roomId: 999999999 })).status, 404);
 });
+
+/** Someone of their own, as refunds are counted for a whole day. */
+async function newPerson(run) {
+  const mine = { token, userId, roomId };
+  const { headers, response } = await auth.api.signUpEmail({
+    body: {
+      name: "Other",
+      email: `other-${Date.now()}@example.test`,
+      password: "Correct-Horse-9!",
+    },
+    returnHeaders: true,
+  });
+  token = headers.getSetCookie()[0].split(";")[0];
+  userId = Number(response.user.id);
+  const room = await client.room.create({
+    data: {
+      name: "Other",
+      adminId: userId,
+      members: { create: { userId, role: "OWNER" } },
+    },
+  });
+  roomId = room.id;
+  try {
+    await run();
+  } finally {
+    await client.room.delete({ where: { id: roomId } });
+    await client.user.delete({ where: { id: userId } });
+    ({ token, userId, roomId } = mine);
+  }
+}
+
+test("answers that cannot be used are not free forever", () =>
+  newPerson(async () => {
+    answer = () => "sorry, no";
+    const statuses = [];
+    for (let i = 0; i < 10; i++)
+      statuses.push((await generate("flowchart of login")).status);
+    // Five are given back, and three are the limit of the day.
+    assert.deepEqual(statuses, [...Array(8).fill(502), 429, 429]);
+    assert.equal(calls.length, 16);
+    // A provider that is down never costs anyone a request.
+    await client.aiUsage.deleteMany({ where: { userId } });
+    answer = () => new Response("{}", { status: 503 });
+    for (let i = 0; i < 4; i++)
+      assert.equal((await generate("flowchart of login")).status, 502);
+    assert.equal((await quota()).remaining, 3);
+  }));
+
+test("solving stops when the person is gone", () =>
+  newPerson(async () => {
+    const mocked = globalThis.fetch;
+    let started, signal;
+    const asked = new Promise((resolve) => (started = resolve));
+    globalThis.fetch = (url, options) => {
+      signal = options.signal;
+      started();
+      return new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      );
+    };
+    try {
+      const controller = new AbortController();
+      const form = new FormData();
+      form.append("roomId", roomId);
+      form.append("question", "1 + 1");
+      const request = realFetch(`${baseUrl}/api/analyze/ai`, {
+        method: "POST",
+        headers: { cookie: token },
+        body: form,
+        signal: controller.signal,
+      });
+      await asked;
+      controller.abort();
+      await assert.rejects(request);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(signal.aborted, true);
+    } finally {
+      globalThis.fetch = mocked;
+    }
+  }));

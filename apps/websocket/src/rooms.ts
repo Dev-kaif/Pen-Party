@@ -17,6 +17,8 @@ export type Connection = {
   /** Last relayed cursor or preview, keyed by message type and room. */
   lastEphemeralAt: Map<string, number>;
   /** Last cursor position per room, shown to people who join later. */
+  /** Rooms that are being shown something this person is moving. */
+  previewing: Set<number>;
   lastPresence: Map<number, Record<string, unknown>>;
 };
 export class RoomMembership {

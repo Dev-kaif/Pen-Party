@@ -202,6 +202,7 @@ model CanvasOperation {
   canvas      Canvas   @relation(fields: [canvasId], references: [id], onDelete: Cascade)
   actor       User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
+  @@index([canvasId, createdAt])
   @@unique([canvasId, revision])
 }
 

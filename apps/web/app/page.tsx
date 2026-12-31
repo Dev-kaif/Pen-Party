@@ -35,7 +35,7 @@ export default function LandingPage() {
         <AiSection />
         <Reveal
           as="section"
-          className="landing-wrap grid gap-8 pt-[118px] md:grid-cols-3 md:gap-12"
+          className="landing-wrap grid gap-8 pt-29.5 md:grid-cols-3 md:gap-12"
         >
           {extras.map(({ title, text }, i) => (
             <div key={title} style={order(i)} className="landing-rise">

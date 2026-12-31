@@ -94,6 +94,10 @@ export const authEnv = () => {
     CORS_ORIGINS?: string;
     NODE_ENV: "development" | "test" | "production";
   };
+  if (env.NODE_ENV === "production" && !env.CORS_ORIGINS)
+    throw new Error(
+      "Invalid authentication environment: CORS_ORIGINS must be the address of the web app",
+    );
   return {
     ...env,
     // Otherwise Better Auth would believe whatever address a request claims.

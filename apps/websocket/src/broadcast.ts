@@ -3,6 +3,8 @@ import type { RoomRole } from "@repo/db/access";
 import type { Connection, RoomMembership } from "./rooms.js";
 
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+/** Above this, cursors and previews wait until a slow connection caught up. */
+const MAX_LIVE_BUFFERED_BYTES = 64 * 1024;
 
 /** Tells a room someone left, unless they still have it open elsewhere. */
 export function announceLeave(
@@ -10,12 +12,23 @@ export function announceLeave(
   memberships: RoomMembership,
   roomId: number,
 ) {
-  if (memberships.hasUser(roomId, connection.userId)) return;
+  const { userId } = connection;
+  const wasPreviewing = connection.previewing.delete(roomId);
+  const isHere = memberships.hasUser(roomId, userId);
+  // After a lost connection nobody else would say that the drag has ended.
+  if (isHere && !wasPreviewing) return;
   const roles = memberships.cachedRoles(roomId);
   broadcast(
     memberships,
     roomId,
-    { type: "presence:leave", roomId, userId: connection.userId },
+    isHere
+      ? {
+          type: "canvas:preview",
+          roomId,
+          preview: { active: false, elements: [] },
+          userId,
+        }
+      : { type: "presence:leave", roomId, userId },
     roles,
     new Set(roles.keys()),
     connection.socket,
@@ -44,6 +57,8 @@ export function broadcast(
   checkedUserIds: ReadonlySet<number>,
   except?: WebSocket,
   exceptUserId?: number,
+  /** Whether it is about right now, and of no use to anyone later. */
+  live = false,
 ) {
   const recipients = [];
   for (const member of memberships.room(roomId)) {
@@ -61,6 +76,8 @@ export function broadcast(
       member.userId === exceptUserId ||
       member.socket.readyState !== WebSocket.OPEN
     )
+      continue;
+    if (live && member.socket.bufferedAmount > MAX_LIVE_BUFFERED_BYTES)
       continue;
     if (member.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       memberships.leave(member, roomId);

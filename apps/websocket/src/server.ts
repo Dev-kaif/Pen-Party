@@ -1,5 +1,5 @@
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import { websocketEnv } from "@repo/backend/env";
+import { authEnv, websocketEnv } from "@repo/backend/env";
 import { logger } from "@repo/backend/logger";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { closeUnauthenticated, keepSession, type Session } from "./auth.js";
@@ -105,10 +105,15 @@ export function createWebSocketServer(
   options: { port?: number; host?: string } = {},
 ) {
   const env = websocketEnv();
+  const origins = authEnv().CORS_ORIGINS;
   const wss = new WebSocketServer({
     host: options.host ?? env.HOST,
     port: options.port ?? env.PORT,
     maxPayload: env.WS_MAX_PAYLOAD_BYTES,
+    // Browsers send cookies along no matter which page connects, and say which
+    // one it is. Other programs do not, but they have no cookies of anyone.
+    verifyClient: ({ origin }: { origin?: string }) =>
+      !origin || origins.includes(origin),
   });
   const memberships = new RoomMembership();
   const messageLimiter = new FixedWindowLimiter(
@@ -190,6 +195,7 @@ export function createWebSocketServer(
       processing: false,
       closingForBackpressure: false,
       lastEphemeralAt: new Map(),
+      previewing: new Set(),
       lastPresence: new Map(),
     };
     alive.set(socket, true);
