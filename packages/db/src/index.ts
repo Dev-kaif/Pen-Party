@@ -7,12 +7,24 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is required to initialize the database client");
 }
 
-const adapter = new PrismaPg({ connectionString });
+const adapter = new PrismaPg({
+  connectionString,
+  // Opening a connection to a database far away takes over a second.
+  idleTimeoutMillis: 60_000,
+  keepAlive: true,
+});
 
 const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
 };
-export const client = globalForPrisma.prisma ?? new PrismaClient({ adapter });
+export const client =
+  globalForPrisma.prisma ??
+  new PrismaClient({
+    adapter,
+    // A hosted database that fell asleep needs seconds to wake up. The usual
+    // two are not enough, and whoever came first would get an error.
+    transactionOptions: { maxWait: 10_000 },
+  });
 globalForPrisma.prisma = client;
 export const disconnectDatabase = () => client.$disconnect();
 
