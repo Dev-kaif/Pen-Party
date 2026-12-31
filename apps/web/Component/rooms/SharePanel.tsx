@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { isSignedOutError } from "../axios";
 import { Button, Choices, Panel } from "../canvas-ui/controls";
@@ -10,16 +11,15 @@ import { useNotification } from "../notification/notification";
 import {
   JOIN_ROLES,
   formatCode,
-  getInviteCodes,
-  listMembers,
   removeMember,
   resetInvite,
   setMemberRole,
-  type InviteCodes,
   type JoinRole,
   type Member,
   type Room,
 } from "./api";
+import { inviteQuery, membersQuery, update } from "./queries";
+import { isRefusal } from "../QueryProvider";
 
 /** The code, one box for each letter. The second half is highlighted. */
 function CodeBoxes({ code }: { code: string }) {
@@ -87,10 +87,18 @@ export function SharePanel({
   const isOwner = room.role === "OWNER";
   const confirm = useConfirm();
   const { addNotification } = useNotification();
-  const [codes, setCodes] = useState<InviteCodes | null>(null);
+  const client = useQueryClient();
+  const invite = useQuery(inviteQuery(room.id));
+  const people = useQuery({ ...membersQuery(room.id), enabled: isOwner });
+  // What someone may no longer see is not shown from memory either.
+  const codes = isRefusal(invite.error) ? undefined : invite.data;
+  const members = (isOwner && people.data) || [];
+  const problem =
+    (!codes && invite.error) || (isOwner && !people.data && people.error);
+  const error =
+    problem && apiErrorMessage(problem, "The invite could not be loaded.");
   /** Which of the two codes is shown. */
   const [inviteRole, setInviteRole] = useState<JoinRole>("EDITOR");
-  const [members, setMembers] = useState<Member[]>([]);
   const [busy, setBusy] = useState(false);
   /**
    * Someone who lost access could get it back with a code they still have.
@@ -99,27 +107,6 @@ export function SharePanel({
   const [leak, setLeak] = useState<{ name: string; role?: JoinRole } | null>(
     null,
   );
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let current = true;
-    Promise.all([
-      getInviteCodes(room.id),
-      isOwner ? listMembers(room.id) : [],
-    ]).then(
-      ([nextCodes, nextMembers]) => {
-        if (!current) return;
-        setCodes(nextCodes);
-        setMembers(nextMembers);
-      },
-      (problem) =>
-        current &&
-        setError(apiErrorMessage(problem, "The invite could not be loaded.")),
-    );
-    return () => {
-      current = false;
-    };
-  }, [room.id, isOwner]);
 
   const attempt = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -138,7 +125,8 @@ export function SharePanel({
   };
   const replaceCodes = (role?: JoinRole) =>
     attempt(async () => {
-      setCodes(await resetInvite(room.id, role));
+      const next = await resetInvite(room.id, role);
+      await update(client, inviteQuery(room.id), () => next);
       setLeak((leak) => (!role || leak?.role === role ? null : leak));
       addNotification(
         "success",
@@ -171,7 +159,7 @@ export function SharePanel({
       )
         void attempt(async () => {
           await removeMember(room.id, member.userId);
-          setMembers((all) =>
+          await update<Member[]>(client, membersQuery(room.id), (all) =>
             all.filter(({ userId }) => userId !== member.userId),
           );
           setLeak({ name: member.name });
@@ -181,7 +169,7 @@ export function SharePanel({
     const role = choice as JoinRole;
     void attempt(async () => {
       await setMemberRole(room.id, member.userId, role);
-      setMembers((all) =>
+      await update<Member[]>(client, membersQuery(room.id), (all) =>
         all.map((other) =>
           other.userId === member.userId ? { ...other, role } : other,
         ),

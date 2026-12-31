@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -11,11 +12,11 @@ import { apiErrorMessage } from "../canvas-ui/errors";
 import {
   JOIN_ROLES,
   formatCode,
-  getInviteCodes,
-  type InviteCodes,
   type JoinRole,
   type RoomEntry,
 } from "../rooms/api";
+import { inviteQuery } from "../rooms/queries";
+import { isRefusal } from "../QueryProvider";
 
 type SheetProps = { open: boolean; onClose: () => void };
 
@@ -189,21 +190,13 @@ export function ShareSheet({
 }: SheetProps & {
   room: RoomEntry;
 }) {
-  const [codes, setCodes] = useState<InviteCodes>();
+  const { data, error: problem } = useQuery(inviteQuery(room.id));
+  const codes = isRefusal(problem) ? undefined : data;
+  const error =
+    problem && !codes
+      ? apiErrorMessage(problem, "The invite could not be loaded.")
+      : "";
   const [role, setRole] = useState<JoinRole>("EDITOR");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let current = true;
-    getInviteCodes(room.id).then(
-      (next) => current && setCodes(next),
-      (problem) =>
-        current &&
-        setError(apiErrorMessage(problem, "The invite could not be loaded.")),
-    );
-    return () => {
-      current = false;
-    };
-  }, [room.id]);
   return (
     <Sheet title="Share canvas" {...sheet}>
       <p className="mb-5 truncate text-(--hint)">{room.name}</p>

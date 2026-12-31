@@ -3,6 +3,7 @@
 import { suggestCommand } from "../../../Component/ai/suggest";
 import { use, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import initDraw, { type CanvasControls } from "../../../Component/canvas Logic";
 import type { SelectionInfo } from "../../../Component/canvas Logic/events";
 import {
@@ -70,7 +71,8 @@ import { getUserId, useUser } from "../../../Component/auth/session";
 import axios, { isSignedOutError } from "../../../Component/axios";
 import { useConfirm } from "../../../Component/confirm/confirm";
 import { useNotification } from "../../../Component/notification/notification";
-import { getRoom, type Room } from "../../../Component/rooms/api";
+import type { Room } from "../../../Component/rooms/api";
+import { roomQuery, roomsQuery } from "../../../Component/rooms/queries";
 import { JoinScreen } from "../../../Component/rooms/JoinScreen";
 import { SharePanel } from "../../../Component/rooms/SharePanel";
 import useSocket from "../../../Component/socket/useSocket";
@@ -115,7 +117,15 @@ export default function CanvasPage({
   const confirm = useConfirm();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
+  const client = useQueryClient();
   const [room, setRoom] = useState<Room | null>(null);
+  /** From the dashboard, so the name is there before the canvas is. */
+  const [knownName] = useState(
+    () =>
+      client
+        .getQueryData(roomsQuery.queryKey)
+        ?.find(({ id }) => id === Number(roomId))?.name,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const [controls, setControls] = useState<CanvasControls | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
@@ -269,7 +279,7 @@ export default function CanvasPage({
     let attempt = 0;
     const open = async () => {
       try {
-        const found = await getRoom(roomId);
+        const found = await client.fetchQuery(roomQuery(roomId));
         if (stopped) return;
         setRoom(found);
         const created = await initDraw(canvasRef.current!, {
@@ -315,7 +325,7 @@ export default function CanvasPage({
       current?.cleanup();
       setControls(null);
     };
-  }, [roomId, addNotification]);
+  }, [roomId, client, addNotification]);
 
   useEffect(() => {
     socketRef.current = socket;
@@ -576,7 +586,7 @@ export default function CanvasPage({
     onToggleMap: () => setMapOpen((open) => !open),
   };
   const header = {
-    title: room?.name ?? "",
+    title: room?.name ?? knownName ?? "",
     connected: connection.connection === "connected",
     pending: connection.pending,
     readOnly,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   exportSvg,
@@ -9,12 +9,8 @@ import {
 } from "@repo/canvas-engine";
 import { canvasFontFace, loadCanvasFont } from "../canvas Logic/font";
 import { cn } from "@/lib/utils";
-import {
-  listActivity,
-  listElements,
-  type Activity,
-  type RoomEntry,
-} from "../rooms/api";
+import { listActivity, listElements, type RoomEntry } from "../rooms/api";
+import { useCanvasQuery } from "../rooms/queries";
 import { order } from "../landing/order";
 import { useTheme } from "../theme/theme";
 import { describe, timeAgo } from "./format";
@@ -55,6 +51,14 @@ export function Faces({ members }: { members: RoomEntry["members"] }) {
   );
 }
 
+const NOTHING: CanvasElement[] = [];
+async function loadPreview(id: number) {
+  const elements = await listElements(id);
+  const fontFace = usesDefaultFont(elements) ? await canvasFontFace() : "";
+  if (fontFace) await loadCanvasFont();
+  return { elements, fontFace };
+}
+
 /** A picture of what is on the canvas. */
 export function Preview({
   room,
@@ -64,26 +68,9 @@ export function Preview({
   className?: string;
 }) {
   const dark = useTheme() === "dark";
-  // Kept for every canvas looked at, so going back to one shows it at once.
-  const [loaded, setLoaded] = useState<
-    Record<number, { elements: CanvasElement[]; fontFace: string }>
-  >({});
-  useEffect(() => {
-    let current = true;
-    const show = async (elements: CanvasElement[]) => {
-      const fontFace = usesDefaultFont(elements) ? await canvasFontFace() : "";
-      if (fontFace) await loadCanvasFont();
-      if (current)
-        setLoaded((all) => ({ ...all, [room.id]: { elements, fontFace } }));
-    };
-    listElements(room.id).then(show, () => show([]));
-    return () => {
-      current = false;
-    };
-  }, [room.id, room.editedAt]);
-
-  const elements = loaded[room.id]?.elements;
-  const fontFace = loaded[room.id]?.fontFace;
+  const { data, isError } = useCanvasQuery(room, "preview", loadPreview);
+  const elements = data?.elements ?? (isError ? NOTHING : undefined);
+  const fontFace = data?.fontFace;
   const src = useMemo(() => {
     if (!elements?.length) return elements && "";
     try {
@@ -127,20 +114,6 @@ export function Preview({
   );
 }
 
-function useActivity(room: RoomEntry) {
-  const [lists, setLists] = useState<Record<number, Activity[]>>({});
-  useEffect(() => {
-    let current = true;
-    const show = (list: Activity[]) =>
-      current && setLists((all) => ({ ...all, [room.id]: list }));
-    listActivity(room.id).then(show, () => show([]));
-    return () => {
-      current = false;
-    };
-  }, [room.id, room.editedAt]);
-  return lists[room.id];
-}
-
 /** What the others changed lately. */
 export function ActivityList({
   room,
@@ -151,7 +124,8 @@ export function ActivityList({
   faces?: boolean;
   limit: number;
 }) {
-  const activity = useActivity(room);
+  const { data, isError } = useCanvasQuery(room, "activity", listActivity);
+  const activity = data ?? (isError ? [] : undefined);
   if (!activity)
     return (
       <div

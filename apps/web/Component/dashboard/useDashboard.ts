@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSignedOutError } from "../axios";
 import { getUserId, signOut, useUser } from "../auth/session";
 import { apiErrorMessage } from "../canvas-ui/errors";
@@ -11,11 +12,11 @@ import {
   createRoom,
   deleteRoom,
   joinRoom,
-  listRooms,
   removeMember,
   renameRoom,
   type RoomEntry,
 } from "../rooms/api";
+import { roomsQuery, update } from "../rooms/queries";
 
 export const FILTERS = ["All", "Yours", "Shared"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -28,8 +29,6 @@ const SEARCH_WAIT_MS = 250;
 
 /** Everything the dashboard does. The two layouts only show it. */
 export function useDashboard() {
-  const [rooms, setRooms] = useState<RoomEntry[]>();
-  const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>("All");
   const [search, setSearch] = useState("");
   const [pickedId, setPickedId] = useState<number | null>(null);
@@ -47,29 +46,42 @@ export function useDashboard() {
     [addNotification],
   );
 
-  const load = useCallback(
-    () =>
-      listRooms().then(
-        (next) => {
-          setRooms(next);
-          setFailed(false);
-        },
-        (error) => {
-          setFailed(true);
-          showError(error, "Your canvases could not be loaded.");
-        },
-      ),
-    [showError],
-  );
-
+  const client = useQueryClient();
+  const {
+    data: rooms,
+    error,
+    refetch,
+  } = useQuery({ ...roomsQuery, refetchInterval: REFRESH_MS });
+  // A failed refresh keeps what is on screen, and says nothing.
+  const failed = !!error && !rooms;
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => {
-      // Quietly. A failed refresh keeps what is on screen.
-      if (!document.hidden) listRooms().then(setRooms, () => {});
-    }, REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    if (failed) showError(error, "Your canvases could not be loaded.");
+  }, [failed, error, showError]);
+
+  const saving = useRef(0);
+  /** Shows a change at once, and takes it back if the server refuses. */
+  const change = async (
+    apply: (rooms: RoomEntry[]) => RoomEntry[],
+    save: () => Promise<unknown>,
+    fallback: string,
+  ) => {
+    saving.current += 1;
+    const before = client.getQueryData(roomsQuery.queryKey);
+    await update(client, roomsQuery, apply);
+    try {
+      await save();
+      return true;
+    } catch (error) {
+      // Right away, as loading the list may fail as well.
+      client.setQueryData(roomsQuery.queryKey, before);
+      showError(error, fallback);
+      return false;
+    } finally {
+      // The list as the server has it, with or without the change.
+      saving.current -= 1;
+      if (!saving.current) void client.invalidateQueries(roomsQuery);
+    }
+  };
 
   // Each result loads a preview and a history, so not one for every letter.
   const [query, setQuery] = useState("");
@@ -109,7 +121,7 @@ export function useDashboard() {
     rooms,
     shown,
     failed,
-    retry: load,
+    retry: refetch,
     filter,
     setFilter,
     search,
@@ -123,18 +135,15 @@ export function useDashboard() {
     join: (code: string) =>
       enter("join", () => joinRoom(code), "Joining failed. Try again."),
 
-    async rename(room: RoomEntry, name: string) {
-      try {
-        await renameRoom(room.id, name);
-        setRooms((all) =>
-          all?.map((other) =>
+    rename: (room: RoomEntry, name: string) =>
+      change(
+        (all) =>
+          all.map((other) =>
             other.id === room.id ? { ...other, name } : other,
           ),
-        );
-      } catch (error) {
-        showError(error, "The canvas could not be renamed.");
-      }
-    },
+        () => renameRoom(room.id, name),
+        "The canvas could not be renamed.",
+      ),
 
     /** Owners delete the canvas for everyone. Others only leave it. */
     async remove(room: RoomEntry) {
@@ -156,17 +165,18 @@ export function useDashboard() {
             },
       );
       if (!agreed) return;
-      try {
-        if (isOwner) await deleteRoom(room.id);
-        else await removeMember(room.id, getUserId()!);
-        setRooms((all) => all?.filter(({ id }) => id !== room.id));
-        addNotification(
-          "success",
-          isOwner ? `Deleted "${room.name}".` : `You left "${room.name}".`,
-        );
-      } catch (error) {
-        showError(error, "That did not work. Try again.");
-      }
+      const done = await change(
+        (all) => all.filter(({ id }) => id !== room.id),
+        () =>
+          isOwner ? deleteRoom(room.id) : removeMember(room.id, getUserId()!),
+        "That did not work. Try again.",
+      );
+      if (!done) return;
+      client.removeQueries({ queryKey: ["room", room.id] });
+      addNotification(
+        "success",
+        isOwner ? `Deleted "${room.name}".` : `You left "${room.name}".`,
+      );
     },
 
     async logOut() {

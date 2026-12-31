@@ -3,6 +3,7 @@ import "./globals.css";
 import { SessionGuard } from "../Component/auth/SessionGuard";
 import { ConfirmProvider } from "../Component/confirm/confirm";
 import { themeScript } from "../Component/theme/script";
+import { QueryProvider } from "../Component/QueryProvider";
 import { NotificationProvider } from "../Component/notification/notification";
 
 export const metadata: Metadata = {
@@ -24,7 +25,9 @@ export default function RootLayout({
       <body className={`text-white `}>
         <NotificationProvider>
           <ConfirmProvider>
-            <SessionGuard>{children}</SessionGuard>
+            <QueryProvider>
+              <SessionGuard>{children}</SessionGuard>
+            </QueryProvider>
           </ConfirmProvider>
         </NotificationProvider>
       </body>
