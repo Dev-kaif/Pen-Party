@@ -49,7 +49,7 @@ export class TextEditor {
       background: "transparent",
       whiteSpace: "pre",
       color,
-      caretColor: "#818cf8",
+      caretColor: "currentColor",
       opacity: String(element.opacity ?? 1),
     });
     input.addEventListener("input", () => this.layout());

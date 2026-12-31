@@ -28,6 +28,6 @@ export function isTypingTarget(target: EventTarget | null) {
 /** True while a dialog or menu should receive keys instead of the canvas. */
 export function isOverlayOpen() {
   return !!document.querySelector(
-    '[aria-modal="true"], dialog[open], [role="menu"]',
+    '[aria-modal="true"], dialog[open], [role="menu"], [role="dialog"]',
   );
 }

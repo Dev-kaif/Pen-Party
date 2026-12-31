@@ -33,7 +33,8 @@ export type RenderOptions = {
   traces?: ReadonlyMap<string, PlotTraceFrame>;
 };
 
-const ACCENT = "#818cf8";
+/** Selection marks: ink, on whatever the background is. */
+const INK = { light: "#111111", dark: "#f5f5f2" };
 
 export class CanvasRenderer {
   private sceneCanvas = document.createElement("canvas");
@@ -307,7 +308,9 @@ export class CanvasRenderer {
     // Screen pixels keep the box crisp at every zoom level.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.setLineDash([]);
-    ctx.strokeStyle = ACCENT;
+    const ink = this.light ? INK.light : INK.dark;
+    const paper = this.light ? INK.dark : INK.light;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 1.25;
     const box = (bounds: ReturnType<typeof boundsOf>, gap: number) => {
       const a = camera.worldToScreen(bounds.minX, bounds.minY);
@@ -334,7 +337,7 @@ export class CanvasRenderer {
       ctx.restore();
     }
     if (showHandles) {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = ink;
       ctx.lineWidth = 1.5;
       for (const { handle, x, y } of frameHandles(frame, camera.zoom)) {
         const point = camera.worldToScreen(x, y);
@@ -345,15 +348,14 @@ export class CanvasRenderer {
         if (handle === "middle") {
           // Smaller and tinted, to tell bending from moving an end.
           ctx.arc(0, 0, 4, 0, Math.PI * 2);
-          ctx.fillStyle = ACCENT;
-          ctx.strokeStyle = "#ffffff";
+          ctx.fillStyle = paper;
         } else if (
           handle === "rotate" ||
           handle === "start" ||
           handle === "end"
         )
           ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-        else ctx.roundRect(-4, -4, 8, 8, 2);
+        else ctx.roundRect(-5, -5, 10, 10, 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();

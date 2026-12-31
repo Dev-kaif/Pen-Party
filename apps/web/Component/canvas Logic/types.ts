@@ -29,12 +29,29 @@ export type CanvasBackground = {
 };
 
 export const DEFAULT_BACKGROUND: CanvasBackground = {
-  color: "#0d0d12",
-  pattern: "dots",
+  color: "#111110",
+  pattern: "grid",
+};
+export const LIGHT_BACKGROUND: CanvasBackground = {
+  color: "#ffffff",
+  pattern: "grid",
 };
 
+/** What the canvas looks like until someone picks a background. */
+export const themeBackground = (dark: boolean) =>
+  dark ? DEFAULT_BACKGROUND : LIGHT_BACKGROUND;
+
+/** A saved choice. The default of earlier versions was never a choice. */
+export function chosenBackground(value: unknown): CanvasBackground | null {
+  if (!value) return null;
+  const background = readBackground(value);
+  return background.color === "#0d0d12" && background.pattern === "dots"
+    ? null
+    : background;
+}
+
 /** A saved background, or the default for anything that is not one. */
-export function readBackground(value: unknown): CanvasBackground {
+function readBackground(value: unknown): CanvasBackground {
   const { color, pattern } = (value ?? {}) as Partial<CanvasBackground>;
   return {
     color:

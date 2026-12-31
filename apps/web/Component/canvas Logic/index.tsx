@@ -424,15 +424,15 @@ export default async function initDraw(
         ctx.closePath();
       }
       ctx.lineJoin = "round";
-      ctx.strokeStyle = "rgba(129, 140, 248, 0.55)";
+      ctx.strokeStyle = overlayInk(0.45);
       ctx.lineWidth = (target.strokeWidth ?? 1) * camera.zoom + 8;
       ctx.stroke();
     }
     if (gesture?.kind === "marquee") {
       const a = camera.worldToScreen(gesture.start.x, gesture.start.y);
       const b = camera.worldToScreen(gesture.current.x, gesture.current.y);
-      ctx.fillStyle = "rgba(129, 140, 248, 0.12)";
-      ctx.strokeStyle = "#818cf8";
+      ctx.fillStyle = overlayInk(0.08);
+      ctx.strokeStyle = overlayInk(1);
       ctx.lineWidth = 1;
       ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
@@ -449,6 +449,13 @@ export default async function initDraw(
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /** Ink for marks drawn over the canvas. */
+  function overlayInk(alpha: number) {
+    return isLight(settingsRef.current.background.color)
+      ? `rgba(17, 17, 17, ${alpha})`
+      : `rgba(245, 245, 242, ${alpha})`;
   }
 
   /** Tells the interface what changed, and only when it did. */
@@ -2725,6 +2732,8 @@ export default async function initDraw(
   }
 
   function handleKeyDown(event: KeyboardEvent) {
+    // A menu or popover that closed on this key has already handled it.
+    if (event.defaultPrevented && event.key === "Escape") return;
     if (isTypingTarget(event.target) || isOverlayOpen()) return;
     refreshModifiers(event);
     const key = event.key.toLowerCase();
