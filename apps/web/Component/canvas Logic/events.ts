@@ -23,7 +23,7 @@ export type SelectionInfo = {
   math: MathDefinition | null;
 };
 
-export type RemotePresence = {
+type RemotePresence = {
   type: "presence:update" | "presence:leave";
   userId: number;
   presence?: {
@@ -35,7 +35,7 @@ export type RemotePresence = {
   };
 };
 
-export type ChatEvent =
+type ChatEvent =
   | {
       type: "chat:message";
       message: ChatMessage;

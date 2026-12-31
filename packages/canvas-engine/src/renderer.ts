@@ -524,7 +524,7 @@ export class CanvasRenderer {
         break;
       }
       default:
-        // Opaque legacy elements stay in the scene until a renderer is available.
+        // Of a kind that is not known here. It stays in the scene, unseen.
         break;
     }
     ctx.restore();

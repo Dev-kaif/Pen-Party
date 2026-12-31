@@ -196,7 +196,7 @@ function pathDistance(p: Point, path: Point[]) {
 }
 
 /** Splits a stroke against the full swept eraser path, including fast pointer moves. */
-export function splitFreehand(
+function splitFreehand(
   points: Point[],
   trajectory: Point[],
   eraserRadius: number,

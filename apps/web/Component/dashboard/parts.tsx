@@ -122,7 +122,7 @@ export function Preview({
   );
 }
 
-export function useActivity(room: RoomEntry) {
+function useActivity(room: RoomEntry) {
   const [result, setResult] = useState<{ id: number; list: Activity[] }>();
   useEffect(() => {
     let current = true;

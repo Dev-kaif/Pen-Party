@@ -68,7 +68,7 @@ export function plotFrame(
   return frame;
 }
 
-export function mathematicalPathCommands(
+function mathematicalPathCommands(
   element: Extract<CanvasElement, { type: "mathematical" }>,
 ): PathCommand[] {
   return mathematicalSegments(element).flatMap((segment) =>

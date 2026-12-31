@@ -117,7 +117,7 @@ export function readPlan(answer: string): EditPlan | null {
  * Symbols such as the F in "Which force F is needed?" that are only spoken of
  * in sentences, and that nothing in the drawing is labelled with.
  */
-export function unshownSymbols(
+function unshownSymbols(
   elements: readonly CanvasElement[],
   { placement: { texts, arrows, angles, remove }, draw }: EditPlan,
 ) {

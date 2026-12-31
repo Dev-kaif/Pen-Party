@@ -91,9 +91,10 @@ export function geometryBoundsOf(element: CanvasElement): Bounds {
       break;
     }
     default: {
-      const legacy = element as CanvasElement & { x?: number; y?: number };
-      xs = [legacy.x ?? 0];
-      ys = [legacy.y ?? 0];
+      // Saved by a newer version, of a kind that is not known here.
+      const { x = 0, y = 0 } = element as { x?: number; y?: number };
+      xs = [x];
+      ys = [y];
     }
   }
   // Loops instead of Math.min(...xs): long strokes would overflow the call stack.

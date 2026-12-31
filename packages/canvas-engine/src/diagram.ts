@@ -10,15 +10,15 @@ export type DiagramDefinition = {
   nodes: DiagramNode[];
   edges: DiagramEdge[];
 };
-export type DiagramColor =
+type DiagramColor =
   "gray" | "blue" | "green" | "amber" | "red" | "purple" | "teal" | "pink";
-export type DiagramNode = {
+type DiagramNode = {
   id: string;
   label: string;
   shape?: "box" | "ellipse" | "diamond";
   color?: DiagramColor;
 };
-export type DiagramEdge = {
+type DiagramEdge = {
   from: string;
   to: string;
   label?: string;

@@ -2,7 +2,7 @@
 export const CHAT_MAX_LENGTH = 1000;
 export const CHAT_PAGE_SIZE = 50;
 
-export const CHAT_COMMANDS = ["draw", "improve", "solve"] as const;
+const CHAT_COMMANDS = ["draw", "improve", "solve"] as const;
 export type ChatCommand = (typeof CHAT_COMMANDS)[number];
 
 /**

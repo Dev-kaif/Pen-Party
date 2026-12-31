@@ -1,4 +1,4 @@
-export type PlotMode = "cartesian" | "polar" | "parametric" | "implicit";
+type PlotMode = "cartesian" | "polar" | "parametric" | "implicit";
 export type SimulationConfig = {
   name?: string;
   duration: number;
@@ -73,7 +73,7 @@ function tokenize(source: string): string[] {
   return tokens;
 }
 
-export function compileExpression(
+function compileExpression(
   source: string,
 ): (variables?: Record<string, number>) => number {
   const cached = compiledCache.get(source);

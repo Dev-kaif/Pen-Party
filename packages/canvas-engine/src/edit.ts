@@ -17,7 +17,7 @@ import { compileSvg, elementToSvg } from "./svg.js";
  * shapes stay exactly what and where they are.
  */
 
-export const MAX_EDIT_SHAPES = 300;
+const MAX_EDIT_SHAPES = 300;
 /** Of the drawing as the AI reads it. */
 const MAX_EDIT_LENGTH = 60_000;
 /** The longest side of the area the AI works in. */

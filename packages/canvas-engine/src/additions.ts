@@ -161,7 +161,7 @@ const WAYS: Record<string, Point> = {
 };
 
 /** Long texts would run across the canvas in a single line. */
-export function wrapText(text: string) {
+function wrapText(text: string) {
   const lines = [""];
   for (const word of text.split(" ")) {
     const last = lines.at(-1)!;

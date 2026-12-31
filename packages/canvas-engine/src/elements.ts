@@ -18,7 +18,7 @@ export type PathCommand =
 /** Ties one end of an arrow to a place in a shape: 0 to 1 across its box. */
 export type ElementBinding = { id: string; x: number; y: number };
 
-export type ElementStyle = {
+type ElementStyle = {
   id: string;
   x?: number;
   y?: number;
