@@ -35,14 +35,16 @@ const questions = [
 function useSteadyHeight() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const list = box.current?.firstElementChild as HTMLElement | null;
-    if (!box.current || !list) return;
+    // Kept, as it can be measured once more while the page is being left.
+    const outer = box.current;
+    const list = outer?.firstElementChild as HTMLElement | null;
+    if (!outer || !list) return;
     const answers = [...list.querySelectorAll<HTMLElement>("[data-answer]")];
     const folds = [...list.querySelectorAll<HTMLElement>(".fold")];
     const measure = () => {
       const open = folds.reduce((sum, fold) => sum + fold.offsetHeight, 0);
       const tallest = Math.max(...answers.map((el) => el.offsetHeight));
-      box.current!.style.minHeight = `${list.offsetHeight - open + tallest}px`;
+      outer.style.minHeight = `${list.offsetHeight - open + tallest}px`;
     };
     // The answers change size with the window and once the font has loaded.
     const observer = new ResizeObserver(measure);
