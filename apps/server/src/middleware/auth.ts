@@ -4,7 +4,7 @@ declare global {
   // Express uses declaration merging to add authenticated request state.
   namespace Express {
     interface Request {
-      user?: { id: number };
+      user?: { id: number; sessionId: number };
     }
   }
 }
@@ -16,6 +16,6 @@ export async function auth(req: Request, res: Response, next: NextFunction) {
     res.status(401).json({ message: "Please log in", code: "SIGNED_OUT" });
     return;
   }
-  req.user = { id: session.userId };
+  req.user = { id: session.userId, sessionId: session.id };
   next();
 }

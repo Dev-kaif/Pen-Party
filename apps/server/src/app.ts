@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import cors from "cors";
 import { authFeatures, authHandler } from "@repo/auth";
 import roomRoutes from "./modules/rooms/routes.js";
+import accountRoutes from "./modules/account/routes.js";
 import aiRoutes from "./modules/ai/routes.js";
 import { errorHandler } from "./middleware/errors.js";
 import { logger } from "@repo/backend/logger";
@@ -11,6 +12,9 @@ import { authEnv } from "@repo/backend/env";
 /** Wherever a password or a link can be guessed, or an email is sent. */
 const AUTH_ATTEMPTS =
   /^\/api\/auth\/(sign-in|sign-up|change-password|verify-password|delete-user|request-password-reset|reset-password|send-verification-email|verify-email)(\/|$)/i;
+
+/** Changes to an account. Some ask for the password, which could be guessed. */
+const ACCOUNT = /^\/api\/account(\/|$)/i;
 
 export function createApp(): Express {
   const origins = authEnv().CORS_ORIGINS;
@@ -40,7 +44,10 @@ export function createApp(): Express {
   app.use(cors({ origin: origins, credentials: true }));
   const authLimiter = new FixedWindowLimiter(20, 60_000);
   app.use((req, res, next) => {
-    if (!AUTH_ATTEMPTS.test(req.path)) return next();
+    const counts =
+      AUTH_ATTEMPTS.test(req.path) ||
+      (ACCOUNT.test(req.path) && req.method !== "GET");
+    if (!counts) return next();
     const result = authLimiter.consume(req.ip ?? "unknown");
     if (!result.allowed) {
       res.setHeader(
@@ -87,6 +94,7 @@ export function createApp(): Express {
   );
   app.all("/api/auth/*splat", authHandler);
   app.use(express.json({ limit: "1mb" }));
+  app.use("/api", accountRoutes);
   app.use("/api", roomRoutes);
   app.use("/api", aiRoutes);
   app.use((_req, res) => {

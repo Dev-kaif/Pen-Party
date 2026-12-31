@@ -101,10 +101,21 @@ Better Auth's own endpoints. The web app uses:
 - `POST /api/auth/sign-in/social` with `{ "provider": "google", "callbackURL", "errorCallbackURL" }` returns the `url` to go to
 - `POST /api/auth/send-verification-email` with `{ "email" }`, and `GET /api/auth/verify-email?token=`
 - `POST /api/auth/request-password-reset` with `{ "email" }`, and `POST /api/auth/reset-password` with `{ "token", "newPassword" }`
+- `POST /api/auth/update-user` with `{ "name" }`, `POST /api/auth/change-password` with `{ "currentPassword", "newPassword", "revokeOtherSessions" }`, and `POST /api/auth/link-social`, all on the profile page
 - `GET /api/auth/get-session`
 - `POST /api/auth/sign-out`
 
 Errors have a `code`, such as `INVALID_EMAIL_OR_PASSWORD`. Signing in and signing up share a limit of 20 attempts per minute and IP address. Passwords are hashed with bcrypt (12 rounds).
+
+### `/api/account` (protected)
+
+What the profile page needs and Better Auth does not offer. Everything but the `GET` counts towards the limit of 20 attempts per minute and IP address.
+
+- `GET /api/account`: name, email, `hasPassword`, `google`, and `sessions` with their browser and login time. Session tokens are never part of it.
+- `POST /api/account/password` with `{ "newPassword" }`: a first password for an account that only has Google. `409` if there is one already.
+- `POST /api/account/google/disconnect` with an optional `{ "newPassword" }`. Without a password it answers `409` and `PASSWORD_REQUIRED`. The new password is saved in the same transaction, so nobody is ever left without a way to log in.
+- `DELETE /api/account/sessions/:id` logs out one other device, and `DELETE /api/account/sessions` all of them.
+- `POST /api/account/delete` with `{ "password" }`, or `{ "email" }` for accounts without one. Deletes the person's canvases and messages. What they drew in the canvases of others stays, without their name.
 
 ### `POST /api/room` (protected)
 
@@ -196,6 +207,7 @@ Client message types:
 | Type          | Required fields                                                                    | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `join_room`   | `roomId` number                                                                    | Adds this connection to the in-memory room only after database membership is confirmed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `room:people` | `roomId`                                                                           | Answers an owner with `room:people` and the `names` of the others who have the room open, for the warning before deleting it. Nobody else gets an answer.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `chat:send`   | `roomId`, `clientId` (UUID), `text` (1–1000 characters), optional `at` and `about` | Saves a chat message and broadcasts `chat:message` to everyone in the room, including the sender. AI commands are private: only the sender gets them, until they keep the result. The same `clientId` is only saved once, so a retry is safe. `at` (canvas coordinates) also shows it beside the sender's cursor. `about` is the id of a solution the message asks the AI about. Limited to 10 messages per 10 seconds. A message that cannot be saved is answered with `chat:rejected` (`rate`, `forbidden` or `not_in_room`). Viewers can chat, but not send `/draw`, `/improve` or `/solve`. |
 | `chat:reply`  | `roomId`, `id`, `reply`                                                            | Saves what the AI answered to the sender's own `/solve` or question as a message from the AI, once per message, and sends it as `chat:message`. It is as private as the message it answers. `reply` is `{ kind: "solution", problems }`, `{ kind: "text", text }` or `{ kind: "drawing", title, elements, before }`. Not for viewers.                                                                                                                                                                                                                                                           |
 | `chat:result` | `roomId`, `id`, `elementIds`                                                       | Links the sender's own command or answer to the elements it added. This is what keeping a result does: the command, its answer and the questions about it stop being private and are broadcast as `chat:message`, followed by `chat:result`. `["not-kept"]` says that the result was removed, and leaves all of it private.                                                                                                                                                                                                                                                                     |
@@ -243,6 +255,7 @@ apps/websocket/src/
 
 packages/auth/src/
   index.ts                 Better Auth setup, shared by both services
+  account.ts               The account of one person: password, Google, devices, deletion
 
 packages/backend/src/
   env.ts                   Zod validation for service settings
@@ -298,7 +311,7 @@ The `drop_legacy_chat` migration removes the `Chat` table, in which drawings wer
 
 - HTTP and WebSocket services check the same Better Auth session. Logging out ends it for both.
 - HTTP room reads, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
-- WebSocket joins verify a room membership. People who are removed while connected are taken out at the next event in the room, or within 10 seconds, and the others see them leave. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
+- WebSocket joins verify a room membership. People who are removed while connected are taken out at the next event in the room, or within 10 seconds, and the others see them leave. They get `room:access-denied` with the `reason` `deleted` or `removed`. Someone who was not in the room gets no reason. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.
 

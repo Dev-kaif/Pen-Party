@@ -205,12 +205,13 @@ model CanvasOperation {
   operationId String   @unique
   canvasId    Int
   revision    BigInt
-  actorId     Int
+  /// Unset once that person has deleted their account.
+  actorId     Int?
   kind        String
   payload     Json     @db.JsonB
   createdAt   DateTime @default(now())
   canvas      Canvas   @relation(fields: [canvasId], references: [id], onDelete: Cascade)
-  actor       User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([canvasId, createdAt])
   @@unique([canvasId, revision])

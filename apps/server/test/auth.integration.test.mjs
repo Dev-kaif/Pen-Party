@@ -373,3 +373,149 @@ test("signing up with someone else's address gives no way into their account", a
   assert.equal((await signIn(email, "password-of-the-owner")).status, 200);
   assert.ok((await google({ email })).loggedIn);
 });
+
+/** Someone who is logged in, and what they ask about their account. */
+async function member({ google = false, password = true } = {}) {
+  const email = address();
+  await signUp(email);
+  await client.user.update({ where: { email }, data: { emailVerified: true } });
+  const login = await signIn(email);
+  const { id } = await client.user.findUnique({ where: { email } });
+  if (google)
+    await client.account.create({
+      data: { userId: id, providerId: "google", accountId: randomUUID() },
+    });
+  if (!password)
+    await client.account.deleteMany({
+      where: { userId: id, providerId: "credential" },
+    });
+  const cookie = login.headers.getSetCookie()[0].split(";")[0];
+  const ask = (path = "", method = "GET", body) =>
+    fetch(`${base.replace(/auth$/, "account")}${path}`, {
+      method,
+      headers: {
+        cookie,
+        "content-type": "application/json",
+        "x-forwarded-for": newIp(),
+      },
+      body: body && JSON.stringify(body),
+    });
+  const account = async () => (await (await ask()).json()).account;
+  return { id, email, ask, account };
+}
+
+test("an account tells what it has, and no secrets", async () => {
+  const { email, ask, account } = await member({ google: true });
+  await signIn(email);
+  const seen = await account();
+  assert.equal(seen.email, email);
+  assert.deepEqual([seen.hasPassword, seen.google], [true, true]);
+  assert.deepEqual(
+    seen.sessions.map(({ current }) => current),
+    [true, false],
+  );
+  assert.doesNotMatch(JSON.stringify(seen), /token|\$2b\$/);
+  assert.equal(
+    (await fetch(`${base.replace(/auth$/, "account")}`)).status,
+    401,
+  );
+  // One device, and never the one asking.
+  const [here, there] = seen.sessions;
+  await ask(`/sessions/${here.id}`, "DELETE");
+  assert.equal((await account()).sessions.length, 2);
+  await ask(`/sessions/${there.id}`, "DELETE");
+  assert.equal((await account()).sessions.length, 1);
+  await signIn(email);
+  await ask("/sessions", "DELETE");
+  assert.equal((await account()).sessions.length, 1);
+});
+
+test("nobody can log out the devices of someone else", async () => {
+  const [a, b] = [await member(), await member()];
+  const [session] = (await b.account()).sessions;
+  await a.ask(`/sessions/${session.id}`, "DELETE");
+  assert.equal((await b.ask()).status, 200);
+});
+
+test("Google stays until there is a password to log in with", async () => {
+  const { email, ask, account } = await member({
+    google: true,
+    password: false,
+  });
+  const refused = await ask("/google/disconnect", "POST", {});
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, "PASSWORD_REQUIRED");
+  const short = await ask("/google/disconnect", "POST", { newPassword: "1" });
+  assert.equal(short.status, 400);
+  assert.equal((await account()).google, true);
+  const newPassword = "a-new-password";
+  const done = await ask("/google/disconnect", "POST", { newPassword });
+  assert.equal(done.status, 204);
+  const { google, hasPassword } = await account();
+  assert.deepEqual([google, hasPassword], [false, true]);
+  assert.equal((await signIn(email, newPassword)).status, 200);
+});
+
+test("disconnecting Google never changes a password there is", async () => {
+  const { email, ask } = await member({ google: true });
+  await ask("/google/disconnect", "POST", { newPassword: "someone-elses" });
+  assert.equal((await signIn(email)).status, 200);
+  const again = await ask("/password", "POST", {
+    newPassword: "someone-elses",
+  });
+  assert.equal(again.status, 409);
+  assert.equal((await signIn(email)).status, 200);
+});
+
+test("deleting an account leaves what was drawn for others", async () => {
+  const [owner, guest] = [await member(), await member()];
+  const makeRoom = ({ id }, others = []) =>
+    client.room.create({
+      data: {
+        name: "Room",
+        adminId: id,
+        members: {
+          create: [
+            { userId: id, role: "OWNER" },
+            ...others.map((userId) => ({ userId, role: "EDITOR" })),
+          ],
+        },
+        canvas: { create: {} },
+      },
+      include: { canvas: true },
+    });
+  const own = await makeRoom(guest);
+  const joined = await makeRoom(owner, [guest.id]);
+  const change = await client.canvasOperation.create({
+    data: {
+      operationId: randomUUID(),
+      canvasId: joined.canvas.id,
+      revision: 1,
+      actorId: guest.id,
+      kind: "create",
+      payload: {},
+    },
+  });
+  const wrong = await guest.ask("/delete", "POST", { password: "nope" });
+  assert.equal((await wrong.json()).code, "WRONG_PASSWORD");
+  const byEmail = await guest.ask("/delete", "POST", { email: guest.email });
+  assert.equal(byEmail.status, 400);
+  const done = await guest.ask("/delete", "POST", { password: PASSWORD });
+  assert.equal(done.status, 204);
+  assert.equal((await guest.ask()).status, 401);
+  assert.equal(await client.user.count({ where: { id: guest.id } }), 0);
+  assert.equal(await client.room.count({ where: { id: own.id } }), 0);
+  const kept = await client.canvasOperation.findUnique({
+    where: { id: change.id },
+  });
+  assert.equal(kept.actorId, null);
+  await client.room.delete({ where: { id: joined.id } });
+});
+
+test("without a password, an account is deleted by its email", async () => {
+  const { email, ask } = await member({ google: true, password: false });
+  const wrong = await ask("/delete", "POST", { email: "a@b.test" });
+  assert.equal((await wrong.json()).code, "WRONG_EMAIL");
+  const done = await ask("/delete", "POST", { email: email.toUpperCase() });
+  assert.equal(done.status, 204);
+});

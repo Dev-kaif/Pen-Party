@@ -124,6 +124,8 @@ router.get("/rooms", async (req, res, next) => {
           in: memberships.flatMap(({ room }) => room.canvas?.id ?? []),
         },
         createdAt: { gt: new Date(Date.now() - DRAWING_WINDOW_MS) },
+        // Someone who has since deleted their account.
+        actorId: { not: null },
       },
     });
     const drawing = new Map<number, number>();

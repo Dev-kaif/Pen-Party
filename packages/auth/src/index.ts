@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import bcrypt from "bcrypt";
 import { z } from "zod";
 import { APIError, createAuthMiddleware, getIP } from "better-auth/api";
 import { betterAuth } from "better-auth";
@@ -11,6 +10,15 @@ import { client } from "@repo/db/client";
 import { reserveEmail } from "@repo/db/emails";
 import { sendEmail, type EmailKind, type EmailSettings } from "./emails.js";
 import { nameFromProfile, nameProblem } from "./names.js";
+import {
+  hashPassword,
+  isPassword,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "./passwords.js";
+
+export * from "./account.js";
+export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH };
 
 const env = authEnv();
 
@@ -105,7 +113,7 @@ const limitEmails = createAuthMiddleware(async (ctx) => {
   if (ctx.path === "/sign-up/email") {
     cleanName(String(body?.name ?? ""));
     const { length } = String(body?.password ?? "");
-    if (length < 8 || length > 128) return;
+    if (length < PASSWORD_MIN_LENGTH || length > PASSWORD_MAX_LENGTH) return;
   }
   const result = await reserveEmail({
     recipient: hash(inboxOf(address)),
@@ -144,6 +152,8 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    minPasswordLength: PASSWORD_MIN_LENGTH,
+    maxPasswordLength: PASSWORD_MAX_LENGTH,
     // Until then nobody can use an account made with the address of another.
     requireEmailVerification: !!email,
     resetPasswordTokenExpiresIn: RESET_SECONDS,
@@ -170,10 +180,9 @@ export const auth = betterAuth({
       // the password. Confirming would let them in, so it is replaced instead.
       await auth.api.requestPasswordReset({ body: { email: user.email } });
     },
-    // Bcrypt, so that passwords from before Better Auth keep working.
     password: {
-      hash: (password) => bcrypt.hash(password, 12),
-      verify: ({ hash, password }) => bcrypt.compare(password, hash),
+      hash: hashPassword,
+      verify: ({ hash, password }) => isPassword(hash, password),
     },
   },
   emailVerification: {
