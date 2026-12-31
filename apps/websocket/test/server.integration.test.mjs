@@ -360,3 +360,201 @@ test("ended sessions are refused and open connections end with them", async () =
     await client.user.delete({ where: { id: guest.id } });
   }
 });
+
+test("chat reaches everyone once, is saved, and obeys roles and limits", async () => {
+  const roomId = rooms[0].id;
+  const viewer = await person("WS viewer");
+  const editor = await person("WS editor");
+  try {
+    await client.roomMember.createMany({
+      data: [
+        { roomId, userId: viewer.id, role: "VIEWER" },
+        { roomId, userId: editor.id, role: "EDITOR" },
+      ],
+    });
+    const [a, b] = [await connect(viewer.cookie), await connect(editor.cookie)];
+    const [inboxA, inboxB] = [collect(a), collect(b)];
+    const send = (socket, body) =>
+      socket.send(JSON.stringify({ roomId, ...body }));
+    const say = (socket, text, clientId = randomUUID()) => {
+      send(socket, { type: "chat:send", clientId, text });
+      return clientId;
+    };
+    const of = (inbox, type) => inbox.filter((m) => m.type === type);
+
+    // Before joining, the sender is told instead of left waiting.
+    say(a, "too early");
+    await settle();
+    assert.equal(of(inboxA, "chat:rejected")[0].reason, "not_in_room");
+
+    send(a, { type: "join_room" });
+    send(b, { type: "join_room" });
+    await settle();
+    const text = "<img src=x onerror=alert(1)>";
+    const id = say(a, text);
+    await settle();
+    say(a, text, id);
+    await settle();
+    assert.equal(of(inboxA, "chat:message").length, 2);
+    assert.equal(of(inboxB, "chat:message").length, 1);
+    const { message } = of(inboxB, "chat:message")[0];
+    assert.deepEqual(
+      [message.text, message.name, message.userId, message.command],
+      [text, "WS viewer", viewer.id, null],
+    );
+    assert.equal(await client.chatMessage.count({ where: { roomId } }), 1);
+
+    send(a, { type: "chat:typing", typing: true });
+    await settle();
+    assert.equal(of(inboxB, "chat:typing")[0].name, "WS viewer");
+    assert.equal(of(inboxA, "chat:typing").length, 0);
+
+    // Viewers cannot run commands, however they are written.
+    say(a, "  /draw a cat");
+    await settle();
+    assert.equal(of(inboxA, "chat:rejected").at(-1).reason, "forbidden");
+    say(b, "/draw a cat");
+    await settle();
+    const command = of(inboxA, "chat:message").at(-1).message;
+    assert.equal(command.command, "draw");
+    // Only the sender can link a result to it.
+    send(a, { type: "chat:result", id: command.id, elementIds: ["x"] });
+    await settle();
+    assert.equal(of(inboxB, "chat:result").length, 0);
+    send(b, { type: "chat:result", id: command.id, elementIds: ["x"] });
+    await settle();
+    assert.deepEqual(of(inboxA, "chat:result")[0].elementIds, ["x"]);
+
+    // Reading only moves forward.
+    const read = async () =>
+      (
+        await client.roomMember.findUnique({
+          where: { roomId_userId: { roomId, userId: viewer.id } },
+        })
+      ).chatReadId;
+    send(a, { type: "chat:read", id: command.id });
+    send(a, { type: "chat:read", id: message.id });
+    await settle();
+    assert.equal(await read(), command.id);
+
+    say(b, "x".repeat(1001));
+    say(b, "   ");
+    say(b, "null\0character");
+    await settle();
+    assert.equal(await client.chatMessage.count({ where: { roomId } }), 2);
+
+    for (let i = 0; i < 12; i++) say(b, `message ${i}`);
+    await settle(600);
+    const rejected = of(inboxB, "chat:rejected");
+    assert.equal(rejected.length, 3);
+    assert.ok(rejected.every(({ reason }) => reason === "rate"));
+    assert.equal(b.readyState, WebSocket.OPEN);
+
+    // Someone removed from the room can no longer write.
+    await client.roomMember.delete({
+      where: { roomId_userId: { roomId, userId: viewer.id } },
+    });
+    const count = await client.chatMessage.count({ where: { roomId } });
+    say(a, "still here?");
+    await settle();
+    assert.equal(await client.chatMessage.count({ where: { roomId } }), count);
+  } finally {
+    await client.user.deleteMany({
+      where: { id: { in: [viewer.id, editor.id] } },
+    });
+  }
+});
+
+test("AI answers are saved once, for the person who asked", async () => {
+  const roomId = rooms[0].id;
+  const viewer = await person("WS viewer 2");
+  const editor = await person("WS editor 2");
+  try {
+    await client.roomMember.createMany({
+      data: [
+        { roomId, userId: viewer.id, role: "VIEWER" },
+        { roomId, userId: editor.id, role: "EDITOR" },
+      ],
+    });
+    const [a, b] = [await connect(viewer.cookie), await connect(editor.cookie)];
+    const [inboxA, inboxB] = [collect(a), collect(b)];
+    const send = (socket, body) =>
+      socket.send(JSON.stringify({ roomId, ...body }));
+    const messages = (inbox) =>
+      inbox.filter((m) => m.type === "chat:message").map((m) => m.message);
+    const say = async (socket, text, about) => {
+      send(socket, { type: "chat:send", clientId: randomUUID(), text, about });
+      await settle();
+    };
+    const answer = async (socket, id, reply) => {
+      send(socket, { type: "chat:reply", id, reply });
+      await settle();
+    };
+    send(a, { type: "join_room" });
+    send(b, { type: "join_room" });
+    await settle();
+    const solution = {
+      kind: "solution",
+      problems: [{ problem: "1 + 1", steps: ["Add"], answer: "2" }],
+    };
+    await say(b, "/solve");
+    const asked = messages(inboxA).at(-1);
+    await answer(a, asked.id, solution);
+    await answer(b, asked.id, { kind: "text", text: "not a solution" });
+    await answer(b, asked.id, { ...solution, problems: [{ problem: "x" }] });
+    assert.equal(messages(inboxA).length, 1);
+    await answer(b, asked.id, solution);
+    await answer(b, asked.id, solution);
+    assert.equal(messages(inboxA).length, 2);
+    const reply = messages(inboxA)[1];
+    assert.deepEqual(reply.reply, solution);
+    assert.deepEqual(
+      [reply.name, reply.replyToId, reply.userId],
+      ["AI", asked.id, editor.id],
+    );
+    // The answer, rather than the command, links to the canvas.
+    send(b, { type: "chat:result", id: reply.id, elementIds: ["x"] });
+    await settle();
+    assert.ok(
+      inboxA.some((m) => m.type === "chat:result" && m.id === reply.id),
+    );
+
+    await say(a, "Why?", reply.id);
+    assert.equal(
+      inboxA.filter((m) => m.type === "chat:rejected")[0].reason,
+      "forbidden",
+    );
+    await say(b, "Why?", reply.id);
+    const question = messages(inboxA).at(-1);
+    assert.equal(question.replyToId, reply.id);
+    await answer(b, question.id, { kind: "text", text: "Because." });
+    assert.equal(messages(inboxA).at(-1).reply.text, "Because.");
+    // Drawings answer /draw and /improve, and nothing else.
+    const drawing = {
+      kind: "drawing",
+      title: "House",
+      elements: [{ id: "l", type: "line", x1: 0, y1: 0, x2: 9, y2: 9 }],
+    };
+    await answer(b, asked.id, drawing);
+    await say(b, "/draw a house");
+    const wanted = messages(inboxA).at(-1);
+    await answer(b, wanted.id, { ...drawing, elements: [{ id: "l" }] });
+    await answer(b, wanted.id, { ...drawing, title: "x".repeat(200) });
+    await answer(b, wanted.id, {
+      ...drawing,
+      elements: [{ ...drawing.elements[0], note: "x".repeat(210_000) }],
+    });
+    assert.equal(messages(inboxA).at(-1).id, wanted.id);
+    await answer(b, wanted.id, drawing);
+    assert.deepEqual(messages(inboxA).at(-1).reply, drawing);
+    // The AI has nothing to say to other messages.
+    await say(b, "Thanks");
+    const count = messages(inboxA).length;
+    await answer(b, messages(inboxA).at(-1).id, { kind: "text", text: "Hi" });
+    assert.equal(messages(inboxA).length, count);
+  } finally {
+    await client.user.deleteMany({
+      where: { id: { in: [viewer.id, editor.id] } },
+    });
+  }
+});

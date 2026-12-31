@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSocketMessage } from "../dist/messages.js";
+import { cursorColor, parseSocketMessage } from "../dist/messages.js";
 
 test("accepts existing join and drawing chat messages", () => {
   assert.equal(
@@ -32,4 +32,13 @@ test("rejects invalid JSON, unknown event types, and malformed room IDs", () => 
       .success,
     false,
   );
+});
+
+test("nobody gets a yellow cursor, as that is everyone's own", () => {
+  const hues = Array.from({ length: 2000 }, (_, id) =>
+    Number(/hsl\((\d+)/.exec(cursorColor(id))[1]),
+  );
+  assert.ok(hues.every((hue) => hue < 40 || hue >= 80));
+  assert.equal(cursorColor(7), cursorColor(7));
+  assert.notEqual(cursorColor(7), cursorColor(8));
 });

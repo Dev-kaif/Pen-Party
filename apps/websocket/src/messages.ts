@@ -1,4 +1,15 @@
-import { WebSocketMessageSchema } from "@repo/common/schemas";
+import {
+  WebSocketMessageSchema,
+  type WebSocketMessage,
+} from "@repo/common/schemas";
+import { readChatCommand, type ChatRejection } from "@repo/common/chat";
+import { FixedWindowLimiter } from "@repo/backend/config";
+import {
+  markChatRead,
+  saveAiReply,
+  saveChatMessage,
+  setChatResult,
+} from "@repo/db/chat";
 import { client, roomRoleForUser, type RoomRole } from "@repo/db/access";
 import {
   getCanvasSync,
@@ -163,9 +174,82 @@ async function announceJoin(
   );
 }
 
-function cursorColor(userId: number) {
-  const hue = (userId * 137.508) % 360;
+/** Far apart for people who joined one after the other, and never yellow. */
+export function cursorColor(userId: number) {
+  const hue = (80 + ((userId * 0.618034) % 1) * 315) % 360;
   return `hsl(${hue.toFixed(0)} 78% 62%)`;
+}
+
+/** Per person, however many tabs they have open. */
+const chatLimiter = new FixedWindowLimiter(10, 10_000);
+
+function rejectChat(
+  connection: Connection,
+  { roomId, clientId }: { roomId: number; clientId: string },
+  reason: ChatRejection,
+) {
+  send(connection.socket, { type: "chat:rejected", roomId, clientId, reason });
+}
+
+async function handleChat(
+  connection: Connection,
+  memberships: RoomMembership,
+  message: Extract<
+    WebSocketMessage,
+    { type: "chat:send" | "chat:reply" | "chat:result" | "chat:read" }
+  >,
+  activeUserIds: number[],
+) {
+  const { roomId } = message;
+  const { userId } = connection;
+  if (message.type === "chat:send" && !chatLimiter.consume(`${userId}`).allowed)
+    return rejectChat(connection, message, "rate");
+  const roles = await currentRoomRoles(roomId, activeUserIds);
+  const role = roles.get(userId);
+  if (!role) {
+    denyAccess(memberships, connection, roomId);
+    return;
+  }
+  connection.roles.set(roomId, role);
+  if (message.type === "chat:read") {
+    await markChatRead(roomId, userId, message.id);
+    return;
+  }
+  const tell = (payload: unknown) =>
+    broadcast(memberships, roomId, payload, roles, new Set(activeUserIds));
+  if (message.type === "chat:result") {
+    const { id, elementIds } = message;
+    if (role === "VIEWER") return;
+    if (await setChatResult({ roomId, userId, id, elementIds }))
+      tell({ type: "chat:result", roomId, id, elementIds });
+    return;
+  }
+  if (message.type === "chat:reply") {
+    const { id, reply } = message;
+    if (role === "VIEWER") return;
+    const saved = await saveAiReply({ roomId, userId, id, reply });
+    if (!saved) return;
+    const payload = { type: "chat:message", roomId, message: saved.message };
+    if (saved.isNew) tell(payload);
+    else send(connection.socket, payload);
+    return;
+  }
+  // Everyone may write, but the AI is for people who can edit.
+  if (role === "VIEWER" && (message.about || readChatCommand(message.text)))
+    return rejectChat(connection, message, "forbidden");
+  const { clientId, text, at, about } = message;
+  const saved = await saveChatMessage({
+    roomId,
+    userId,
+    clientId,
+    text,
+    about,
+  });
+  if (!saved) return;
+  const payload = { type: "chat:message", roomId, message: saved.message, at };
+  // Sent again after a lost answer: the others have it already.
+  if (saved.isNew) tell(payload);
+  else send(connection.socket, payload);
 }
 
 export async function handleMessage(
@@ -197,7 +281,9 @@ export async function handleMessage(
     return;
   }
   if (!connection.rooms.has(message.roomId)) {
-    if (message.type === "canvas:batch")
+    if (message.type === "chat:send")
+      rejectChat(connection, message, "not_in_room");
+    else if (message.type === "canvas:batch")
       send(connection.socket, {
         type: "canvas:ack",
         roomId: message.roomId,
@@ -244,10 +330,15 @@ export async function handleMessage(
     return;
   }
 
-  if (message.type === "canvas:preview" || message.type === "presence:update") {
+  if (
+    message.type === "canvas:preview" ||
+    message.type === "presence:update" ||
+    message.type === "chat:typing"
+  ) {
     if (
       !throttleEphemeral(connection, message.type, message.roomId) &&
       !(
+        (message.type === "chat:typing" && !message.typing) ||
         (message.type === "presence:update" &&
           message.presence.active === false) ||
         (message.type === "canvas:preview" && message.preview.active === false)
@@ -281,17 +372,25 @@ export async function handleMessage(
             preview: message.preview,
             userId: connection.userId,
           }
-        : {
-            type: message.type,
-            roomId: message.roomId,
-            presence: {
-              ...message.presence,
-              active: message.presence.active !== false,
+        : message.type === "chat:typing"
+          ? {
+              type: message.type,
+              roomId: message.roomId,
+              typing: message.typing,
               name: connection.displayName,
-              color: cursorColor(connection.userId),
-            },
-            userId: connection.userId,
-          };
+              userId: connection.userId,
+            }
+          : {
+              type: message.type,
+              roomId: message.roomId,
+              presence: {
+                ...message.presence,
+                active: message.presence.active !== false,
+                name: connection.displayName,
+                color: cursorColor(connection.userId),
+              },
+              userId: connection.userId,
+            };
     broadcast(
       memberships,
       message.roomId,
@@ -304,28 +403,17 @@ export async function handleMessage(
     return;
   }
 
-  if (message.type === "ai") {
-    const roles = await currentRoomRoles(message.roomId, activeUserIds);
-    const role = roles.get(connection.userId);
-    if (!role) {
-      denyAccess(memberships, connection, message.roomId);
-      return;
-    }
-    connection.roles.set(message.roomId, role);
-    broadcast(
-      memberships,
-      message.roomId,
-      {
-        type: "ai",
-        message: message.message,
-        roomId: message.roomId,
-      },
-      roles,
-      new Set(activeUserIds),
-    );
+  if (
+    message.type === "chat:send" ||
+    message.type === "chat:reply" ||
+    message.type === "chat:result" ||
+    message.type === "chat:read"
+  ) {
+    await handleChat(connection, memberships, message, activeUserIds);
     return;
   }
 
+  // Drawings from clients of before canvas operations existed.
   if (message.type === "chat") {
     const shape =
       message.message && typeof message.message === "object"

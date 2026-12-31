@@ -31,7 +31,8 @@ function rawByteLength(raw: RawData) {
   return raw.byteLength;
 }
 
-const EPHEMERAL_TYPE = /"type"\s*:\s*"(?:presence:update|canvas:preview)"/;
+const EPHEMERAL_TYPE =
+  /"type"\s*:\s*"(?:presence:update|canvas:preview|chat:typing)"/;
 
 /** Cursors and live previews may be dropped freely; everything else may not. */
 function looksEphemeral(raw: RawData) {
