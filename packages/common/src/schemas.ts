@@ -237,7 +237,7 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((value) => value || undefined);
 /** Boxes and connections only. The canvas works out where everything goes. */
-export const AIDiagramSchema = z
+const AIDiagramSchema = z
   .object({
     kind: z.literal("diagram"),
     layout: z.enum(["flow", "mindmap", "cycle"]).catch("flow"),
@@ -326,10 +326,6 @@ export const JoinCodeSchema = z
       .replace(/[IL]/g, "1"),
   )
   .pipe(z.string().regex(/^[0-9A-HJKMNP-TV-Z]{8}$/));
-const socketPayload = z.union([
-  z.string().min(1).max(100_000),
-  z.record(z.string(), z.unknown()),
-]);
 const operationId = z.string().min(1).max(128);
 const canvasElement = z
   .record(z.string(), z.unknown())
@@ -515,7 +511,7 @@ const solvedProblem = z.object({
   answer: aiText(300).nullable(),
   missing: aiText(200).optional(),
 });
-export const SolvedProblemsSchema = z.array(solvedProblem).max(12);
+const SolvedProblemsSchema = z.array(solvedProblem).max(12);
 export const AiReplySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("solution"), problems: SolvedProblemsSchema }),
   z.object({ kind: z.literal("text"), text: aiText(2000) }),
@@ -590,11 +586,6 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("leave_room"),
     roomId: z.number().int().positive(),
-  }),
-  z.object({
-    type: z.literal("chat"),
-    roomId: z.number().int().positive(),
-    message: socketPayload,
   }),
   chatSend,
   chatReply,

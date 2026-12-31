@@ -49,7 +49,6 @@ export async function persistCanvasMutations(input: {
   mutations: CanvasMutation[];
   requireOwner?: boolean;
   expectedRevision?: number;
-  legacyMessage?: unknown;
 }) {
   const userIds = [...new Set([input.userId, ...input.activeUserIds])];
   const placeholders = userIds.map((_, index) => `$${index + 2}`).join(", ");
@@ -86,23 +85,7 @@ export async function persistCanvasMutations(input: {
     if (input.requireOwner && senderRole !== "OWNER")
       return result(false, senderRole);
     if (senderRole === "VIEWER") return result(false, senderRole);
-    let legacyOperationId: string | undefined;
-    if (input.legacyMessage !== undefined) {
-      const chat = await tx.chat.create({
-        data: {
-          roomId: input.roomId,
-          userId: input.userId,
-          message: JSON.stringify(input.legacyMessage),
-        },
-        select: { id: true },
-      });
-      legacyOperationId = `chat-${chat.id}`;
-    }
-
-    const mutations = [...input.mutations];
-    if (legacyOperationId && mutations.length === 1) {
-      mutations[0] = { ...mutations[0]!, operationId: legacyOperationId };
-    }
+    const { mutations } = input;
     if (mutations.length === 0)
       return { ...result(true, senderRole), results: [] };
 
@@ -345,36 +328,10 @@ export async function getCanvasSync(roomId: number, afterRevision?: number) {
     }
   }
 
-  let elements = canvas.elements.map((element) => element.properties);
-  let legacy = false;
-  if (canvas.revision === 0n && elements.length === 0) {
-    const history = await client.chat.findMany({
-      where: { roomId },
-      orderBy: { id: "desc" },
-      take: 2000,
-      select: { message: true },
-    });
-    const byId = new Map<string, Record<string, unknown>>();
-    for (const row of history.reverse()) {
-      try {
-        const element = JSON.parse(row.message) as Record<string, unknown>;
-        if (
-          element &&
-          typeof element.id === "string" &&
-          typeof element.type === "string"
-        )
-          byId.set(element.id, element);
-      } catch {
-        // Keep malformed legacy rows in Chat; skip only their canvas projection.
-      }
-    }
-    elements = [...byId.values()] as Prisma.JsonValue[];
-    legacy = elements.length > 0;
-  }
+  const elements = canvas.elements.map((element) => element.properties);
   return {
     mode: "snapshot" as const,
     revision: currentRevision,
     elements,
-    legacy,
   };
 }

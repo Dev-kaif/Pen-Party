@@ -295,22 +295,6 @@ router.get("/room/:roomId/members", async (req, res, next) => {
   }
 });
 
-router.get("/room/:roomId", async (req, res, next) => {
-  try {
-    const roomId = roomIdFrom(req.params.roomId);
-    await requireRole(roomId, req.user!.id, MEMBERS);
-    const messages = await client.chat.findMany({
-      where: { roomId },
-      orderBy: { id: "asc" },
-      take: 2000,
-      select: { id: true, message: true, roomId: true, userId: true },
-    });
-    res.json({ messages });
-  } catch (error) {
-    next(error);
-  }
-});
-
 /** Chat messages, newest page first. `before` asks for the page above one. */
 router.get("/room/:roomId/chat", async (req, res, next) => {
   try {
@@ -357,11 +341,10 @@ router.delete("/room/delete/content/:roomId", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
     await requireRole(roomId, req.user!.id, ["OWNER"]);
-    const response = await client.$transaction(async (tx) => {
+    await client.$transaction(async (tx) => {
       const [canvas] = await tx.$queryRaw<Array<{ id: number }>>`
         SELECT "id" FROM "Canvas" WHERE "roomId" = ${roomId} FOR UPDATE
       `;
-      const deletedChat = await tx.chat.deleteMany({ where: { roomId } });
       if (canvas) {
         await tx.canvasElement.deleteMany({ where: { canvasId: canvas.id } });
         await tx.canvasSnapshot.deleteMany({ where: { canvasId: canvas.id } });
@@ -381,9 +364,8 @@ router.delete("/room/delete/content/:roomId", async (req, res, next) => {
           },
         });
       }
-      return deletedChat;
     });
-    res.json({ message: "Content deleted successfully.", response });
+    res.json({ message: "Content deleted successfully." });
   } catch (error) {
     next(error);
   }
@@ -398,10 +380,7 @@ router.delete("/room/delete/:roomId", async (req, res, next) => {
       select: roomFields,
     });
     if (!room) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
-    await client.$transaction([
-      client.chat.deleteMany({ where: { roomId } }),
-      client.room.delete({ where: { id: roomId } }),
-    ]);
+    await client.room.delete({ where: { id: roomId } });
     res.json({
       message: `"${room.name}" was deleted.`,
       room,

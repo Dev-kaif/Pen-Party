@@ -26,7 +26,6 @@ model User {
   sessions      Session[]
   accounts      Account[]
   room          Room[]
-  Chat          Chat[]
   chatMessages  ChatMessage[]
   memberships   RoomMember[]
   assets        Asset[]
@@ -99,7 +98,6 @@ model Room {
   createdAt DateTime     @default(now())
   adminId   Int
   admin     User         @relation(fields: [adminId], references: [id])
-  Chat      Chat[]
   messages  ChatMessage[]
   members   RoomMember[]
   invites   RoomInvite[]
@@ -146,17 +144,6 @@ model ChatMessage {
 }
 
 /// Drawings from before canvas operations existed. Not messages.
-model Chat {
-  id      Int    @id @default(autoincrement())
-  message String
-  userId  Int
-  roomId  Int
-  room    Room   @relation(fields: [roomId], references: [id])
-  user    User   @relation(fields: [userId], references: [id])
-
-  @@index([roomId, id])
-}
-
 enum RoomRole {
   OWNER
   EDITOR

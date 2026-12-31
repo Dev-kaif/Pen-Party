@@ -1037,11 +1037,6 @@ export default async function initDraw(
       case "room:access-denied":
         emitCanvasEvent("access-denied", null);
         return;
-      case "chat":
-        // Written by clients from before canvas operations existed.
-        if (isRenderable(data.message))
-          setLocalElement(data.message.id, data.message);
-        return;
       case "chat:message":
       case "chat:result":
       case "chat:typing":

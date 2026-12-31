@@ -70,7 +70,6 @@ after(async () => {
   for (const socket of sockets) socket.terminate();
   if (wss) await new Promise((resolve) => wss.close(resolve));
   for (const room of rooms) {
-    await client.chat.deleteMany({ where: { roomId: room.id } });
     await client.room.delete({ where: { id: room.id } }).catch(() => {});
   }
   if (user)
@@ -95,12 +94,13 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   const broadcast = nextMessage(sameRoom);
   sender.send(
     JSON.stringify({
-      type: "chat",
+      type: "canvas:update",
       roomId: rooms[0].id,
-      message: { id: "shape-shared", type: "line", x1: 0, y1: 0, x2: 3, y2: 4 },
+      operationId: `draw-${rooms[0].id}-first`,
+      element: { id: "shape-shared", type: "line", x1: 0, y1: 0, x2: 3, y2: 4 },
     }),
   );
-  assert.equal((await broadcast).type, "chat");
+  assert.match((await broadcast).type, /^canvas:/);
   const otherRoomMessage = nextMessage(otherRoom, 150);
   await assert.rejects(otherRoomMessage, /timeout/);
 
@@ -130,9 +130,10 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   for (let i = 0; i < concurrentCount; i++) {
     sender.send(
       JSON.stringify({
-        type: "chat",
+        type: "canvas:update",
         roomId: rooms[0].id,
-        message: {
+        operationId: `draw-${rooms[0].id}-${i}`,
+        element: {
           id: "shape-shared",
           type: "line",
           // Starts at 1: repeating the first shape exactly is not a new revision.
@@ -152,16 +153,11 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   assert.equal(canvas.revision, BigInt(concurrentCount + 1));
   assert.equal(canvas.elements.length, 1);
   assert.equal(canvas.operations.length, concurrentCount + 1);
-  assert.equal(
-    await client.chat.count({ where: { roomId: rooms[0].id } }),
-    concurrentCount + 1,
-  );
 });
 
 test("a signed-in nonmember cannot join a private room or inject drawing events", async () => {
   const token = outsider.cookie;
   const socket = await connect(token);
-  const before = await client.chat.count({ where: { roomId: rooms[0].id } });
   const canvas = await client.canvas.findUnique({
     where: { roomId: rooms[0].id },
   });
@@ -172,9 +168,10 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   await new Promise((resolve) => setTimeout(resolve, 40));
   socket.send(
     JSON.stringify({
-      type: "chat",
+      type: "canvas:update",
       roomId: rooms[0].id,
-      message: {
+      operationId: `draw-${rooms[0].id}-nonmember`,
+      element: {
         id: "unauthorized-shape",
         type: "line",
         x1: 0,
@@ -185,10 +182,6 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
     }),
   );
   await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(
-    await client.chat.count({ where: { roomId: rooms[0].id } }),
-    before,
-  );
   assert.equal(
     await client.canvasOperation.count({ where: { canvasId: canvas.id } }),
     operationsBefore,
@@ -201,16 +194,13 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   await new Promise((resolve) => setTimeout(resolve, 40));
   socket.send(
     JSON.stringify({
-      type: "chat",
+      type: "canvas:update",
       roomId: rooms[0].id,
-      message: { id: "viewer-shape", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
+      operationId: `draw-${rooms[0].id}-viewer`,
+      element: { id: "viewer-shape", type: "line", x1: 0, y1: 0, x2: 1, y2: 1 },
     }),
   );
   await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(
-    await client.chat.count({ where: { roomId: rooms[0].id } }),
-    before,
-  );
   assert.equal(
     await client.canvasOperation.count({ where: { canvasId: canvas.id } }),
     operationsBefore,
@@ -224,9 +214,10 @@ test("a signed-in nonmember cannot join a private room or inject drawing events"
   const noRevokedMemberLeak = nextMessage(socket, 150);
   ownerSocket.send(
     JSON.stringify({
-      type: "chat",
+      type: "canvas:update",
       roomId: rooms[0].id,
-      message: {
+      operationId: `draw-${rooms[0].id}-removed`,
+      element: {
         id: "private-after-removal",
         type: "line",
         x1: 0,
@@ -477,7 +468,7 @@ test("AI answers are saved once, for the person who asked", async () => {
       ],
     });
     const [a, b] = [await connect(viewer.cookie), await connect(editor.cookie)];
-    const [inboxA, inboxB] = [collect(a), collect(b)];
+    const inboxA = collect(a);
     const send = (socket, body) =>
       socket.send(JSON.stringify({ roomId, ...body }));
     const messages = (inbox) =>

@@ -159,20 +159,6 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   const { room: detailed } = await details.json();
   assert.equal(detailed.role, "OWNER");
   assert.equal("invites" in detailed, false);
-  const history = await fetch(`${baseUrl}/api/room/${roomId}`, { headers });
-  assert.deepEqual((await history.json()).messages, []);
-
-  await client.chat.create({
-    data: {
-      roomId,
-      userId,
-      message: JSON.stringify({
-        id: "clear-shape",
-        type: "text",
-        content: "cleanup",
-      }),
-    },
-  });
   const canvas = await client.canvas.findUnique({ where: { roomId } });
   await client.canvasElement.create({
     data: {
@@ -203,7 +189,7 @@ test("signup, signin, protected room APIs and content clearing retain API contra
     method: "DELETE",
     headers,
   });
-  assert.equal((await cleared.json()).response.count, 1);
+  assert.equal(cleared.status, 200);
   assert.equal(
     await client.canvasElement.count({ where: { canvasId: canvas.id } }),
     0,
@@ -226,10 +212,10 @@ test("signup, signin, protected room APIs and content clearing retain API contra
 
   outsider = await person("Room outsider");
   const outsiderHeaders = { cookie: outsider.cookie };
-  const deniedHistory = await fetch(`${baseUrl}/api/room/${roomId}`, {
+  const deniedRoom = await fetch(`${baseUrl}/api/room/${roomId}/details`, {
     headers: outsiderHeaders,
   });
-  assert.equal(deniedHistory.status, 404);
+  assert.equal(deniedRoom.status, 404);
   const deniedClear = await fetch(
     `${baseUrl}/api/room/delete/content/${roomId}`,
     { method: "DELETE", headers: outsiderHeaders },
@@ -253,10 +239,10 @@ test("signup, signin, protected room APIs and content clearing retain API contra
     { method: "DELETE", headers: outsiderHeaders },
   );
   assert.equal(viewerClear.status, 403);
-  const allowedHistory = await fetch(`${baseUrl}/api/room/${roomId}`, {
+  const allowedRoom = await fetch(`${baseUrl}/api/room/${roomId}/details`, {
     headers: outsiderHeaders,
   });
-  assert.equal(allowedHistory.status, 200);
+  assert.equal(allowedRoom.status, 200);
   const leave = await fetch(
     `${baseUrl}/api/room/${roomId}/members/${outsider.id}`,
     { method: "DELETE", headers: outsiderHeaders },

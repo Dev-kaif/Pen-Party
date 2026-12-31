@@ -8,9 +8,7 @@
     "build": "prisma generate && tsc -b",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
-    "prisma:migrate:dev": "prisma migrate dev",
-    "backfill:legacy-canvas": "node scripts/backfill-legacy-canvas.mjs",
-    "test:integration": "node --test test/*.integration.test.mjs"
+    "prisma:migrate:dev": "prisma migrate dev"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

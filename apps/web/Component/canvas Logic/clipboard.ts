@@ -5,7 +5,6 @@ import { boundsOf, type CanvasElement } from "@repo/canvas-engine";
  * and other app, and the shapes themselves, which only a canvas looks for.
  */
 
-const TYPE = "sketchwiz/elements";
 const SHAPES = /data-sketchwiz="([^"]*)"/;
 
 /** The words in some shapes, in the order in which people read them. */
@@ -60,17 +59,9 @@ export function writeShapes(
 export function readShapes(data: DataTransfer | null): unknown[] | null {
   try {
     const shapes = SHAPES.exec(data?.getData("text/html") ?? "")?.[1];
-    if (shapes) {
-      const elements: unknown = JSON.parse(decodeURIComponent(shapes));
-      return Array.isArray(elements) ? elements : null;
-    }
-    // How shapes were copied before.
-    const text = data?.getData("text/plain").trim() ?? "";
-    if (!text.startsWith("{") || !text.includes(TYPE)) return null;
-    const old = JSON.parse(text);
-    return old.type === TYPE && Array.isArray(old.elements)
-      ? old.elements
-      : null;
+    if (!shapes) return null;
+    const elements: unknown = JSON.parse(decodeURIComponent(shapes));
+    return Array.isArray(elements) ? elements : null;
   } catch {
     return null;
   }

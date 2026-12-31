@@ -175,7 +175,7 @@ async function announceJoin(
 }
 
 /** Far apart for people who joined one after the other, and never yellow. */
-export function cursorColor(userId: number) {
+function cursorColor(userId: number) {
   const hue = (80 + ((userId * 0.618034) % 1) * 315) % 360;
   return `hsl(${hue.toFixed(0)} 78% 62%)`;
 }
@@ -410,50 +410,6 @@ export async function handleMessage(
     message.type === "chat:read"
   ) {
     await handleChat(connection, memberships, message, activeUserIds);
-    return;
-  }
-
-  // Drawings from clients of before canvas operations existed.
-  if (message.type === "chat") {
-    const shape =
-      message.message && typeof message.message === "object"
-        ? (message.message as Record<string, unknown>)
-        : null;
-    const legacyMutation: CanvasMutation[] =
-      shape &&
-      typeof shape.id === "string" &&
-      typeof shape.type === "string" &&
-      !(
-        shape.type === "image" &&
-        typeof shape.src === "string" &&
-        shape.src.startsWith("data:")
-      )
-        ? [{ kind: "update", operationId: "legacy-pending", element: shape }]
-        : [];
-    const persisted = await persistCanvasMutations({
-      roomId: message.roomId,
-      userId: connection.userId,
-      activeUserIds,
-      mutations: legacyMutation,
-      legacyMessage: message.message,
-    });
-    if (!persisted.allowed) {
-      if (!persisted.role) denyAccess(memberships, connection, message.roomId);
-      return;
-    }
-    connection.roles.set(message.roomId, persisted.role!);
-    broadcast(
-      memberships,
-      message.roomId,
-      {
-        type: "chat",
-        message: message.message,
-        roomId: message.roomId,
-      },
-      persisted.roles,
-      new Set(activeUserIds),
-      connection.socket,
-    );
     return;
   }
 
