@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -b",
     "lint": "eslint src test",
-    "test": "node --test test/validation.test.mjs test/ai-providers.test.mjs",
+    "test": "node --test test/validation.test.mjs test/ai-providers.test.mjs test/activity.test.mjs",
     "test:integration": "node --test test/*.integration.test.mjs",
     "start": "node dist/index.js",
     "dev": "tsc -b && node dist/index.js"

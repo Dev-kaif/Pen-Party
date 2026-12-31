@@ -13,6 +13,7 @@ import { getCanvasSync } from "@repo/db/canvas";
 import { JoinCodeSchema, RoomSchema } from "@repo/common/schemas";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
+import { DRAWING_WINDOW_MS, summarize } from "./activity.js";
 
 const router: ExpressRouter = Router();
 router.use(auth);
@@ -75,11 +76,76 @@ router.get("/rooms", async (req, res, next) => {
     const memberships = await client.roomMember.findMany({
       where: { userId: req.user!.id },
       orderBy: { room: { createdAt: "desc" } },
-      select: { role: true, room: { select: roomFields } },
+      select: {
+        role: true,
+        room: {
+          select: {
+            ...roomFields,
+            members: {
+              orderBy: { createdAt: "asc" },
+              // Names only. Email addresses stay private.
+              select: { userId: true, user: { select: { name: true } } },
+            },
+            canvas: {
+              select: {
+                operations: {
+                  orderBy: { revision: "desc" },
+                  take: 1,
+                  select: { createdAt: true },
+                },
+              },
+            },
+          },
+        },
+      },
     });
+    const recent = await client.canvasOperation.findMany({
+      where: {
+        canvas: { roomId: { in: memberships.map(({ room }) => room.id) } },
+        createdAt: { gt: new Date(Date.now() - DRAWING_WINDOW_MS) },
+      },
+      distinct: ["canvasId", "actorId"],
+      select: { canvas: { select: { roomId: true } } },
+    });
+    const drawing = new Map<number, number>();
+    for (const { canvas } of recent)
+      drawing.set(canvas.roomId, (drawing.get(canvas.roomId) ?? 0) + 1);
     res.json({
-      rooms: memberships.map(({ role, room }) => ({ ...room, role })),
+      rooms: memberships.map(
+        ({ role, room: { members, canvas, ...room } }) => ({
+          ...room,
+          role,
+          members: members.map(({ userId, user }) => ({
+            userId,
+            name: user.name,
+          })),
+          editedAt: canvas?.operations[0]?.createdAt ?? room.createdAt,
+          drawing: drawing.get(room.id) ?? 0,
+        }),
+      ),
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/room/:roomId/activity", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, MEMBERS);
+    const operations = await client.canvasOperation.findMany({
+      where: { canvas: { roomId } },
+      orderBy: { revision: "desc" },
+      take: 200,
+      select: {
+        actorId: true,
+        actor: { select: { name: true } },
+        kind: true,
+        payload: true,
+        createdAt: true,
+      },
+    });
+    res.json({ activity: summarize(operations.reverse()) });
   } catch (error) {
     next(error);
   }
