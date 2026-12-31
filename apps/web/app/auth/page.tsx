@@ -7,6 +7,7 @@ import { AuthForm } from "@/Component/auth/AuthForm";
 import { AuthPhoneScene, AuthScene } from "@/Component/auth/AuthScene";
 import { returnPath, useUser } from "@/Component/auth/session";
 import { landingTheme } from "@/Component/landing/fonts";
+import { order } from "@/Component/landing/order";
 
 function AuthPage() {
   const searchParams = useSearchParams();
@@ -42,10 +43,8 @@ function AuthPage() {
       <main className="flex min-h-dvh flex-col items-center pb-14 md:justify-center md:pt-24">
         <AuthPhoneScene note={note} />
         <div className="w-full max-w-[520px] px-5">
-          <div className="relative md:top-[6px]">
+          <div className="auth-card relative md:top-[6px]">
             <AuthForm
-              // Starts over, so that no error or password carries over.
-              key={isLogin ? "login" : "signup"}
               mode={isLogin ? "login" : "signup"}
               joining={!!next?.startsWith("/join/")}
               onSwitch={switchMode}
@@ -55,11 +54,12 @@ function AuthPage() {
               "-top-[9px] -right-[9px]",
               "-bottom-[9px] -left-[9px]",
               "-right-[9px] -bottom-[9px]",
-            ].map((corner) => (
+            ].map((corner, i) => (
               <span
                 key={corner}
                 aria-hidden
-                className={`absolute size-[18px] border-3 border-(--ink) bg-(--mark) ${corner}`}
+                style={order(i)}
+                className={`auth-corner absolute size-[18px] border-3 border-(--ink) bg-(--mark) ${corner}`}
               />
             ))}
           </div>

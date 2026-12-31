@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { LoaderCircle } from "lucide-react";
+import { Fold } from "../Fold";
 import { authClient } from "./session";
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -34,6 +35,13 @@ function explain(error: {
   return { message: "Something went wrong. Try again." };
 }
 
+/** The last value there was, so that a text can still be read as it leaves. */
+function useLast<T>(value: T | undefined) {
+  const [last, setLast] = useState(value);
+  if (value !== undefined && value !== last) setLast(value);
+  return value ?? last;
+}
+
 function TextField({
   label,
   problem,
@@ -45,6 +53,7 @@ function TextField({
   problem: Problem | null;
 }) {
   const failed = problem?.field === props.id;
+  const message = useLast(failed ? problem.message : undefined);
   return (
     <div>
       <label
@@ -53,7 +62,7 @@ function TextField({
       >
         {label}
       </label>
-      <div className="relative">
+      <div className="auth-input relative">
         <input
           name={props.id}
           required
@@ -64,15 +73,15 @@ function TextField({
         />
         {children}
       </div>
-      {failed && (
+      <Fold open={failed}>
         <p
           id={`${props.id}-note`}
           role="alert"
-          className="mt-2 text-[15px] font-medium text-(--error)"
+          className="pt-2 text-[15px] font-medium text-(--error)"
         >
-          {problem.message}
+          {message}
         </p>
-      )}
+      </Fold>
     </div>
   );
 }
@@ -92,6 +101,24 @@ export function AuthForm({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+
+  const general = problem && !problem.field ? problem.message : undefined;
+  const generalMessage = useLast(general);
+  const submitLabel = isLogin
+    ? busy
+      ? "Logging in…"
+      : "Log in"
+    : busy
+      ? "Creating your account…"
+      : "Create account";
+
+  // The email stays when changing between the two. Errors and passwords do not.
+  const [shownMode, setShownMode] = useState(mode);
+  if (shownMode !== mode) {
+    setShownMode(mode);
+    setProblem(null);
+    setShowPassword(false);
+  }
 
   const fail = (next: Problem) => {
     setProblem(next);
@@ -138,7 +165,9 @@ export function AuthForm({
   return (
     <div className="border-3 border-(--ink) bg-(--paper) px-[22px] pt-6 pb-[26px] md:px-9 md:pt-8 md:pb-[29px]">
       <h1 className="text-[clamp(32px,calc((100vw-90px)/6.62),61px)] leading-none font-bold tracking-[-0.062em] whitespace-nowrap">
-        {isLogin ? "Welcome back" : "Pick up a pen"}
+        <span key={mode} className="auth-swap">
+          {isLogin ? "Welcome back" : "Pick up a pen"}
+        </span>
       </h1>
       {joining && (
         <p className="mt-4 text-[17px] leading-6">
@@ -153,16 +182,19 @@ export function AuthForm({
         onChange={() => problem && setProblem(null)}
         className="mt-7 flex flex-col gap-5 md:mt-[25px]"
       >
-        {!isLogin && (
-          <TextField
-            id="name"
-            label="Your name"
-            placeholder="Kaif"
-            autoComplete="name"
-            maxLength={50}
-            problem={problem}
-          />
-        )}
+        <Fold open={!isLogin} className="-mb-5">
+          <div className="pb-5">
+            <TextField
+              id="name"
+              label="Your name"
+              placeholder="Kaif"
+              autoComplete="name"
+              maxLength={50}
+              disabled={isLogin}
+              problem={problem}
+            />
+          </div>
+        </Fold>
         <TextField
           id="email"
           label="Email"
@@ -174,6 +206,7 @@ export function AuthForm({
           problem={problem}
         />
         <TextField
+          key={mode}
           id="password"
           label="Password"
           type={showPassword ? "text" : "password"}
@@ -188,33 +221,34 @@ export function AuthForm({
           <button
             type="button"
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute inset-y-[3px] right-[3px] cursor-pointer px-3 text-[17px] font-bold"
+            className="absolute inset-y-[3px] right-[3px] auth-press cursor-pointer px-3 text-[17px] font-bold"
             onClick={() => setShowPassword((shown) => !shown)}
           >
             {showPassword ? "Hide" : "Show"}
           </button>
         </TextField>
-        {problem && !problem.field && (
+        <Fold open={!!general} className="-mb-5">
           <p
             role="alert"
-            className="border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
+            className="mb-5 border-3 border-(--error) px-4 py-2 text-[15px] font-medium text-(--error)"
           >
-            {problem.message}
+            {generalMessage}
           </p>
-        )}
+        </Fold>
         <button
           type="submit"
           disabled={busy}
           className="landing-button -mt-0.5 h-[62px]! cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
         >
-          {busy && <LoaderCircle size={20} className="animate-spin" />}
-          {isLogin
-            ? busy
-              ? "Logging in…"
-              : "Log in"
-            : busy
-              ? "Creating your account…"
-              : "Create account"}
+          {busy && (
+            <LoaderCircle
+              size={20}
+              className="animate-spin [animation-duration:600ms]"
+            />
+          )}
+          <span key={submitLabel} className="auth-swap">
+            {submitLabel}
+          </span>
         </button>
       </form>
       <p className="mt-[22px] text-[17px] leading-6">
@@ -223,7 +257,7 @@ export function AuthForm({
           type="button"
           disabled={busy}
           onClick={onSwitch}
-          className="cursor-pointer font-bold underline decoration-2 underline-offset-[5px]"
+          className="auth-switch cursor-pointer px-1 -mx-1 font-bold underline decoration-2 underline-offset-[5px]"
         >
           {isLogin ? "Create an account" : "Log in"}
         </button>
