@@ -61,7 +61,11 @@ export function Hero() {
               className="landing-cursor-in absolute top-[97%] left-[95%] hidden tracking-normal xl:block"
             >
               <span className="landing-drift block">
-                <svg viewBox="0 0 40 40" className="size-9.75 fill-current">
+                <svg
+                  aria-hidden
+                  viewBox="0 0 40 40"
+                  className="size-9.75 fill-current"
+                >
                   <path d="M0 0 38 15 22 21 16 37Z" />
                 </svg>
                 <span className="absolute top-8 left-8 flex h-10 items-center bg-(--ink) px-3.75 text-[21px] leading-none text-(--paper)">

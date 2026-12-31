@@ -65,6 +65,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   }, []);
   const rows: Row[] = tab === "Tools" ? [] : TABS[tab];
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: only the backdrop is clicked. Escape does the same.
     <dialog
       ref={dialog}
       aria-modal="true"

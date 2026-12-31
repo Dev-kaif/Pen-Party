@@ -49,9 +49,9 @@ export function Footer() {
             href={REPO_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="Pen Party on GitHub"
             className="landing-icon -mr-3 grid size-11 shrink-0 place-items-center"
           >
+            <span className="sr-only">Pen Party on GitHub</span>
             <svg
               viewBox="0 0 24 24"
               aria-hidden

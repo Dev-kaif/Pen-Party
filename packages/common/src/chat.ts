@@ -10,7 +10,7 @@ export type ChatCommand = (typeof CHAT_COMMANDS)[number];
  * reads commands with this too, so nobody can hide one from it.
  */
 export function readChatCommand(text: string) {
-  const match = /^\/(draw|improve|solve)(?:\s+([^]*))?$/.exec(text.trim());
+  const match = /^\/(draw|improve|solve)(?:\s+([\s\S]*))?$/.exec(text.trim());
   return match
     ? { command: match[1] as ChatCommand, request: match[2]?.trim() ?? "" }
     : null;

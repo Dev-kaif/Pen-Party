@@ -438,7 +438,7 @@ test("solving stops when the person is gone", () =>
     const mocked = globalThis.fetch;
     let started, signal;
     const asked = new Promise((resolve) => (started = resolve));
-    globalThis.fetch = (url, options) => {
+    globalThis.fetch = (_url, options) => {
       signal = options.signal;
       started();
       return new Promise((_, reject) =>

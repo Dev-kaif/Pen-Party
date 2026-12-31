@@ -5,7 +5,7 @@ import {
   type Mutation,
 } from "@repo/common/mutations";
 import { client } from "./index.js";
-import { Prisma, type RoomRole } from "./generated/prisma/client.js";
+import type { Prisma, RoomRole } from "./generated/prisma/client.js";
 
 export type CanvasMutation = Mutation;
 

@@ -20,7 +20,7 @@ export type CommandOption = ChatCommand | typeof OWN_KEY;
  * chosen yet. Null when there is nothing to choose.
  */
 export function commandQuery(draft: string) {
-  const match = /^\/(\S*)(\s[^]*)?$/.exec(draft);
+  const match = /^\/(\S*)(\s[\s\S]*)?$/.exec(draft);
   if (!match || (match[1] && match[2] !== undefined)) return null;
   return match[1]!.toLowerCase();
 }
@@ -35,7 +35,7 @@ export const commandOptions = (query: string): CommandOption[] => [
 
 /** The command a message is for, once it is chosen, and what comes after it. */
 export function chosenCommand(draft: string) {
-  const match = /^\/(draw|improve|solve)\s([^]*)$/.exec(draft);
+  const match = /^\/(draw|improve|solve)\s([\s\S]*)$/.exec(draft);
   return match
     ? { command: match[1] as ChatCommand, rest: match[2]! }
     : { command: null, rest: draft };
@@ -80,6 +80,7 @@ export function CommandList({
   return (
     <ul
       id={id}
+      // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: a list of options, chosen from the message box.
       role="listbox"
       aria-label="AI commands"
       className="shrink-0 border-t-2 border-(--line)"
@@ -87,9 +88,12 @@ export function CommandList({
       {options.map((option, index) => {
         const item = COMMANDS.find(({ command }) => command === option);
         return (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the message box handles the keys.
+          // biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the message box.
           <li
             key={option}
             id={`${id}-${option}`}
+            // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: an option of the list.
             role="option"
             aria-selected={index === active}
             // Keeps the focus, and the keyboard of phones, in the message.

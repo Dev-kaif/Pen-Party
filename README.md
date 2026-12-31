@@ -24,7 +24,7 @@ Pen Party is a shared whiteboard with an AI that works on the drawing itself. Sk
 
 [Watch the demo on YouTube](https://youtu.be/UU-s-GS0FT8)
 
-**Contents:** [Getting started](#getting-started) · [Using it](#using-it) · [Architecture](#architecture) · [Project layout](#project-layout) · [Deploying](#deploying) · [Known limits](#known-limits)
+**Contents:** [Getting started](#getting-started) · [Using it](#using-it) · [Architecture](#architecture) · [Project layout](#project-layout) · [Checking and formatting](#checking-and-formatting-code) · [Deploying](#deploying) · [Known limits](#known-limits)
 
 ---
 
@@ -186,6 +186,19 @@ A pnpm workspace built with Turborepo, written in TypeScript.
 | `packages/db`            | Prisma schema, migrations and database access          |
 
 API routes, the WebSocket protocol, the database and every setting are in the [backend reference](docs/backend.md).
+
+---
+
+## Checking and formatting code
+
+[Biome](https://biomejs.dev) finds mistakes and [Prettier](https://prettier.io) takes care of the layout. Both cover the whole repository.
+
+```sh
+pnpm lint          # report problems
+pnpm lint:fix      # fix the ones that are safe to fix
+pnpm format        # format every file
+pnpm format:check  # only report files that are not formatted
+```
 
 ---
 

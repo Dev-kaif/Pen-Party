@@ -49,7 +49,6 @@ function Picture({
     <span className={cn("flex items-center justify-center", className)}>
       {src && (
         // A data address of our own drawing. There is nothing to optimize.
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt={alt} className="h-full w-full object-contain" />
       )}
     </span>

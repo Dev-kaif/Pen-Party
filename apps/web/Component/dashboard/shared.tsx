@@ -172,6 +172,7 @@ export function ListNote({ board }: { board: Dashboard }) {
   if (!board.rooms && !board.failed)
     return (
       <div
+        role="status"
         aria-label="Loading your canvases"
         className="flex flex-col gap-4 p-5"
       >

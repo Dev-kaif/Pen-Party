@@ -58,7 +58,7 @@ function readBox(value: unknown): ProblemBox | null {
 
 function readJson(text: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(text.match(/\{[^]*\}/)?.[0] ?? "");
+    const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? "");
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;

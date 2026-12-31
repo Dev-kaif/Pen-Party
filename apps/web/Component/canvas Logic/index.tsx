@@ -1046,7 +1046,7 @@ export default async function initDraw(
     refresh(touched);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: messages of the server take many shapes, checked below.
   function applyOperation(operation: any) {
     const next = Number(operation.revision);
     if (!Number.isSafeInteger(next)) return;
@@ -1089,7 +1089,7 @@ export default async function initDraw(
     scheduleRender();
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: messages of the server take many shapes, checked below.
   function handleServerMessage(data: any, syncedFrom: number | null) {
     if (disposed || !data) return;
     switch (data.type) {

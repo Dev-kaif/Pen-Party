@@ -95,7 +95,6 @@ export function Preview({
         <Skeleton className="h-full w-full" />
       ) : src ? (
         // A data address of our own drawing. There is nothing to optimize.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           key={room.id}
           src={src}
@@ -129,6 +128,7 @@ export function ActivityList({
   if (!activity)
     return (
       <div
+        role="status"
         aria-label="Loading changes"
         className={cn("flex flex-col", faces ? "gap-4" : "gap-1.5")}
       >

@@ -58,6 +58,7 @@ export function EmptyState({
                 Bring people in
               </p>
               <svg
+                aria-hidden
                 width="44"
                 height="52"
                 viewBox="0 0 44 52"
@@ -78,6 +79,7 @@ export function EmptyState({
             draw with
           </p>
           <svg
+            aria-hidden
             width="84"
             height="56"
             viewBox="0 0 84 56"

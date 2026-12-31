@@ -448,7 +448,9 @@ export function readEdit(
 ): { shapes: EditedShape[]; warnings: string[] } {
   const { drawing, canvas, frame, scale } = frameOf(elements);
   // Some models write about it first, or put a code fence around it.
-  const answer = standOnLines(text.match(/<svg\b[^]*?<\/svg>/gi)?.at(-1) ?? "");
+  const answer = standOnLines(
+    text.match(/<svg\b[\s\S]*?<\/svg>/gi)?.at(-1) ?? "",
+  );
   const opening = /<svg\b[^>]*>/i.exec(answer)?.[0];
   if (!opening) throw new Error("The answer has no <svg>");
   const original = (id: string | undefined) => {

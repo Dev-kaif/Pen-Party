@@ -2,7 +2,6 @@ import type { NextFunction, Request, Response } from "express";
 import { sessionFromHeaders } from "@repo/auth";
 declare global {
   // Express uses declaration merging to add authenticated request state.
-  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       user?: { id: number };

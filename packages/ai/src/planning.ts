@@ -43,7 +43,7 @@ const asTexts = (value: unknown, count: number, length: number) =>
 export function readPlan(answer: string): EditPlan | null {
   let plan: Record<string, unknown>;
   try {
-    plan = JSON.parse(answer.match(/\{[^]*\}/)?.[0] ?? "");
+    plan = JSON.parse(answer.match(/\{[\s\S]*\}/)?.[0] ?? "");
   } catch {
     return null;
   }

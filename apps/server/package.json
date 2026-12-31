@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b",
-    "lint": "eslint src test",
     "test": "node --test test/validation.test.mjs test/ai-providers.test.mjs test/activity.test.mjs",
     "test:integration": "node --test test/*.integration.test.mjs",
     "start": "node dist/index.js",
@@ -17,7 +16,6 @@
     "@repo/backend": "workspace:*",
     "@repo/common": "workspace:*",
     "@repo/db": "workspace:*",
-    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -28,10 +26,7 @@
     "zod": "^4.6.7"
   },
   "author": "",
-  "devDependencies": {
-    "eslint": "^9.39.5",
-    "globals": "^17.14.0"
-  },
+  "devDependencies": {},
   "license": "ISC",
   "description": "",
   "engines": {

@@ -48,7 +48,7 @@ test("labels land beside the drawing, which stays exactly as it was", () => {
 
 test("a shape can be replaced in its place, or removed", () => {
   const { svg: listing } = describeForEdit(drawing);
-  assert.match(listing, /id="s1"[^]*id="s2"/);
+  assert.match(listing, /id="s1"[\s\S]*id="s2"/);
   const first = /<path id="s1"[^>]*>/.exec(listing)[0];
   const result = apply(svg(first.replace("#ff0000", "#00ff00")));
   assert.equal(result.length, 2);
@@ -90,7 +90,7 @@ test("an added background goes behind, and useless answers are refused", () => {
 test("photos and plots stay, and can not be claimed", () => {
   const photo = { id: "p", type: "image", x: 0, y: 0, width: 50, height: 50 };
   const all = [photo, box("a", 60, 0)];
-  assert.match(describeForEdit(all).svg, /<image [^]*id="s2"/);
+  assert.match(describeForEdit(all).svg, /<image [\s\S]*id="s2"/);
   const { shapes } = readEdit(svg("", ' data-remove="s1 s2"'), all);
   assert.deepEqual(shapes, [{ keep: 0 }]);
 });

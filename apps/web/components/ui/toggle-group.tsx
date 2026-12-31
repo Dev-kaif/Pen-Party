@@ -11,6 +11,7 @@ const ToggleGroup = React.forwardRef<
   const patch = React.useRef<HTMLSpanElement>(null);
   const { value } = props;
   // The options differ in width, so the patch is told where the chosen one is.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the patch moves when the choice does.
   React.useLayoutEffect(() => {
     const root = patch.current?.parentElement;
     if (!root) return;

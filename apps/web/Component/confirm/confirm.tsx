@@ -57,11 +57,13 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   );
 
   // A question about a page makes no sense once that page is gone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the path is what tells that the page is gone.
   useEffect(() => () => settle(false), [path, settle]);
 
   return (
     <ConfirmContext.Provider value={ask}>
       {children}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: only the backdrop is clicked. Escape does the same. */}
       <dialog
         ref={dialog}
         role="alertdialog"

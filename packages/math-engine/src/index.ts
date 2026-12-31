@@ -104,11 +104,11 @@ function compileExpression(
       take();
       const args: Node[] = [];
       if (peek() !== ")") {
-        do {
-          args.push(expression(0));
-          if (peek() !== ",") break;
+        args.push(expression(0));
+        while (peek() === ",") {
           take();
-        } while (true);
+          args.push(expression(0));
+        }
       }
       if (take() !== ")") throw new Error("Expected closing parenthesis");
       const arity =

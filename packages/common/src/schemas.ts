@@ -351,8 +351,7 @@ const canvasElement = z
     const definition = value.definition as Record<string, unknown> | undefined;
     const validModes = ["cartesian", "polar", "parametric", "implicit"];
     if (
-      !definition ||
-      definition.schemaVersion !== 1 ||
+      definition?.schemaVersion !== 1 ||
       !validModes.includes(String(definition.mode))
     ) {
       ctx.addIssue({

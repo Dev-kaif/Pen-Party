@@ -21,6 +21,7 @@ export default function RootLayout({
     // The script below sets the theme on it before React runs.
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: our own fixed script, with nothing from people in it. */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className={`text-white `}>

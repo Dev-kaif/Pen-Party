@@ -439,6 +439,7 @@ function Messages(props: ChatPanelProps) {
     return () => observer.disconnect();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new message has to be marked as read too.
   useEffect(() => {
     if (!atBottom) return;
     const read = () => {
@@ -474,6 +475,7 @@ function Messages(props: ChatPanelProps) {
         ref={list}
         role="log"
         aria-label="Messages"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: lets the keyboard scroll the messages.
         tabIndex={0}
         onScroll={(event) => {
           const node = event.currentTarget;
@@ -676,6 +678,7 @@ function Composer({
 
   // As tall as its text, up to about five lines. The first line starts after
   // the command, and the others run below it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the height follows the text.
   useLayoutEffect(() => {
     const node = field.current!;
     const width = pill.current?.offsetWidth;

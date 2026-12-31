@@ -9,9 +9,9 @@ import { client } from "@repo/db/access";
 
 let user;
 let outsider;
-let rooms = [];
+const rooms = [];
 let wss;
-let sockets = [];
+const sockets = [];
 let endpoint;
 
 /** Signs someone up the way the app does and returns their session cookie. */

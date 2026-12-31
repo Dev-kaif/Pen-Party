@@ -150,7 +150,7 @@ export function CollaboratorCursors({ people }: { people: Collaborator[] }) {
           }}
           className="canvas-peer absolute left-0 top-0"
         >
-          <svg width="18" height="20" viewBox="0 0 18 20">
+          <svg aria-hidden width="18" height="20" viewBox="0 0 18 20">
             <path
               d={ARROW_PATH}
               fill={color}

@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b",
-    "lint": "eslint src test",
     "test": "node --test test/messages.test.mjs",
     "test:integration": "node --test test/*.integration.test.mjs",
     "start": "node dist/index.js",
@@ -16,15 +15,12 @@
     "@repo/backend": "workspace:*",
     "@repo/common": "workspace:*",
     "@repo/db": "workspace:*",
-    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "@types/ws": "^8.18.2",
-    "eslint": "^9.39.5",
-    "globals": "^17.14.0"
+    "@types/ws": "^8.18.2"
   },
   "author": "",
   "license": "ISC",

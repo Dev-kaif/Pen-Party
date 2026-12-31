@@ -1,6 +1,6 @@
 import type { CanvasElement } from "./elements.js";
-import { Camera } from "./camera.js";
-import { Scene } from "./scene.js";
+import type { Camera } from "./camera.js";
+import type { Scene } from "./scene.js";
 import { ImageResources } from "./resources.js";
 import { traceFreehand } from "./tools.js";
 import { frameBox, frameHandles, selectionFrame } from "./manipulation.js";

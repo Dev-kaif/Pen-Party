@@ -22,6 +22,7 @@ function usePicture({
   onCapture,
 }: Pick<SelectionProps, "selection" | "onCapture">) {
   const [src, setSrc] = useState("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the way to capture it is made again on every render.
   useEffect(() => {
     if (!selection?.count) return;
     let current = true;
@@ -33,8 +34,6 @@ function usePicture({
       current = false;
       clearTimeout(timer);
     };
-    // The way to capture it is made again on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection]);
   useEffect(() => () => URL.revokeObjectURL(src), [src]);
   return selection?.count ? src : "";
@@ -67,7 +66,6 @@ export function SelectionPreview({
           >
             {src && (
               // Made here from the canvas. There is nothing to optimize.
-              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={src}
                 alt="What is selected"
