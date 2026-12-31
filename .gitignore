@@ -39,3 +39,7 @@ yarn-error.log*
 .pnpm-store
 generated
 *.tsbuildinfo
+design/
+
+# Own helper scripts
+/scripts/
