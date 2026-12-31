@@ -139,16 +139,73 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition:
-      background-color 120ms ease,
-      color 120ms ease;
+    transition: color 200ms ease;
+  }
+  .theme-switch svg {
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .theme-switch:active svg {
+    transform: scale(0.88);
+  }
+  /* The yellow half, which slides from the sun to the moon. */
+  .theme-switch::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 50% 0 0;
+    background: var(--mark);
+    transition: transform 320ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  [data-theme="dark"] .theme-switch:not([data-dark])::before,
+  .theme-switch[data-dark="true"]::before {
+    transform: translateX(100%);
   }
   [data-theme="light"] .theme-switch:not([data-dark]) > :first-child,
   [data-theme="dark"] .theme-switch:not([data-dark]) > :last-child,
   .theme-switch[data-dark="false"] > :first-child,
   .theme-switch[data-dark="true"] > :last-child {
-    background: var(--mark);
     color: var(--on-mark);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .theme-switch::before,
+    .theme-switch svg {
+      transition: none;
+    }
+    .theme-switch:active svg {
+      transform: none;
+    }
+  }
+}
+
+/* A new theme opens as a circle from the switch, over a picture of the old. */
+[data-reveal]::view-transition {
+  /* The page can be used meanwhile. */
+  pointer-events: none;
+}
+[data-reveal]::view-transition-old(root),
+[data-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+[data-reveal]::view-transition-new(root) {
+  animation: theme-reveal 520ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-at));
+  }
+  to {
+    clip-path: circle(var(--reveal-to) at var(--reveal-at));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal]::view-transition-new(root) {
+    animation: theme-fade 200ms ease both;
+  }
+}
+@keyframes theme-fade {
+  from {
+    opacity: 0;
   }
 }
 

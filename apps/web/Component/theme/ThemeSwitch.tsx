@@ -2,6 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { revealTheme } from "./reveal";
 import { setTheme, useTheme } from "./theme";
 
 /**
@@ -28,9 +29,9 @@ export function ThemeSwitch({
       aria-label="Dark mode"
       title={on ? "Switch to light" : "Switch to dark"}
       data-dark={dark}
-      onClick={() => onChange(!on)}
+      onClick={(event) => revealTheme(event.currentTarget, () => onChange(!on))}
       className={cn(
-        "theme-switch grid shrink-0 cursor-pointer grid-cols-2 border-2 border-(--ink) bg-(--paper) text-(--ink)",
+        "theme-switch relative isolate grid shrink-0 cursor-pointer grid-cols-2 border-2 border-(--ink) bg-(--paper) text-(--ink)",
         className,
       )}
     >
