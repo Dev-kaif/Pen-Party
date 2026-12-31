@@ -97,15 +97,15 @@ Knowing a room's name or address gives no access. Each room has two codes, one f
 
 Rooms have `OWNER`, `EDITOR`, and `VIEWER` memberships. Editors can read and draw. Viewers can read and receive room updates but cannot submit drawing mutations. Lookups return `404` for nonmembers so room existence is not revealed.
 
-| Route                                      | Who            | What it does                                                                                  |
-| ------------------------------------------ | -------------- | --------------------------------------------------------------------------------------------- |
-| `GET /api/room/:roomId/details`            | Members        | The room's name and the caller's role                                                         |
-| `PATCH /api/room/:roomId`                  | Owner          | Changes the `name`                                                                            |
-| `GET /api/room/:roomId/invite`             | Owner, editor  | `{ "codes": { "EDITOR", "VIEWER" } }`                                                         |
-| `POST /api/room/:roomId/invite/reset`      | Owner          | Replaces the code for `{ "role" }`, or both without one. Old links stop working; members stay |
-| `GET /api/room/:roomId/members`            | Owner          | Lists members and their roles                                                                 |
-| `POST /api/room/:roomId/members`           | Owner          | Adds a user or changes a role: `{ "userId": 123, "role": "VIEWER" }`                          |
-| `DELETE /api/room/:roomId/members/:userId` | Owner, or self | Removes someone, or leaves the room. The owner cannot leave                                   |
+| Route                                      | Who            | What it does                                                                                                            |
+| ------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/room/:roomId/details`            | Members        | The room's name and the caller's role                                                                                   |
+| `PATCH /api/room/:roomId`                  | Owner          | Changes the `name`                                                                                                      |
+| `GET /api/room/:roomId/invite`             | Owner, editor  | `{ "codes": { "EDITOR", "VIEWER" } }`                                                                                   |
+| `POST /api/room/:roomId/invite/reset`      | Owner          | Replaces the code for `{ "role" }`, or both without one. Old links stop working; members stay                           |
+| `GET /api/room/:roomId/members`            | Owner          | Lists members and their roles                                                                                           |
+| `PATCH /api/room/:roomId/members/:userId`  | Owner          | Changes the role of a member: `{ "role": "VIEWER" }`. `404` when they are not in the room; people only join with a code |
+| `DELETE /api/room/:roomId/members/:userId` | Owner, or self | Removes someone, or leaves the room. The owner cannot leave                                                             |
 
 ### `GET /api/room/:roomId/chat` (protected)
 
@@ -179,7 +179,7 @@ Client message types:
 | `chat:typing` | `roomId`, `typing`                                                                 | Shown to the others. Not saved.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `chat:read`   | `roomId`, `id`                                                                     | Remembers how far this member has read, for the unread count.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-Room connection sets exist in process memory; authorization is stored in PostgreSQL. Each event checks the sender and active recipients in one database membership query; drawing authorization is row-locked in the same transaction as its durable writes. Fan-out uses one serialized frame for all recipients. Per-connection events run in order; excess queued input closes that socket with code `1013`. Native ping/pong checks run every 30 seconds, and a slow recipient is closed when its outgoing buffer exceeds 1 MiB. There is no acknowledgement/error protocol, so rejected joins and unauthorized writes are silently ignored to preserve the wire contract. Malformed messages and asynchronous handler errors do not crash the process. Drawing payloads are not logged.
+Room connection sets exist in process memory; authorization is stored in PostgreSQL. Each event checks the sender and active recipients in one database membership query; drawing authorization is row-locked in the same transaction as its durable writes. Fan-out uses one serialized frame for all recipients. Per-connection events run in order; excess queued input closes that socket with code `1013`. Native ping/pong checks run every 30 seconds, and a slow recipient is closed when its outgoing buffer exceeds 1 MiB. Every `canvas:batch` is answered with `canvas:ack`: the revision of each operation, or an `error` when it is refused (`operation_conflict`, `operation_rejected` or `room_access_denied`). If joining, loading or saving fails for another reason, such as a database timeout, the socket closes with `1011`; clients connect again and send what was not acknowledged once more, which is safe because an operation ID is only saved once. Deadlocks are tried again first. Malformed messages do not crash the process. Drawing payloads are not logged.
 
 ## Backend functions and middleware
 
@@ -250,7 +250,7 @@ erDiagram
 - `Canvas` is the current canvas record for a room and carries the latest monotonically increasing revision.
 - `CanvasElement` is the materialized current state. `CanvasOperation` stores durable, ordered changes with client operation IDs; both are updated in one transaction. `CanvasSnapshot` remains available for future compaction, but snapshots and operation pruning are not implemented.
 - Clients use `GET /api/room/:roomId/canvas` for current state and can request missed operations with `afterRevision`.
-- WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left.
+- WebSocket clients send `canvas:create`, `canvas:update`, `canvas:delete`, or `canvas:batch`. The server commits these before acknowledging or broadcasting them. An update names the properties it changes in `changed`, and only those are replaced, so two people can change different things about one element; an update of a deleted element does nothing. The rule is `applyMutation` in `packages/common/src/mutations.ts`, shared with the web app, which shows the last known state of the server with its own unconfirmed changes on top. A batch has at most 100 operations and is saved as a whole; larger edits are sent as several batches. `canvas:sync` returns missed operations or a state snapshot. `canvas:preview` and `presence:update` are ephemeral: they are limited to one per 25 ms, dropped rather than queued when a client sends too many, and may rely on a room role that was checked up to two seconds ago. `presence:update` with `active: false` hides a cursor; only `presence:leave` means the person has left.
 - Inline image data sent by the existing AI flow is still carried in element JSONB and operation payloads. This can make rows and messages large; moving image bytes to object storage is a follow-up.
 - `ChatMessage` holds the conversation of a room, with the replies of the AI.
 
@@ -279,7 +279,7 @@ The `drop_legacy_chat` migration removes the `Chat` table, in which drawings wer
 
 - HTTP and WebSocket services check the same Better Auth session. Logging out ends it for both.
 - HTTP room reads, clearing, deletion, invites, and membership changes enforce room access and role checks. Rooms hide their existence from nonmembers.
-- WebSocket joins verify a room membership. People who are removed while connected are told so at the next event in the room. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
+- WebSocket joins verify a room membership. People who are removed while connected are taken out at the next event in the room, or within 10 seconds, and the others see them leave. Membership is rechecked before room events are processed; viewers cannot write drawings. Unauthorized messages are discarded without persistence or broadcast.
 - AI routes require authentication, cap and inspect image uploads, enforce per-user request/concurrency limits, use a provider timeout, and return sanitized provider errors. Optional `roomId` requests require membership.
 - HTTP adds security headers, production-only HSTS, a 1 MiB JSON limit, and a sign-up/sign-in rate limit. Startup rejects wildcard CORS configuration.
 

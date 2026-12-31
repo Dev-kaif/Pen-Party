@@ -484,7 +484,12 @@ const canvasElement = z
   });
 const canvasMutation = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("create"), operationId, element: canvasElement }),
-  z.object({ kind: z.literal("update"), operationId, element: canvasElement }),
+  z.object({
+    kind: z.literal("update"),
+    operationId,
+    element: canvasElement,
+    changed: z.array(z.string().min(1).max(64)).min(1).max(64).optional(),
+  }),
   z.object({
     kind: z.literal("delete"),
     operationId,

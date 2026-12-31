@@ -150,16 +150,6 @@ export async function markChatRead(roomId: number, userId: number, id: number) {
   });
 }
 
-/** The newest message, where the unread count of a new member starts. */
-export async function newestChatId(roomId: number) {
-  const newest = await client.chatMessage.findFirst({
-    where: { roomId },
-    orderBy: { id: "desc" },
-    select: { id: true },
-  });
-  return newest?.id ?? 0;
-}
-
 export async function listChatMessages(
   roomId: number,
   userId: number,

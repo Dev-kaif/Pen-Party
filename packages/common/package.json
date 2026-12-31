@@ -12,7 +12,8 @@
   },
   "exports": {
     "./schemas": "./dist/schemas.js",
-    "./chat": "./dist/chat.js"
+    "./chat": "./dist/chat.js",
+    "./mutations": "./dist/mutations.js"
   },
   "keywords": [],
   "author": "",

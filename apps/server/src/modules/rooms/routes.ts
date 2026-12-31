@@ -10,7 +10,7 @@ import {
 } from "@repo/db/access";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { getCanvasSync } from "@repo/db/canvas";
-import { listChatMessages, newestChatId } from "@repo/db/chat";
+import { listChatMessages } from "@repo/db/chat";
 import { JoinCodeSchema, RoomSchema } from "@repo/common/schemas";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
@@ -402,46 +402,43 @@ router.delete("/room/delete/:roomId", async (req, res, next) => {
   }
 });
 
-router.post("/room/:roomId/members", async (req, res, next) => {
-  const body = z
-    .object({
-      userId: z.number().int().positive(),
-      role: z.enum(INVITE_ROLES),
-    })
-    .safeParse(req.body);
+/** Only for members. People join with a code. */
+router.patch("/room/:roomId/members/:userId", async (req, res, next) => {
+  const body = z.object({ role: z.enum(INVITE_ROLES) }).safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ message: "Invalid member details" });
     return;
   }
   try {
     const roomId = roomIdFrom(req.params.roomId);
+    const userId = roomIdFrom(req.params.userId);
     await requireRole(roomId, req.user!.id, ["OWNER"]);
-    const existing = await client.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId: body.data.userId } },
-      select: { role: true },
+    // In one statement, so someone who leaves right now is not added again.
+    const { count } = await client.roomMember.updateMany({
+      where: { roomId, userId, role: { not: "OWNER" } },
+      data: body.data,
     });
-    if (existing?.role === "OWNER")
-      throw new AppError(
-        400,
-        "The room owner role cannot be changed",
-        "OWNER_REQUIRED",
-      );
-    const member = await client.roomMember.upsert({
-      where: { roomId_userId: { roomId, userId: body.data.userId } },
-      create: {
-        roomId,
-        userId: body.data.userId,
-        role: body.data.role,
-        chatReadId: await newestChatId(roomId),
-      },
-      update: { role: body.data.role },
-      select: { roomId: true, userId: true, role: true, createdAt: true },
-    });
-    res.json({ member });
+    if (!count) await explainNoMember(roomId, userId);
+    res.json({ member: { roomId, userId, ...body.data } });
   } catch (error) {
     next(error);
   }
 });
+
+/** Why nothing changed: they own the room, or are not in it. */
+async function explainNoMember(roomId: number, userId: number) {
+  throw (await roomRoleForUser(roomId, userId)) === "OWNER"
+    ? new AppError(
+        400,
+        "The owner cannot leave a room or change role. Delete it instead.",
+        "OWNER_REQUIRED",
+      )
+    : new AppError(
+        404,
+        "This person is no longer in the room.",
+        "MEMBER_NOT_FOUND",
+      );
+}
 
 router.delete("/room/:roomId/members/:userId", async (req, res, next) => {
   try {
@@ -453,21 +450,10 @@ router.delete("/room/:roomId/members/:userId", async (req, res, next) => {
       req.user!.id,
       userId === req.user!.id ? MEMBERS : ["OWNER"],
     );
-    const member = await client.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-      select: { role: true },
+    const { count } = await client.roomMember.deleteMany({
+      where: { roomId, userId, role: { not: "OWNER" } },
     });
-    if (!member)
-      throw new AppError(404, "Room member not found", "MEMBER_NOT_FOUND");
-    if (member.role === "OWNER")
-      throw new AppError(
-        400,
-        "The owner cannot leave a room. Delete it instead.",
-        "OWNER_REQUIRED",
-      );
-    await client.roomMember.delete({
-      where: { roomId_userId: { roomId, userId } },
-    });
+    if (!count) await explainNoMember(roomId, userId);
     res.status(204).end();
   } catch (error) {
     next(error);

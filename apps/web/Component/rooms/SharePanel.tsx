@@ -119,6 +119,8 @@ export function SharePanel({
           "error",
           apiErrorMessage(problem, "That did not work. Try again."),
         );
+      // They may have left, or joined from another tab.
+      void client.invalidateQueries(membersQuery(room.id));
     } finally {
       setBusy(false);
     }

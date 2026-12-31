@@ -1,13 +1,13 @@
+import {
+  applyMutation,
+  changedId,
+  isSame,
+  type Mutation,
+} from "@repo/common/mutations";
 import { client } from "./index.js";
 import { Prisma, type RoomRole } from "./generated/prisma/client.js";
 
-export type CanvasMutation =
-  | {
-      kind: "create" | "update";
-      operationId: string;
-      element: Record<string, unknown>;
-    }
-  | { kind: "delete"; operationId: string; elementId: string };
+export type CanvasMutation = Mutation;
 
 type OperationResult = {
   operationId: string;
@@ -30,26 +30,45 @@ function elementId(canvasId: number, shapeId: string) {
   return `${canvasId}:${shapeId}`;
 }
 
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "undefined";
-}
-
-export async function persistCanvasMutations(input: {
+type PersistInput = {
   roomId: number;
   userId: number;
   activeUserIds: number[];
   mutations: CanvasMutation[];
   requireOwner?: boolean;
   expectedRevision?: number;
-}) {
+};
+
+/** What Postgres itself answered, for errors that came from it. */
+function postgresCode(error: unknown) {
+  const { meta } = (error ?? {}) as {
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  return String(meta?.driverAdapterError?.cause?.originalCode ?? "");
+}
+
+/** Text that cannot be stored, such as half an emoji. Trying again is no use. */
+export const isUnstorable = (error: unknown) =>
+  postgresCode(error).startsWith("22");
+
+const isWriteConflict = (error: unknown) =>
+  (error as { code?: unknown } | null)?.code === "P2034" ||
+  ["40P01", "40001"].includes(postgresCode(error));
+
+const MAX_ATTEMPTS = 3;
+
+/** Saves all of the changes or none. The same change is never saved twice. */
+export async function persistCanvasMutations(input: PersistInput) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await persistOnce(input);
+    } catch (error) {
+      if (attempt === MAX_ATTEMPTS || !isWriteConflict(error)) throw error;
+    }
+  }
+}
+
+async function persistOnce(input: PersistInput) {
   const userIds = [...new Set([input.userId, ...input.activeUserIds])];
   const placeholders = userIds.map((_, index) => `$${index + 2}`).join(", ");
 
@@ -62,7 +81,7 @@ export async function persistCanvasMutations(input: {
         role: RoomRole;
       }>
     >(
-      `SELECT c."id" AS "canvasId", c."revision", m."userId", m."role" FROM "Canvas" c JOIN "RoomMember" m ON m."roomId" = c."roomId" WHERE c."roomId" = $1 AND m."userId" IN (${placeholders}) FOR UPDATE OF c, m`,
+      `SELECT c."id" AS "canvasId", c."revision", m."userId", m."role" FROM "Canvas" c JOIN "RoomMember" m ON m."roomId" = c."roomId" WHERE c."roomId" = $1 AND m."userId" IN (${placeholders}) FOR UPDATE OF c FOR SHARE OF m`,
       input.roomId,
       ...userIds,
     );
@@ -111,15 +130,7 @@ export async function persistCanvasMutations(input: {
     )
       return { ...result(false, senderRole), conflict: true };
 
-    const touchedShapeIds = [
-      ...new Set(
-        mutations.flatMap((mutation) =>
-          mutation.kind === "delete"
-            ? [mutation.elementId]
-            : [String(mutation.element.id)],
-        ),
-      ),
-    ];
+    const touchedShapeIds = [...new Set(mutations.map(changedId))];
     const existingElements = await tx.canvasElement.findMany({
       where: {
         canvasId: canvas.canvasId,
@@ -130,7 +141,7 @@ export async function persistCanvasMutations(input: {
     const initial = new Map(
       existingElements.map((element) => [
         element.id,
-        element.properties as Record<string, unknown>,
+        element.properties as { id: string; type: string },
       ]),
     );
     const virtual = new Map(initial);
@@ -156,19 +167,12 @@ export async function persistCanvasMutations(input: {
         continue;
       }
 
-      const shapeId =
-        mutation.kind === "delete"
-          ? mutation.elementId
-          : String(mutation.element.id);
+      const shapeId = changedId(mutation);
       const before = virtual.get(elementId(canvas.canvasId, shapeId));
-      const after = mutation.kind === "delete" ? undefined : mutation.element;
-      if (
-        mutation.kind === "create" &&
-        before &&
-        stableJson(before) !== stableJson(after)
-      )
+      const after = applyMutation(before, mutation);
+      if (mutation.kind === "create" && before && !isSame(before, after))
         return { ...result(false, senderRole), conflict: true };
-      if (stableJson(before) === stableJson(after)) {
+      if (isSame(before, after)) {
         results.push({
           operationId: mutation.operationId,
           revision: Number(revision),
@@ -181,10 +185,6 @@ export async function persistCanvasMutations(input: {
       lastRevision.set(shapeId, revision);
       if (after) virtual.set(elementId(canvas.canvasId, shapeId), after);
       else virtual.delete(elementId(canvas.canvasId, shapeId));
-      const payload =
-        mutation.kind === "delete"
-          ? { id: shapeId }
-          : { element: mutation.element };
       writes.push({
         operationId: mutation.operationId,
         revision,
@@ -192,13 +192,21 @@ export async function persistCanvasMutations(input: {
           mutation.kind === "delete"
             ? "delete_element"
             : `${mutation.kind}_element`,
-        payload,
+        payload: after ? { element: after } : { id: shapeId },
       });
       results.push({
         operationId: mutation.operationId,
         revision: Number(revision),
       });
-      operations.push({ ...mutation, revision: Number(revision) });
+      const { operationId } = mutation;
+      operations.push({
+        operationId,
+        revision: Number(revision),
+        // The others get the whole element, as it is now.
+        ...(after
+          ? { kind: mutation.kind as "create" | "update", element: after }
+          : { kind: "delete", elementId: shapeId }),
+      });
     }
 
     if (writes.length === 0)
@@ -227,7 +235,7 @@ export async function persistCanvasMutations(input: {
       const key = elementId(canvas.canvasId, shapeId);
       const before = initial.get(key);
       const after = virtual.get(key);
-      if (stableJson(before) === stableJson(after)) continue;
+      if (isSame(before, after)) continue;
       if (!after) {
         if (before) toDelete.push(key);
         continue;
@@ -278,23 +286,28 @@ export async function persistCanvasMutations(input: {
   });
 }
 
-export async function getCanvasSync(roomId: number, afterRevision?: number) {
-  const canvas = await client.canvas.findUnique({
+/** The changes since a revision, or the whole drawing. */
+export function getCanvasSync(roomId: number, afterRevision?: number) {
+  // One view of the database, so the elements are exactly those of the revision.
+  return client.$transaction((tx) => readCanvas(tx, roomId, afterRevision), {
+    isolationLevel: "RepeatableRead",
+  });
+}
+
+async function readCanvas(
+  tx: Prisma.TransactionClient,
+  roomId: number,
+  afterRevision?: number,
+) {
+  const canvas = await tx.canvas.findUnique({
     where: { roomId },
-    select: {
-      id: true,
-      revision: true,
-      elements: {
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { properties: true },
-      },
-    },
+    select: { id: true, revision: true },
   });
   if (!canvas) return null;
   const currentRevision = Number(canvas.revision);
 
   if (afterRevision !== undefined && afterRevision <= currentRevision) {
-    const rows = await client.canvasOperation.findMany({
+    const rows = await tx.canvasOperation.findMany({
       where: { canvasId: canvas.id, revision: { gt: BigInt(afterRevision) } },
       orderBy: { revision: "asc" },
       take: 501,
@@ -328,10 +341,14 @@ export async function getCanvasSync(roomId: number, afterRevision?: number) {
     }
   }
 
-  const elements = canvas.elements.map((element) => element.properties);
+  const elements = await tx.canvasElement.findMany({
+    where: { canvasId: canvas.id },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { properties: true },
+  });
   return {
     mode: "snapshot" as const,
     revision: currentRevision,
-    elements,
+    elements: elements.map(({ properties }) => properties),
   };
 }

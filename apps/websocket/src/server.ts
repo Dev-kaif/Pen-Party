@@ -5,9 +5,11 @@ import { FixedWindowLimiter } from "@repo/backend/config";
 import { closeUnauthenticated, keepSession, type Session } from "./auth.js";
 import { sessionFromHeaders } from "@repo/auth";
 import { RoomMembership, type Connection } from "./rooms.js";
-import { announceLeave, handleMessage } from "./messages.js";
+import { announceLeave } from "./broadcast.js";
+import { handleMessage, removeFormerMembers } from "./messages.js";
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
+const MEMBERS_INTERVAL_MS = 10_000;
 const MAX_PENDING_BYTES = 20 * 1024 * 1024;
 
 function closeAfterQueue(connection: Connection, code: number, reason: string) {
@@ -33,15 +35,20 @@ function rawByteLength(raw: RawData) {
 
 const EPHEMERAL_TYPE =
   /"type"\s*:\s*"(?:presence:update|canvas:preview|chat:typing)"/;
+const DURABLE_TYPE =
+  /"type"\s*:\s*"(?:join_room|canvas:(?:sync|batch|create|update|delete))"/;
 
 /** Cursors and live previews may be dropped freely; everything else may not. */
-function looksEphemeral(raw: RawData) {
+const looksEphemeral = (raw: RawData) => EPHEMERAL_TYPE.test(startOf(raw));
+/** Joining, loading and saving. Chat messages have an answer of their own. */
+const looksDurable = (raw: RawData) => DURABLE_TYPE.test(startOf(raw));
+
+function startOf(raw: RawData) {
   const head = Array.isArray(raw) ? raw[0] : raw;
-  if (!head) return false;
-  const text = Buffer.isBuffer(head)
+  if (!head) return "";
+  return Buffer.isBuffer(head)
     ? head.toString("utf8", 0, 64)
     : Buffer.from(head).toString("utf8", 0, 64);
-  return EPHEMERAL_TYPE.test(text);
 }
 
 function enqueueMessage(
@@ -79,6 +86,9 @@ function enqueueMessage(
           userId: connection.userId,
           errorName: error instanceof Error ? error.name : "unknown",
         });
+        // Nothing after this may be handled as if it had worked. Clients
+        // connect again, and send what was not saved once more.
+        if (looksDurable(item.raw)) connection.socket.close(1011, "Try again");
       }
     }
     connection.processing = false;
@@ -127,7 +137,20 @@ export function createWebSocketServer(
     }
   }, HEARTBEAT_INTERVAL_MS);
   heartbeat.unref();
-  wss.on("close", () => clearInterval(heartbeat));
+  const memberCheck = setInterval(
+    () =>
+      void removeFormerMembers(memberships).catch((error) =>
+        logger.error("Member check failed", {
+          errorName: error instanceof Error ? error.name : "unknown",
+        }),
+      ),
+    MEMBERS_INTERVAL_MS,
+  );
+  memberCheck.unref();
+  wss.on("close", () => {
+    clearInterval(heartbeat);
+    clearInterval(memberCheck);
+  });
   wss.on("connection", async (socket, request) => {
     socket.on("error", (error) =>
       logger.warn("WebSocket connection error", { error: error.message }),

@@ -13,11 +13,12 @@ import {
 import { client, roomRoleForUser, type RoomRole } from "@repo/db/access";
 import {
   getCanvasSync,
+  isUnstorable,
   persistCanvasMutations,
   type CanvasMutation,
 } from "@repo/db/canvas";
 import type { Connection, RoomMembership } from "./rooms.js";
-import { broadcast, denyAccess } from "./broadcast.js";
+import { announceLeave, broadcast, denyAccess } from "./broadcast.js";
 import type { RawData } from "ws";
 
 type RawQueryTransaction = {
@@ -37,6 +38,23 @@ export function parseSocketMessage(raw: string) {
   } catch {
     return null;
   }
+}
+
+/** Answers a change that is not valid. Without one, its sender would wait. */
+function refuseInvalid(connection: Connection, text: string) {
+  const { type, roomId, operations } = (JSON.parse(text) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if (type !== "canvas:batch" || !Array.isArray(operations)) return;
+  send(connection.socket, {
+    type: "canvas:ack",
+    roomId,
+    error: "operation_rejected",
+    operationIds: operations
+      .slice(0, 100)
+      .map((operation) => ({ operationId: operation?.operationId })),
+  });
 }
 
 function connectedUserIds(
@@ -131,24 +149,6 @@ function presenceOf(connection: Connection, roomId: number) {
   };
 }
 
-/** Tells a room someone left, unless they still have it open elsewhere. */
-export function announceLeave(
-  connection: Connection,
-  memberships: RoomMembership,
-  roomId: number,
-) {
-  if (memberships.hasUser(roomId, connection.userId)) return;
-  const roles = memberships.cachedRoles(roomId);
-  broadcast(
-    memberships,
-    roomId,
-    { type: "presence:leave", roomId, userId: connection.userId },
-    roles,
-    new Set(roles.keys()),
-    connection.socket,
-  );
-}
-
 async function announceJoin(
   connection: Connection,
   memberships: RoomMembership,
@@ -172,6 +172,37 @@ async function announceJoin(
     connection.socket,
     connection.userId,
   );
+}
+
+/**
+ * Sends something that was just saved to everyone in the room. Whoever joined
+ * while it was being saved is not in `checked`, and may have loaded the room
+ * right before, so they are looked up now.
+ */
+async function broadcastSaved(
+  memberships: RoomMembership,
+  roomId: number,
+  payload: unknown,
+  roles: ReadonlyMap<number, RoomRole>,
+  checked: number[],
+  except?: Connection["socket"],
+) {
+  const known = new Set(checked);
+  broadcast(memberships, roomId, payload, roles, known, except);
+  const late = new Set(
+    [...memberships.room(roomId)]
+      .map(({ userId }) => userId)
+      .filter((userId) => !known.has(userId)),
+  );
+  if (late.size)
+    broadcast(
+      memberships,
+      roomId,
+      payload,
+      await currentRoomRoles(roomId, [...late]),
+      late,
+      except,
+    );
 }
 
 /** Far apart for people who joined one after the other, and never yellow. */
@@ -216,12 +247,12 @@ async function handleChat(
     return;
   }
   const tell = (payload: unknown) =>
-    broadcast(memberships, roomId, payload, roles, new Set(activeUserIds));
+    broadcastSaved(memberships, roomId, payload, roles, activeUserIds);
   if (message.type === "chat:result") {
     const { id, elementIds } = message;
     if (role === "VIEWER") return;
     if (await setChatResult({ roomId, userId, id, elementIds }))
-      tell({ type: "chat:result", roomId, id, elementIds });
+      await tell({ type: "chat:result", roomId, id, elementIds });
     return;
   }
   if (message.type === "chat:reply") {
@@ -230,7 +261,7 @@ async function handleChat(
     const saved = await saveAiReply({ roomId, userId, id, reply });
     if (!saved) return;
     const payload = { type: "chat:message", roomId, message: saved.message };
-    if (saved.isNew) tell(payload);
+    if (saved.isNew) await tell(payload);
     else send(connection.socket, payload);
     return;
   }
@@ -248,7 +279,7 @@ async function handleChat(
   if (!saved) return;
   const payload = { type: "chat:message", roomId, message: saved.message, at };
   // Sent again after a lost answer: the others have it already.
-  if (saved.isNew) tell(payload);
+  if (saved.isNew) await tell(payload);
   else send(connection.socket, payload);
 }
 
@@ -257,8 +288,12 @@ export async function handleMessage(
   memberships: RoomMembership,
   raw: RawData,
 ) {
-  const result = parseSocketMessage(rawToString(raw));
-  if (!result?.success) return;
+  const text = rawToString(raw);
+  const result = parseSocketMessage(text);
+  if (!result?.success) {
+    if (result) refuseInvalid(connection, text);
+    return;
+  }
   const message = result.data;
 
   if (message.type === "join_room") {
@@ -419,7 +454,7 @@ export async function handleMessage(
       {
         kind: message.type === "canvas:create" ? "create" : "update",
         operationId: message.operationId,
-        element: message.element,
+        element: message.element as { id: string; type: string },
       },
     ];
   } else if (message.type === "canvas:delete") {
@@ -431,9 +466,16 @@ export async function handleMessage(
       },
     ];
   } else {
-    mutations = message.operations;
+    mutations = message.operations as CanvasMutation[];
   }
 
+  const refuse = (error: string) =>
+    send(connection.socket, {
+      type: "canvas:ack",
+      roomId: message.roomId,
+      error,
+      operationIds: mutations.map(({ operationId }) => ({ operationId })),
+    });
   const persisted = await persistCanvasMutations({
     roomId: message.roomId,
     userId: connection.userId,
@@ -442,16 +484,16 @@ export async function handleMessage(
     requireOwner: message.type === "canvas:batch" && message.clear === true,
     expectedRevision:
       message.type === "canvas:batch" ? message.expectedRevision : undefined,
+  }).catch((error) => {
+    if (isUnstorable(error)) return null;
+    throw error;
   });
+  if (!persisted) return refuse("operation_rejected");
   if (!persisted.allowed) {
     if (!persisted.role) denyAccess(memberships, connection, message.roomId);
-    send(connection.socket, {
-      type: "canvas:ack",
-      roomId: message.roomId,
-      error: persisted.conflict ? "operation_conflict" : "operation_rejected",
-      operationIds: mutations.map(({ operationId }) => ({ operationId })),
-    });
-    return;
+    return refuse(
+      persisted.conflict ? "operation_conflict" : "operation_rejected",
+    );
   }
 
   connection.roles.set(message.roomId, persisted.role!);
@@ -463,7 +505,7 @@ export async function handleMessage(
   });
   if (persisted.operations.length === 0) return;
   if (message.type === "canvas:batch") {
-    broadcast(
+    await broadcastSaved(
       memberships,
       message.roomId,
       {
@@ -472,7 +514,7 @@ export async function handleMessage(
         operations: persisted.operations,
       },
       persisted.roles,
-      new Set(activeUserIds),
+      activeUserIds,
       connection.socket,
     );
   } else {
@@ -483,7 +525,7 @@ export async function handleMessage(
         : operation.kind === "create"
           ? "canvas:create"
           : "canvas:update";
-    broadcast(
+    await broadcastSaved(
       memberships,
       message.roomId,
       {
@@ -492,8 +534,37 @@ export async function handleMessage(
         ...operation,
       },
       persisted.roles,
-      new Set(activeUserIds),
+      activeUserIds,
       connection.socket,
     );
   }
+}
+
+/**
+ * Takes out people who are no longer members, also from rooms where nothing
+ * happens that would show it.
+ */
+export async function removeFormerMembers(memberships: RoomMembership) {
+  const present = memberships.all();
+  if (!present.length) return;
+  const rows = await client.roomMember.findMany({
+    where: {
+      OR: [...new Set(present.map(({ roomId }) => roomId))].map((roomId) => ({
+        roomId,
+        userId: {
+          in: present
+            .filter((each) => each.roomId === roomId)
+            .map(({ connection }) => connection.userId),
+        },
+      })),
+    },
+    select: { roomId: true, userId: true },
+  });
+  const members = new Set(rows.map((row) => `${row.roomId}:${row.userId}`));
+  for (const { connection, roomId } of present)
+    if (
+      connection.rooms.has(roomId) &&
+      !members.has(`${roomId}:${connection.userId}`)
+    )
+      denyAccess(memberships, connection, roomId);
 }

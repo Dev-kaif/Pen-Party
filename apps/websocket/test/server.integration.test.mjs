@@ -94,7 +94,7 @@ test("auth, room isolation, safe parsing and serialized concurrent drawing write
   const broadcast = nextMessage(sameRoom);
   sender.send(
     JSON.stringify({
-      type: "canvas:update",
+      type: "canvas:create",
       roomId: rooms[0].id,
       operationId: `draw-${rooms[0].id}-first`,
       element: { id: "shape-shared", type: "line", x1: 0, y1: 0, x2: 3, y2: 4 },
@@ -548,4 +548,173 @@ test("AI answers are saved once, for the person who asked", async () => {
       where: { id: { in: [viewer.id, editor.id] } },
     });
   }
+});
+
+/** A room of its own with an owner and an editor, who both joined it. */
+async function pair() {
+  const editor = await person("WS pair");
+  const room = await client.room.create({
+    data: {
+      name: `WS room ${randomUUID()}`,
+      adminId: user.id,
+      members: {
+        create: [
+          { userId: user.id, role: "OWNER" },
+          { userId: editor.id, role: "EDITOR" },
+        ],
+      },
+      canvas: { create: {} },
+    },
+  });
+  rooms.push(room);
+  const open = async (who, join = true) => {
+    const socket = await connect(who.cookie);
+    const inbox = collect(socket);
+    const send = (body) =>
+      socket.send(
+        JSON.stringify({ type: body.type, roomId: room.id, ...body }),
+      );
+    const save = (...operations) => {
+      const all = operations.map((operation) => ({
+        operationId: randomUUID(),
+        ...operation,
+      }));
+      send({ type: "canvas:batch", operations: all });
+      return all.map(({ operationId }) => operationId);
+    };
+    const answer = (operationId) =>
+      inbox.find(
+        (m) =>
+          m.type === "canvas:ack" &&
+          m.operationIds.some((each) => each.operationId === operationId),
+      );
+    if (join) {
+      send({ type: "join_room" });
+      send({ type: "canvas:sync" });
+      await settle();
+    }
+    return { socket, inbox, send, save, answer };
+  };
+  const elements = async () =>
+    (
+      await client.canvasElement.findMany({
+        where: { canvas: { roomId: room.id } },
+      })
+    ).map(({ properties }) => properties);
+  /** Keeps every save waiting for a moment. */
+  const holdSaves = (ms) =>
+    client.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Canvas" WHERE "roomId" = ${room.id} FOR UPDATE`;
+        await settle(ms);
+      },
+      { timeout: ms + 5000 },
+    );
+  return { room, editor, open, elements, holdSaves };
+}
+const box = (change = {}) => ({
+  id: "box",
+  type: "rect",
+  x: 0,
+  y: 0,
+  strokeColor: "#111111",
+  ...change,
+});
+
+test("people can change one element at the same time, and deleting it wins", async () => {
+  const { editor, open, elements } = await pair();
+  const [a, b] = [await open(user), await open(editor)];
+  a.save({ kind: "create", element: box({ fillColor: "#ffffff" }) });
+  await settle();
+  a.save({ kind: "update", element: box({ x: 300 }), changed: ["x"] });
+  b.save({
+    kind: "update",
+    element: box({ strokeColor: "#ff0000" }),
+    changed: ["strokeColor", "fillColor"],
+  });
+  await settle(150);
+  const both = box({ x: 300, strokeColor: "#ff0000" });
+  assert.deepEqual(await elements(), [both]);
+  // The later of the two was sent on as the whole element.
+  const sent = [...a.inbox, ...b.inbox]
+    .filter((m) => m.type === "canvas:batch")
+    .flatMap((m) => m.operations);
+  assert.deepEqual(sent.find(({ revision }) => revision === 3).element, both);
+
+  a.save({ kind: "delete", elementId: "box" });
+  await settle();
+  const [late] = b.save({ kind: "update", element: box({ x: 5 }) });
+  await settle();
+  assert.equal(b.answer(late).operationIds[0].unchanged, true);
+  assert.deepEqual(await elements(), []);
+});
+
+test("whoever joins while something is being saved gets it", async () => {
+  const { editor, open, holdSaves } = await pair();
+  const a = await open(user);
+  const held = holdSaves(400);
+  await settle(100);
+  a.save({ kind: "create", element: box() });
+  await settle();
+  const b = await open(editor);
+  assert.equal(b.inbox.find((m) => m.type === "canvas:sync").revision, 0);
+  await held;
+  await settle(150);
+  assert.equal(
+    b.inbox.find((m) => m.type === "canvas:batch").operations[0].element.id,
+    "box",
+  );
+});
+
+test("a save always gets an answer, or a new connection", async () => {
+  const { room, open, elements, holdSaves } = await pair();
+  const a = await open(user);
+  // Text the database cannot store, and a change that is not valid.
+  const [half] = a.save({
+    kind: "create",
+    element: { ...box(), type: "text", content: "\ud83d" },
+  });
+  const [zero] = a.save({
+    kind: "create",
+    element: { ...box(), type: "text", content: "a\0b" },
+  });
+  const [invalid] = a.save({ kind: "create", element: { id: "no type" } });
+  await settle(150);
+  for (const id of [half, zero, invalid])
+    assert.equal(a.answer(id).error, "operation_rejected");
+  assert.equal(a.socket.readyState, WebSocket.OPEN);
+
+  // Longer than a transaction may take.
+  const closed = once(a.socket, "close");
+  const held = holdSaves(6000);
+  await settle(100);
+  const change = { operationId: randomUUID(), kind: "create", element: box() };
+  a.save(change);
+  assert.equal((await closed)[0], 1011);
+  await held;
+  assert.deepEqual(await elements(), []);
+  const again = await open(user);
+  again.save(change);
+  again.save(change);
+  await settle(150);
+  assert.deepEqual(await elements(), [box()]);
+  assert.equal(
+    await client.canvasOperation.count({
+      where: { canvas: { roomId: room.id } },
+    }),
+    1,
+  );
+});
+
+test("the others see that someone was removed, even when nothing happens", async () => {
+  const { room, editor, open } = await pair();
+  const [a, b] = [await open(user), await open(editor)];
+  await client.roomMember.delete({
+    where: { roomId_userId: { roomId: room.id, userId: editor.id } },
+  });
+  await settle(10_500);
+  assert.ok(b.inbox.some((m) => m.type === "room:access-denied"));
+  assert.ok(
+    a.inbox.some((m) => m.type === "presence:leave" && m.userId === editor.id),
+  );
 });

@@ -227,13 +227,9 @@ test("signup, signin, protected room APIs and content clearing retain API contra
   });
   assert.equal(deniedDelete.status, 404);
 
-  const addedViewer = await fetch(`${baseUrl}/api/room/${roomId}/members`, {
-    method: "POST",
-    headers: { ...headers, "content-type": "application/json" },
-    body: JSON.stringify({ userId: outsider.id, role: "VIEWER" }),
+  await client.roomMember.create({
+    data: { roomId, userId: outsider.id, role: "VIEWER" },
   });
-  assert.equal(addedViewer.status, 200);
-  assert.equal((await addedViewer.json()).member.role, "VIEWER");
   const viewerClear = await fetch(
     `${baseUrl}/api/room/delete/content/${roomId}`,
     { method: "DELETE", headers: outsiderHeaders },
@@ -359,10 +355,16 @@ test("only the code lets people into a room, and only while it is valid", async 
       (await viewer.call("POST", "/room/join", { code })).room.role,
       "EDITOR",
     );
-    await owner.call("POST", `/room/${id}/members`, {
-      userId: viewer.id,
-      role: "VIEWER",
-    });
+    const setRole = (person, role) =>
+      owner.call("PATCH", `/room/${id}/members/${person.id}`, { role });
+    assert.equal((await setRole(viewer, "VIEWER")).member.role, "VIEWER");
+    assert.equal((await setRole(owner, "VIEWER")).code, "OWNER_REQUIRED");
+    // Changing a role never lets anyone in.
+    assert.equal((await setRole(guesser, "EDITOR")).code, "MEMBER_NOT_FOUND");
+    assert.equal(
+      (await guesser.call("GET", `/room/${id}/details`)).status,
+      404,
+    );
 
     // A new code replaces only the old one for that role, and members stay.
     assert.equal(

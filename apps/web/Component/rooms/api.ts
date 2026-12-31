@@ -69,7 +69,7 @@ export const listMembers = async (id: number) =>
   (await axios.get<{ members: Member[] }>(`${ROOM}/${id}/members`)).data
     .members;
 export const setMemberRole = (id: number, userId: number, role: JoinRole) =>
-  axios.post(`${ROOM}/${id}/members`, { userId, role });
+  axios.patch(`${ROOM}/${id}/members/${userId}`, { role });
 /** Also used to leave a room. */
 export const removeMember = (id: number, userId: number) =>
   axios.delete(`${ROOM}/${id}/members/${userId}`);

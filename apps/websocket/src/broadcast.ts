@@ -4,7 +4,25 @@ import type { Connection, RoomMembership } from "./rooms.js";
 
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 
-/** Takes someone who is no longer a member out of the room and tells them. */
+/** Tells a room someone left, unless they still have it open elsewhere. */
+export function announceLeave(
+  connection: Connection,
+  memberships: RoomMembership,
+  roomId: number,
+) {
+  if (memberships.hasUser(roomId, connection.userId)) return;
+  const roles = memberships.cachedRoles(roomId);
+  broadcast(
+    memberships,
+    roomId,
+    { type: "presence:leave", roomId, userId: connection.userId },
+    roles,
+    new Set(roles.keys()),
+    connection.socket,
+  );
+}
+
+/** Takes someone who is no longer a member out of the room and tells everyone. */
 export function denyAccess(
   memberships: RoomMembership,
   connection: Connection,
@@ -15,6 +33,7 @@ export function denyAccess(
     connection.socket.send(
       JSON.stringify({ type: "room:access-denied", roomId }),
     );
+  announceLeave(connection, memberships, roomId);
 }
 
 export function broadcast(

@@ -59,6 +59,12 @@ export class RoomMembership {
   remove(connection: Connection) {
     for (const id of connection.rooms) this.leave(connection, id);
   }
+  /** Everyone, once for each room they are in. */
+  all() {
+    return [...this.members].flatMap(([roomId, group]) =>
+      [...group].map((connection) => ({ connection, roomId })),
+    );
+  }
   room(roomId: number) {
     return this.members.get(roomId) ?? new Set<Connection>();
   }

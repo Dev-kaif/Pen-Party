@@ -62,6 +62,13 @@ import {
   type MathDefinition,
   type SimulationConfig,
 } from "@repo/math-engine";
+import {
+  applyMutation,
+  changedId,
+  changedKeys,
+  isSame,
+  type Mutation,
+} from "@repo/common/mutations";
 import { CanvasCollaborationAdapter } from "./collaboration";
 import { emitCanvasEvent, type SelectionInfo } from "./events";
 import { canvasFontFace, loadCanvasFont } from "./font";
@@ -119,10 +126,7 @@ type Transform = {
   clickSelection: string[] | null;
 };
 
-type SaveOperation = { operationId: string } & (
-  | { kind: "create" | "update"; element: CanvasElement }
-  | { kind: "delete"; elementId: string }
-);
+type SaveOperation = Mutation<CanvasElement>;
 
 type Gesture =
   | { kind: "pan"; last: Point; origin: Point; moved: boolean; button: number }
@@ -739,13 +743,29 @@ export default async function initDraw(
     entry: HistoryEntry;
     action: "push" | "undo" | "redo";
     remaining: Set<string>;
-    batches: number;
   };
   const pendingHistory = new Map<string, PendingHistory>();
-  const localOperationIds = new Set<string>();
+  /** The drawing exactly as the server has it at `revision`. */
+  const confirmed = new Map<string, CanvasElement>();
+  /**
+   * Changes made here that are not part of `confirmed` yet, oldest first. What
+   * is on screen is always `confirmed` with these on top, so everyone ends up
+   * with the same drawing, in whatever order the messages arrive.
+   */
+  const unconfirmed = new Map<
+    string,
+    {
+      operation: SaveOperation;
+      /** The revision that includes it, once the server has told. */
+      savedAt?: number;
+      /** It made no difference, so that revision belongs to someone else. */
+      unchanged?: boolean;
+    }
+  >();
   const queuedHistory: Array<"undo" | "redo"> = [];
   let revision = 0;
-  let requestedSyncRevision: number | null = null;
+  /** The newest revision heard of since the last sync was asked for. */
+  let newestRevision = 0;
   /** Rapid edits (slider drags, held arrow keys) saved as a single change. */
   let liveEdit: {
     label: string;
@@ -770,6 +790,21 @@ export default async function initDraw(
     scheduleRender();
   }
 
+  /** Shows elements as they are with the changes made here. */
+  function refresh(ids: Iterable<string>) {
+    const next = new Map([...ids].map((id) => [id, confirmed.get(id)]));
+    for (const { operation } of unconfirmed.values()) {
+      const id = changedId(operation);
+      if (next.has(id)) next.set(id, applyMutation(next.get(id), operation));
+    }
+    for (const [id, element] of next) {
+      // Still being changed, which is not among the changes yet.
+      if (liveEdit?.before.has(id)) continue;
+      if (element && !isRenderable(element)) continue;
+      if (!isSame(scene.get(id), element)) setLocalElement(id, element ?? null);
+    }
+  }
+
   /** Applies changes locally at once and queues them for saving. */
   function commit(
     label: string,
@@ -789,7 +824,6 @@ export default async function initDraw(
       before: direct.get(id)?.before ?? scene.get(id) ?? null,
       after,
     }));
-    for (const change of all) setLocalElement(change.id, change.after);
     return persist({ label, changes: all }, "push", options);
   }
 
@@ -840,6 +874,7 @@ export default async function initDraw(
         changes.push({ id, before: original, after });
     }
     if (changes.length) persist({ label, changes }, "push");
+    refresh(before.keys());
   }
 
   function persist(
@@ -851,20 +886,17 @@ export default async function initDraw(
       const source = action === "undo" ? change.after : change.before;
       const target = action === "undo" ? change.before : change.after;
       const operationId = crypto.randomUUID();
-      if (target)
-        return [
-          { kind: source ? "update" : "create", operationId, element: target },
-        ];
-      return source
-        ? [{ kind: "delete", operationId, elementId: change.id }]
+      if (!target)
+        return source
+          ? [{ kind: "delete", operationId, elementId: change.id }]
+          : [];
+      if (!source) return [{ kind: "create", operationId, element: target }];
+      // Only these, so that what others change about it meanwhile stays.
+      const changed = changedKeys(source, target);
+      return changed.length
+        ? [{ kind: "update", operationId, element: target, changed }]
         : [];
     });
-    if (action !== "push")
-      for (const change of entry.changes)
-        setLocalElement(
-          change.id,
-          action === "undo" ? change.before : change.after,
-        );
     if (!operations.length) return true;
     const batches: Array<typeof operations> = [];
     for (let start = 0; start < operations.length; start += MAX_BATCH)
@@ -873,12 +905,12 @@ export default async function initDraw(
       entry,
       action,
       remaining: new Set(operations.map((item) => item.operationId)),
-      batches: batches.length,
     };
-    for (const { operationId } of operations) {
-      localOperationIds.add(operationId);
-      pendingHistory.set(operationId, pending);
+    for (const operation of operations) {
+      unconfirmed.set(operation.operationId, { operation });
+      pendingHistory.set(operation.operationId, pending);
     }
+    refresh(operations.map(changedId));
     for (const batch of batches) {
       const sent = collaboration.sendPersistent({
         type: "canvas:batch",
@@ -900,21 +932,16 @@ export default async function initDraw(
   }
 
   function rollBack(pending: PendingHistory) {
-    const { entry, action, remaining, batches } = pending;
-    for (const change of entry.changes)
-      setLocalElement(
-        change.id,
-        action === "undo" ? change.after : change.before,
-      );
+    const { entry, action, remaining } = pending;
     collaboration.reject([...remaining]);
     for (const id of remaining) {
       pendingHistory.delete(id);
-      localOperationIds.delete(id);
+      unconfirmed.delete(id);
     }
+    // Back to what the server has, which others may have changed since.
+    refresh(entry.changes.map(({ id }) => id));
     if (action === "undo") history.restoreUndo(entry);
     else if (action === "redo") history.restoreRedo(entry);
-    // Some batches may already be saved, so only the server knows the result.
-    if (batches > 1) collaboration.requestSnapshot(roomId);
   }
 
   function acknowledge(results: Array<{ operationId: string }>) {
@@ -951,9 +978,8 @@ export default async function initDraw(
   }
 
   function requestSync() {
-    if (requestedSyncRevision === revision) return;
-    requestedSyncRevision = revision;
-    collaboration.sync(roomId, revision);
+    // One that is running may end too early. That shows once it is done.
+    if (collaboration.sync(roomId, revision)) newestRevision = 0;
   }
 
   function remeasureText() {
@@ -979,10 +1005,53 @@ export default async function initDraw(
     scheduleRender();
   }
 
+  /** Starts from the drawing as it is saved, with the changes made here on top. */
+  function openSaved(elements: unknown, savedRevision: unknown) {
+    flushLiveEdit();
+    confirmed.clear();
+    for (const element of Array.isArray(elements) ? elements : [])
+      if (typeof element?.id === "string") confirmed.set(element.id, element);
+    revision = Number(savedRevision) || 0;
+    for (const [id, { savedAt }] of unconfirmed)
+      if (savedAt !== undefined && savedAt <= revision) unconfirmed.delete(id);
+    const shown = new Map(confirmed);
+    for (const { operation } of unconfirmed.values()) {
+      const id = changedId(operation);
+      const element = applyMutation(shown.get(id), operation);
+      if (element) shown.set(id, element);
+      else shown.delete(id);
+    }
+    replaceScene([...shown.values()]);
+  }
+
+  /** Moves changes the server has saved from on top into the saved drawing. */
+  function settle() {
+    const touched = new Set<string>();
+    const saved = [...unconfirmed.values()]
+      .filter(({ savedAt }) => savedAt !== undefined)
+      .sort((a, b) => a.savedAt! - b.savedAt!);
+    for (const { operation, savedAt, unchanged } of saved) {
+      const id = changedId(operation);
+      if (savedAt! > revision) {
+        // Something of someone else comes first, and is on its way.
+        if (unchanged || savedAt! > revision + 1) continue;
+        const element = applyMutation(confirmed.get(id), operation);
+        if (element) confirmed.set(id, element);
+        else confirmed.delete(id);
+        revision = savedAt!;
+      }
+      unconfirmed.delete(operation.operationId);
+      touched.add(id);
+    }
+    refresh(touched);
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function applyOperation(operation: any) {
     const next = Number(operation.revision);
-    if (!Number.isSafeInteger(next) || next <= revision) return;
+    if (!Number.isSafeInteger(next)) return;
+    newestRevision = Math.max(newestRevision, next);
+    if (next <= revision) return;
     if (next !== revision + 1) {
       requestSync();
       return;
@@ -993,31 +1062,43 @@ export default async function initDraw(
     const { payload } = operation;
     const element = operation.element ?? payload?.element ?? payload;
     const id: unknown = operation.elementId ?? element?.id;
-    const own = localOperationIds.delete(operation.operationId);
-    if (typeof id === "string" && !own) history.invalidate([id]);
-    if (kind === "clear") replaceScene([]);
-    else if (kind === "delete") {
-      if (typeof id === "string") setLocalElement(id, null);
-    } else if (isRenderable(element)) {
-      setLocalElement(element.id, element);
-      const expected = expectedTraces.get(element.id);
-      if (expected) {
+    const own = unconfirmed.has(operation.operationId);
+    if (!own && typeof id === "string") {
+      // What is being changed here right now goes on top of it.
+      if (liveEdit?.before.has(id)) flushLiveEdit();
+      history.invalidate([id]);
+    }
+    unconfirmed.delete(operation.operationId);
+    revision = next;
+    if (kind === "clear") {
+      const ids = [...confirmed.keys()];
+      confirmed.clear();
+      refresh(ids);
+    } else if (typeof id === "string") {
+      if (kind === "delete") confirmed.delete(id);
+      else confirmed.set(id, element);
+      refresh([id]);
+      const expected = kind !== "delete" && expectedTraces.get(id);
+      if (expected && scene.get(id)) {
         clearTimeout(expected.timer);
-        expectedTraces.delete(element.id);
-        startTrace(element.id, expected.speed, false);
+        expectedTraces.delete(id);
+        startTrace(id, expected.speed, false);
       }
     }
-    revision = next;
+    settle();
     scheduleRender();
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function handleServerMessage(data: any) {
+  function handleServerMessage(data: any, syncedFrom: number | null) {
     if (disposed || !data) return;
     switch (data.type) {
       case "canvas:ack": {
-        const results: Array<{ operationId: string; revision?: number }> =
-          Array.isArray(data.operationIds) ? data.operationIds : [];
+        const results: Array<{
+          operationId: string;
+          revision?: number;
+          unchanged?: boolean;
+        }> = Array.isArray(data.operationIds) ? data.operationIds : [];
         if (data.error) {
           const groups = new Set(
             results
@@ -1037,38 +1118,32 @@ export default async function initDraw(
           return;
         }
         collaboration.acknowledge(results);
-        for (const { revision: saved } of [...results].sort(
-          (a, b) => Number(a.revision) - Number(b.revision),
-        ))
-          if (Number(saved) === revision + 1) revision += 1;
-        for (const { operationId, revision: saved } of results)
-          if (Number(saved) <= revision) localOperationIds.delete(operationId);
+        for (const { operationId, revision: savedAt, unchanged } of results) {
+          const item = unconfirmed.get(operationId);
+          if (item)
+            Object.assign(item, { savedAt: Number(savedAt), unchanged });
+        }
+        newestRevision = Math.max(newestRevision, Number(data.revision) || 0);
+        settle();
         acknowledge(results);
         if (Number(data.revision) > revision) requestSync();
         return;
       }
       case "canvas:sync": {
-        requestedSyncRevision = null;
         if (data.mode === "snapshot") {
-          const elements: unknown[] = Array.isArray(data.elements)
-            ? data.elements
-            : [];
-          history.invalidate([
-            ...scene.all().map((element) => element.id),
-            ...elements.map((element) => (element as CanvasElement)?.id),
-          ]);
-          replaceScene(elements);
-          revision = Number(data.revision) || 0;
-          // Unsaved local work stays visible on top of the saved state.
-          for (const { entry, action } of new Set(pendingHistory.values()))
-            for (const change of entry.changes)
-              setLocalElement(
-                change.id,
-                action === "undo" ? change.before : change.after,
-              );
+          // Changes that arrived while this one was on its way are newer.
+          const isOld =
+            data.revision < revision && data.revision >= (syncedFrom ?? 0);
+          if (!isOld) {
+            history.invalidate([
+              ...scene.all().map((element) => element.id),
+              ...(data.elements as CanvasElement[]).map(({ id }) => id),
+            ]);
+            openSaved(data.elements, data.revision);
+          }
         } else if (Array.isArray(data.operations))
           data.operations.forEach(applyOperation);
-        if (data.hasMore) requestSync();
+        if (data.hasMore || newestRevision > revision) requestSync();
         else emitCanvasEvent("synced", null);
         return;
       }
@@ -3092,8 +3167,7 @@ export default async function initDraw(
   // --------------------------------------------------
   const { data } = await axios.get(`${BACKEND_URL}/api/room/${roomId}/canvas`);
   await loadCanvasFont();
-  replaceScene(Array.isArray(data.elements) ? data.elements : []);
-  revision = Number(data.revision) || 0;
+  openSaved(data.elements, data.revision);
   restoreView();
   collaboration.attach(options.socket);
   collaboration.joinRoom(roomId, () => revision);

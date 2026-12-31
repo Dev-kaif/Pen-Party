@@ -17,17 +17,18 @@ export class CanvasCollaborationAdapter {
   private socket: WebSocket | null = null;
   private roomId: number | null = null;
   private revision = () => 0;
-  private lastSyncRevision: number | null = null;
+  /** The revision the running sync started from, one at a time. */
+  private syncingFrom: number | null = null;
   private pending = new Map<string, PendingMessage>();
-  private onMessage: (data: unknown) => void;
+  private onMessage: (data: unknown, syncedFrom: number | null) => void;
 
-  constructor(onMessage: (data: unknown) => void) {
+  constructor(onMessage: (data: unknown, syncedFrom: number | null) => void) {
     this.onMessage = onMessage;
   }
 
   attach(socket: WebSocket | null) {
     if (this.socket === socket) return;
-    this.lastSyncRevision = null;
+    this.syncingFrom = null;
     if (this.socket) {
       this.socket.removeEventListener("open", this.handleOpen);
       this.socket.removeEventListener("close", this.handleClose);
@@ -54,24 +55,17 @@ export class CanvasCollaborationAdapter {
     this.flush();
   }
 
+  /** Returns false when one is already running, or there is no connection. */
   sync(roomId: number, afterRevision: number) {
-    if (this.socket?.readyState !== WebSocket.OPEN) return;
-    if (this.lastSyncRevision === afterRevision) return;
-    this.lastSyncRevision = afterRevision;
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    if (this.syncingFrom !== null) return false;
+    this.syncingFrom = afterRevision;
     this.sendControl({ type: "canvas:sync", roomId, afterRevision });
-  }
-
-  /** Asks for the full saved state instead of the changes since a revision. */
-  requestSnapshot(roomId: number) {
-    this.sendControl({ type: "canvas:sync", roomId });
+    return true;
   }
 
   get pendingCount() {
     return this.pending.size;
-  }
-
-  syncCompleted() {
-    this.lastSyncRevision = null;
   }
 
   sendPersistent(message: SocketMessage) {
@@ -174,9 +168,10 @@ export class CanvasCollaborationAdapter {
     } catch {
       return; // Malformed frames never interrupt drawing.
     }
+    const from = this.syncingFrom;
     if ((data as { type?: string } | null)?.type === "canvas:sync")
-      this.syncCompleted();
-    this.onMessage(data);
+      this.syncingFrom = null;
+    this.onMessage(data, from);
   };
 
   dispose() {
