@@ -25,7 +25,6 @@
     "BETTER_AUTH_SECRET",
     "BETTER_AUTH_URL",
     "COOKIE_DOMAIN",
-    "JWT_SECRET",
     "NODE_ENV",
     "PORT"
   ],

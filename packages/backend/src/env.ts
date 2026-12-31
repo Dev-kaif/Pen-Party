@@ -79,11 +79,9 @@ function parse(schema: z.ZodTypeAny, service: string) {
 export const authEnv = () => {
   const env = parse(
     shared.extend({
-      // JWT_SECRET is the name it had before Better Auth.
-      BETTER_AUTH_SECRET: z.preprocess(
-        (value) => value || process.env.JWT_SECRET,
-        z.string().min(32, "needs at least 32 random characters"),
-      ),
+      BETTER_AUTH_SECRET: z
+        .string()
+        .min(32, "needs at least 32 random characters"),
       BETTER_AUTH_URL: optionalSetting.pipe(z.string().url().optional()),
       COOKIE_DOMAIN: optionalSetting,
       CORS_ORIGINS: optionalSetting,

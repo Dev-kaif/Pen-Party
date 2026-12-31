@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 // Never the real services, whatever the .env file holds.
 const settings = {
   DATABASE_URL: "postgresql://unused:unused@localhost:1/unused",
-  JWT_SECRET: "test-secret",
   AI_PROVIDER: "google,openrouter",
   GEMINI_API_KEY: "gemini-key",
   GEMINI_MODEL: "gemini-3.5-flash-lite",
