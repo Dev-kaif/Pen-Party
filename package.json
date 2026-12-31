@@ -1,5 +1,5 @@
 {
-  "name": "Exili draw",
+  "name": "penparty",
   "private": true,
   "scripts": {
     "build": "turbo build",

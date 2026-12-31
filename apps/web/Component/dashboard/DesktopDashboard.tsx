@@ -1,5 +1,6 @@
 "use client";
 
+import { Logo } from "@/Component/Logo";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { useState } from "react";
 import { LoaderCircle, Plus } from "lucide-react";
@@ -12,7 +13,6 @@ import {
   Actions,
   Filters,
   ListNote,
-  Logo,
   Search,
   SharedTag,
   status,

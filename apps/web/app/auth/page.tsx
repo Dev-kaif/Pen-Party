@@ -1,7 +1,7 @@
 "use client";
 
+import { Logo } from "@/Component/Logo";
 import { Suspense, useEffect } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthForm } from "@/Component/auth/AuthForm";
 import { AuthPhoneScene, AuthScene } from "@/Component/auth/AuthScene";
@@ -32,13 +32,7 @@ function AuthPage() {
 
   return (
     <div className={`${landingTheme} auth-page`}>
-      <Link
-        href="/"
-        className="absolute top-5 left-5 z-10 flex items-center text-[26px] leading-[36px] font-bold tracking-[-0.05em] md:top-[27px] md:left-8"
-      >
-        <span className="bg-(--mark) px-2 text-(--on-mark)">Sketch</span>
-        Wiz
-      </Link>
+      <Logo className="absolute top-5 left-5 z-10 md:top-[27px] md:left-8" />
       <AuthScene note={note} />
       <main className="flex min-h-dvh flex-col items-center pb-14 md:justify-center md:pt-24">
         <AuthPhoneScene note={note} />

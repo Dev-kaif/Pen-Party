@@ -19,7 +19,7 @@ export const KEY_PROVIDERS = {
   },
 } as const;
 
-const STORAGE_KEY = "sketchwiz:ai-key";
+const STORAGE_KEY = "penparty:ai-key";
 const CHANGED = "ai-key:changed";
 
 function read(): string | null {

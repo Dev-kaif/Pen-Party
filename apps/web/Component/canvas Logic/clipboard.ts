@@ -5,7 +5,7 @@ import { boundsOf, type CanvasElement } from "@repo/canvas-engine";
  * and other app, and the shapes themselves, which only a canvas looks for.
  */
 
-const SHAPES = /data-sketchwiz="([^"]*)"/;
+const SHAPES = /data-penparty="([^"]*)"/;
 
 /** The words in some shapes, in the order in which people read them. */
 export function textOf(elements: readonly CanvasElement[]) {
@@ -51,7 +51,7 @@ export function writeShapes(
   data.setData("text/plain", text);
   data.setData(
     "text/html",
-    `<span data-sketchwiz="${encodeURIComponent(JSON.stringify(elements))}">${visible}</span>`,
+    `<span data-penparty="${encodeURIComponent(JSON.stringify(elements))}">${visible}</span>`,
   );
 }
 

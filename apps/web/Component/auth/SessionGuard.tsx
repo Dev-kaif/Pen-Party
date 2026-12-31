@@ -63,7 +63,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
     >
       {error ? (
         <>
-          <p>SketchWiz could not be reached. Check your connection.</p>
+          <p>Pen Party could not be reached. Check your connection.</p>
           <Button onClick={() => void checkSession()}>Try again</Button>
         </>
       ) : (

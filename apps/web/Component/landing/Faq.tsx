@@ -8,7 +8,7 @@ import { Reveal } from "./Reveal";
 
 const questions = [
   {
-    question: "What is SketchWiz?",
+    question: "What is Pen Party?",
     answer:
       "A canvas you draw on with other people, live, with AI to help when you ask.",
   },

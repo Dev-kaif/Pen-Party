@@ -158,7 +158,7 @@ export function AuthForm({
     fail(
       error.status
         ? explain(error)
-        : { message: "SketchWiz could not be reached. Try again." },
+        : { message: "Pen Party could not be reached. Try again." },
     );
   };
 

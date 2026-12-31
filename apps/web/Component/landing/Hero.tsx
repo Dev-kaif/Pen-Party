@@ -1,5 +1,6 @@
 "use client";
 
+import { Logo } from "@/Component/Logo";
 import { cn } from "@/lib/utils";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import Link from "next/link";
@@ -18,13 +19,7 @@ export function Hero() {
         aria-label="Main"
         className="flex h-26 items-center justify-between text-lg font-medium"
       >
-        <Link
-          href="/"
-          className="flex items-center text-[26px] leading-9.25 font-bold tracking-tighter"
-        >
-          <span className="bg-(--mark) px-2 text-(--on-mark)">Sketch</span>
-          Wiz
-        </Link>
+        <Logo />
         <div className="hidden gap-8 md:flex">
           {links.map(({ href, label }) => (
             <a key={href} href={href} className="landing-link">
@@ -83,7 +78,7 @@ export function Hero() {
           style={order(3)}
           className="landing-in max-w-165 text-[25px] leading-8.75"
         >
-          SketchWiz is a live canvas for planning, sketching and explaining
+          Pen Party is a live canvas for planning, sketching and explaining
           things together. Open one, send the code, and start drawing.
         </p>
         <div

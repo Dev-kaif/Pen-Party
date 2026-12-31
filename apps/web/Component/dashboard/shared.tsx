@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RoomEntry } from "../rooms/api";
@@ -37,18 +36,6 @@ export function SharedTag() {
     <span className="shrink-0 bg-(--mark) px-2 text-[15px] leading-6 font-bold text-(--on-mark) [[aria-current=true]_&]:bg-(--on-mark) [[aria-current=true]_&]:text-(--mark)">
       Shared
     </span>
-  );
-}
-
-export function Logo() {
-  return (
-    <Link
-      href="/"
-      className="flex shrink-0 items-center text-[26px] leading-9 font-bold tracking-[-0.05em]"
-    >
-      <span className="bg-(--mark) px-2 text-(--on-mark)">Sketch</span>
-      Wiz
-    </Link>
   );
 }
 

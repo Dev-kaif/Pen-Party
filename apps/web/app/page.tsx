@@ -20,7 +20,7 @@ const extras = [
   },
   {
     title: "Use your own AI key",
-    text: "Already have one? Add it and SketchWiz will use that.",
+    text: "Already have one? Add it and Pen Party will use that.",
   },
 ];
 

@@ -49,7 +49,7 @@ export function Footer() {
             href={REPO_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="SketchWiz on GitHub"
+            aria-label="Pen Party on GitHub"
             className="landing-icon -mr-3 grid size-11 shrink-0 place-items-center"
           >
             <svg
@@ -68,7 +68,7 @@ export function Footer() {
           </a>
         </div>
         <div className="flex h-[66px] items-center justify-between gap-6 text-sm text-(--foot-text)">
-          <p>© 2026 SketchWiz</p>
+          <p>© 2026 Pen Party</p>
           <a
             href={AUTHOR_URL}
             target="_blank"

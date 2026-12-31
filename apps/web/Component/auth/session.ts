@@ -47,8 +47,8 @@ export async function signOut() {
     return false;
   }
   // The next person on this browser must not use this one's AI key.
-  localStorage.removeItem("sketchwiz:ai-key");
-  sessionStorage.removeItem("sketchwiz:ai-key");
+  localStorage.removeItem("penparty:ai-key");
+  sessionStorage.removeItem("penparty:ai-key");
   return true;
 }
 

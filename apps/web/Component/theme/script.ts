@@ -1,5 +1,5 @@
 // Apart from the hook, because the server puts the script on the page.
-export const KEY = "sketchwiz:theme";
+export const KEY = "penparty:theme";
 export const DEVICE_DARK = "(prefers-color-scheme: dark)";
 
 /**
@@ -8,6 +8,16 @@ export const DEVICE_DARK = "(prefers-color-scheme: dark)";
  * own choice, or else what their device uses.
  */
 export const themeScript = `(() => {
+  // What was kept under the name the app had before.
+  try {
+    for (const store of [localStorage, sessionStorage])
+      for (const key of Object.keys(store)) {
+        if (!key.startsWith("sketchwiz:")) continue;
+        const name = key.replace("sketchwiz:", "penparty:");
+        if (store.getItem(name) === null) store.setItem(name, store.getItem(key));
+        store.removeItem(key);
+      }
+  } catch {}
   const device = matchMedia("${DEVICE_DARK}");
   const apply = () => {
     let theme;

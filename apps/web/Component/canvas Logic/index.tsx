@@ -183,7 +183,7 @@ export default async function initDraw(
   const ctx = context;
   const roomId = room.id;
   const readOnly = room.role === "VIEWER";
-  const viewKey = `sketchwiz:view:${roomId}`;
+  const viewKey = `penparty:view:${roomId}`;
 
   const scene = new Scene();
   const camera = new Camera(MIN_ZOOM, MAX_ZOOM);

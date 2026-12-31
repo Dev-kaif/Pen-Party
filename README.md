@@ -1,8 +1,8 @@
-# SketchWiz
+# Pen Party
 
-SketchWiz is a shared whiteboard with an AI that works on the drawing itself. Sketch a physics problem and it writes the answer next to it. Describe a diagram and you get real boxes and arrows, which you can move, restyle and connect like the ones you draw yourself. Everyone in the room sees it happen live.
+Pen Party is a shared whiteboard with an AI that works on the drawing itself. Sketch a physics problem and it writes the answer next to it. Describe a diagram and you get real boxes and arrows, which you can move, restyle and connect like the ones you draw yourself. Everyone in the room sees it happen live.
 
-- **Solve:** select a handwritten or typed problem. The answer lands beside it on the canvas and the steps go in the chat. If a value is missing, SketchWiz tells you which one.
+- **Solve:** select a handwritten or typed problem. The answer lands beside it on the canvas and the steps go in the chat. If a value is missing, Pen Party tells you which one.
 - **Draw:** ask for a flowchart, mind map, illustration or plot and get editable shapes.
 - **Improve:** clean up a rough sketch, or add labels and force arrows to it. Works on up to 300 selected shapes at a time.
 - **Work together:** live cursors, previews while someone is still drawing, and a chat for each room.
@@ -145,7 +145,7 @@ sequenceDiagram
 
 ### When someone uses the AI
 
-For diagrams the model only decides which boxes exist and how they connect. SketchWiz works out where they go, so boxes do not land on top of each other.
+For diagrams the model only decides which boxes exist and how they connect. Pen Party works out where they go, so boxes do not land on top of each other.
 
 ```mermaid
 sequenceDiagram

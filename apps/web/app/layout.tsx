@@ -7,8 +7,9 @@ import { QueryProvider } from "../Component/QueryProvider";
 import { NotificationProvider } from "../Component/notification/notification";
 
 export const metadata: Metadata = {
-  title: "SketchWiz",
-  description: "AI Powered Canvas",
+  title: { default: "Pen Party", template: "Pen Party — %s" },
+  description:
+    "A live canvas for planning, sketching and explaining things together.",
 };
 
 export default function RootLayout({

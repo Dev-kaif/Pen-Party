@@ -94,7 +94,7 @@ const CHAT_WIDTH = 382;
 /** From here on there is room for the chat beside everything else. */
 const isWide = () => window.innerWidth >= 1160;
 
-const PREFERENCES_KEY = "sketchwiz:tools";
+const PREFERENCES_KEY = "penparty:tools";
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
