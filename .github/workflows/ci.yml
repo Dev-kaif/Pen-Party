@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A deploy that has started is always finished.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/dev-kaif/pen-party-api:${{ github.sha }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s
+          --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+      BETTER_AUTH_SECRET: only-for-tests-only-for-tests-only-for-tests
+      CORS_ORIGINS: http://localhost:3000
+      HOST: 127.0.0.1
+      AI_PROVIDER: openrouter
+      OPENROUTER_API_KEY: test
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:5001
+      NEXT_PUBLIC_WS_URL: ws://localhost:8000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm -r build
+      - run: pnpm --filter web check-types
+      - run: pnpm --filter @repo/db exec prisma migrate deploy
+      # One after another: they share a database, and some measure time.
+      - run: pnpm -r --workspace-concurrency=1 test
+      - run: pnpm -r --workspace-concurrency=1 test:integration
+
+  image:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: together
+          push: true
+          tags: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Vercel deploys the web app by itself. This is the API and live drawing.
+  deploy:
+    if: vars.API_DOMAIN != ''
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DOMAIN: ${{ vars.API_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy to the server
+        run: |
+          # Packed, as Azure may start it with a simpler shell than bash.
+          cat >"$RUNNER_TEMP/deploy.sh" <<REMOTE
+          file=\$(mktemp)
+          echo $(base64 -w0 deploy/azure/deploy.sh) | base64 -d >"\$file"
+          IMAGE='$IMAGE' DOMAIN='$DOMAIN' bash "\$file" 2>&1
+          rm -f "\$file"
+          REMOTE
+          # Azure calls it a success even when the script fails, so look.
+          output=$(az vm run-command invoke --resource-group pen-party \
+            --name pen-party --command-id RunShellScript \
+            --scripts @"$RUNNER_TEMP/deploy.sh" \
+            --query "value[0].message" --output tsv)
+          echo "$output"
+          grep -qF "DEPLOYED $IMAGE" <<<"$output"
+      - name: Check it from outside
+        run: curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors "https://$DOMAIN/api/ping"
