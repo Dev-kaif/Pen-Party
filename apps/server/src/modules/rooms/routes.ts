@@ -10,6 +10,7 @@ import {
 } from "@repo/db/access";
 import { FixedWindowLimiter } from "@repo/backend/config";
 import { getCanvasSync } from "@repo/db/canvas";
+import { listChatMessages, newestChatId } from "@repo/db/chat";
 import { JoinCodeSchema, RoomSchema } from "@repo/common/schemas";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
@@ -310,6 +311,26 @@ router.get("/room/:roomId", async (req, res, next) => {
   }
 });
 
+/** Chat messages, newest page first. `before` asks for the page above one. */
+router.get("/room/:roomId/chat", async (req, res, next) => {
+  try {
+    const roomId = roomIdFrom(req.params.roomId);
+    await requireRole(roomId, req.user!.id, MEMBERS);
+    const before = z.coerce
+      .number()
+      .int()
+      .positive()
+      .max(2_147_483_647)
+      .optional()
+      .safeParse(req.query.before);
+    if (!before.success)
+      throw new AppError(400, "Invalid message ID", "INVALID_MESSAGE_ID");
+    res.json(await listChatMessages(roomId, req.user!.id, before.data));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/room/:roomId/canvas", async (req, res, next) => {
   try {
     const roomId = roomIdFrom(req.params.roomId);
@@ -416,7 +437,12 @@ router.post("/room/:roomId/members", async (req, res, next) => {
       );
     const member = await client.roomMember.upsert({
       where: { roomId_userId: { roomId, userId: body.data.userId } },
-      create: { roomId, userId: body.data.userId, role: body.data.role },
+      create: {
+        roomId,
+        userId: body.data.userId,
+        role: body.data.role,
+        chatReadId: await newestChatId(roomId),
+      },
       update: { role: body.data.role },
       select: { roomId: true, userId: true, role: true, createdAt: true },
     });

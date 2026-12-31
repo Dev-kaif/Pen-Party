@@ -81,7 +81,7 @@ test("Google gets the conversation, picture and JSON setting", async () => {
   assert.equal(body.contents[2].parts.length, 1);
   assert.equal(body.systemInstruction.parts[0].text, "Rules");
   assert.equal(body.generationConfig.responseMimeType, "application/json");
-  assert.equal(body.generationConfig.maxOutputTokens, 8192);
+  assert.equal(body.generationConfig.maxOutputTokens, 16384);
   assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
 });
 

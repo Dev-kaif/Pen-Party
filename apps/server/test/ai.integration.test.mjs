@@ -113,6 +113,13 @@ after(async () => {
   await client.$disconnect();
 });
 
+const solved = (...problems) =>
+  JSON.stringify({ problems: problems.map((p) => ({ steps: [], ...p })) });
+
+const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])], {
+  type: "image/png",
+});
+
 test("only unmistakable requests skip the model", () => {
   for (const prompt of ["A flowchart of login", "mind map of biology"])
     assert.equal(obviousTask(prompt), "diagram");
@@ -200,13 +207,10 @@ test("the daily limit holds for requests sent together", async () => {
 });
 
 test("solving sends the picture and counts too", async () => {
-  answer = () => '{"analysisResult":[{"expr":"1+1","result":"2"}]}';
-  const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])], {
-    type: "image/png",
-  });
+  answer = () => solved({ problem: "1 + 1", answer: "2" });
   const response = await post("analyze/ai", { image: png });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).analysisResult[0].result, "2");
+  assert.equal((await response.json()).problems[0].answer, "2");
   const [, picture] = calls[0].body.messages[1].content;
   assert.match(picture.image_url.url, /^data:image\/png;base64,/);
   assert.equal((await quota()).remaining, 2);
@@ -225,4 +229,159 @@ test("the server takes no personal keys", async () => {
   for (const { key } of calls) assert.equal(key, "Bearer test-key");
   assert.equal((await quota()).remaining, before - 1);
   assert.equal((await post("ai/check-key", {}, own)).status, 404);
+});
+
+test("a typed question is solved without a picture", async () => {
+  await client.aiUsage.deleteMany({ where: { userId } });
+  answer = () => solved({ problem: "3 × 240 + 90", answer: "810" });
+  const response = await post("analyze/ai", { question: "3 × 240 + 90" });
+  assert.equal(response.status, 200);
+  assert.match(JSON.stringify(calls[0].body.messages), /3 × 240 \+ 90/);
+  assert.equal((await post("analyze/ai", {})).status, 400);
+});
+
+test("people who can only view cannot use AI, and lose no request", async () => {
+  await client.aiUsage.deleteMany({ where: { userId } });
+  const role = (value) =>
+    client.roomMember.update({
+      where: { roomId_userId: { roomId, userId } },
+      data: { role: value },
+    });
+  await role("VIEWER");
+  try {
+    for (const [path, fields] of [
+      ["generate/vector", { prompt: "a cat" }],
+      ["improve/vector", { prompt: "tidy", context: "[]" }],
+      ["analyze/ai", { question: "1 + 1" }],
+    ])
+      assert.equal((await post(path, fields)).status, 403, path);
+    assert.equal(calls.length, 0);
+    assert.equal((await quota()).remaining, 3);
+  } finally {
+    await role("OWNER");
+  }
+});
+
+test("small slips in a plot do not cost a second request", async () => {
+  answer = () =>
+    JSON.stringify({
+      kind: "math",
+      mode: "cartesian",
+      expressions: ["sin(x)"],
+      domain: ["-6.28", "6.28"],
+      settings: { samples: 200, scale: 40 },
+      summary: "Sine wave",
+    });
+  const plot = await (await generate("y = sin(x)")).json();
+  assert.equal(calls.length, 1);
+  assert.equal(plot.summary, "Sine wave");
+  assert.deepEqual(plot.definition.domain, [-6.28, 6.28]);
+});
+
+test("improving returns only what changes, for up to 300 shapes", async () => {
+  const context = (count) =>
+    JSON.stringify(
+      Array.from({ length: count }, (_, i) => ({
+        element: { type: "circle", x: i * 9, y: 0, radiusX: 4, radiusY: 4 },
+      })),
+    );
+  answer = () =>
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" data-remove="s2"><title>Label added</title><text x="5" y="5">Hi</text></svg>';
+  const improve = (count) =>
+    post("improve/vector", { prompt: "add a label", context: context(count) });
+  const response = await improve(300);
+  assert.equal(response.status, 200);
+  const { kind, shapes, summary } = await response.json();
+  assert.deepEqual(
+    [kind, summary, shapes.length],
+    ["edit", "Label added", 300],
+  );
+  assert.deepEqual(shapes.slice(0, 2), [{ keep: 0 }, { keep: 2 }]);
+  assert.equal(shapes.at(-1).element.content, "Hi");
+  const asked = calls.length;
+  const refused = await improve(301);
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).message, /up to 300/);
+  assert.equal(
+    (await post("improve/vector", { prompt: "x", context: "[7]" })).status,
+    400,
+  );
+  assert.equal(calls.length, asked);
+});
+
+test("solutions are data, with math signs and without notes of the model", async () => {
+  answer = () =>
+    `Let me think...\n${solved(
+      {
+        problem: "3 * 240 + 90",
+        steps: ["1. 3 * 240 = 720", "Step 2: 720/6 at 5 km/h", ""],
+        answer: 810,
+        box: [100, 200, 300, 400],
+      },
+      { problem: "smudge", steps: ["A guess"], answer: null, box: [1, 2] },
+      { problem: "$\\\\frac{1}{2} \\\\times 3$", answer: "3/2" },
+      { problem: "F = ?", answer: null, missing: "the angle." },
+    )}`;
+  const response = await post("analyze/ai", { image: png });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).problems, [
+    {
+      problem: "3 × 240 + 90",
+      steps: ["3 × 240 = 720", "720 ÷ 6 at 5 km/h"],
+      answer: "810",
+      box: { left: 0.2, top: 0.1, right: 0.4, bottom: 0.3 },
+    },
+    { problem: "smudge", steps: [], answer: null, box: null },
+    { problem: "(1) ÷ (2) × 3", steps: [], answer: "3\u20442", box: null },
+    {
+      problem: "F = ?",
+      steps: [],
+      answer: null,
+      missing: "the angle",
+      box: null,
+    },
+  ]);
+});
+
+test("nothing readable is an answer, plain talk is not", async () => {
+  answer = () => '{"problems":[]}';
+  const empty = await post("analyze/ai", { image: png });
+  assert.deepEqual((await empty.json()).problems, []);
+  answer = () => solved({ problem: "??", answer: null });
+  assert.deepEqual(
+    (await (await post("analyze/ai", { image: png })).json()).problems,
+    [],
+  );
+  calls = [];
+  const before = (await quota()).remaining;
+  answer = () => "Hmm, first I should look at the digits";
+  const talk = await post("analyze/ai", { image: png });
+  assert.equal(talk.status, 502);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(await talk.text(), /digits/);
+  assert.equal((await quota()).remaining, before);
+});
+
+test("a question about a solution brings the solution along", async () => {
+  const ask = (body) =>
+    realFetch(`${baseUrl}/api/ask/ai`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: token },
+      body: JSON.stringify({ roomId, ...body }),
+    });
+  answer = () => '{"reply":"Because 3 * 240 comes first."}';
+  const body = {
+    problems: [
+      { problem: "3 × 240 + 90", steps: ["3 × 240 = 720"], answer: "810" },
+    ],
+    earlier: [{ question: "Sure?", answer: "Yes." }],
+    question: "Why?",
+  };
+  const response = await ask(body);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).reply, "Because 3 × 240 comes first.");
+  assert.match(JSON.stringify(calls[0].body.messages), /720.*Sure\?.*Why\?/);
+  assert.equal((await ask({ ...body, problems: [] })).status, 400);
+  assert.equal((await ask({ ...body, question: " " })).status, 400);
+  assert.equal((await ask({ ...body, roomId: 999999999 })).status, 404);
 });

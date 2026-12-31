@@ -14,7 +14,16 @@ import {
   roomRoleForUser,
   takeAiRequest,
 } from "@repo/db/access";
-import { AIError, analyzeImage, generateVector, type AIImage } from "@repo/ai";
+import {
+  AIError,
+  answerFollowUp,
+  editProblem,
+  generateVector,
+  readContext,
+  solve,
+  type AIImage,
+} from "@repo/ai";
+import { FollowUpSchema } from "@repo/common/schemas";
 import { logger } from "@repo/backend/logger";
 import { auth } from "../../middleware/auth.js";
 import { AppError } from "../../errors.js";
@@ -23,20 +32,34 @@ import { completeAI, log } from "./providers.js";
 const router: ExpressRouter = Router();
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5, parts: 6 },
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    fieldSize: 2 * 1024 * 1024,
+    files: 1,
+    fields: 5,
+    parts: 6,
+  },
 });
+/** As it is sent. What the AI reads of it is much shorter. */
+const MAX_CONTEXT_LENGTH = 1_500_000;
 const env = serverEnv();
 const limiter = new FixedWindowLimiter(
   env.AI_RATE_LIMIT,
   env.AI_RATE_WINDOW_MS,
 );
 const activeByUser = new Map<number, number>();
-async function verifyRequiredRoomAccess(req: Request) {
+async function verifyEditor(req: Request) {
   const id = Number(req.body?.roomId);
   if (!Number.isSafeInteger(id) || id < 1)
     throw new AppError(400, "A valid room ID is required", "INVALID_ROOM_ID");
   const role = await roomRoleForUser(id, req.user!.id);
   if (!role) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
+  if (role === "VIEWER")
+    throw new AppError(
+      403,
+      "You can only view this canvas, so AI commands are off.",
+      "ROOM_FORBIDDEN",
+    );
 }
 
 function toAppError(error: unknown, fallback: string) {
@@ -195,16 +218,6 @@ function validateImage(req: Request): AIImage {
   return { base64: buffer.toString("base64"), mimeType: detected };
 }
 
-async function verifyOptionalRoomAccess(req: Request) {
-  const roomId = req.body?.roomId;
-  if (roomId === undefined || roomId === "") return;
-  const id = Number(roomId);
-  if (!Number.isSafeInteger(id) || id < 1)
-    throw new AppError(400, "Invalid room ID", "INVALID_ROOM_ID");
-  const role = await roomRoleForUser(id, req.user!.id);
-  if (!role) throw new AppError(404, "Room not found", "ROOM_NOT_FOUND");
-}
-
 function asyncRoute(handler: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
     void handler(req, res).catch(next);
@@ -215,15 +228,46 @@ router.post(
   "/analyze/ai",
   upload.single("image"),
   asyncRoute(async (req, res) => {
-    const image = validateImage(req);
-    await verifyOptionalRoomAccess(req);
-    try {
-      const analysisResult = await withinDailyLimit(req, () =>
-        analyzeImage(completeAI, image),
+    const question =
+      typeof req.body?.question === "string" ? req.body.question.trim() : "";
+    if (question.length > 4000)
+      throw new AppError(
+        400,
+        "The question can have up to 4000 characters",
+        "INVALID_PROMPT",
       );
-      res.json({ analysisResult });
+    // A typed question can do without a picture.
+    const image = req.file || !question ? validateImage(req) : undefined;
+    await verifyEditor(req);
+    try {
+      const problems = await withinDailyLimit(req, () =>
+        solve(completeAI, { image, question }),
+      );
+      res.json({ problems });
     } catch (error) {
       throw toAppError(error, "AI analysis is temporarily unavailable");
+    }
+  }),
+);
+
+router.post(
+  "/ask/ai",
+  asyncRoute(async (req, res) => {
+    const followUp = FollowUpSchema.safeParse(req.body);
+    if (!followUp.success)
+      throw new AppError(
+        400,
+        "Ask a question about a solution, with up to 1000 characters",
+        "INVALID_PROMPT",
+      );
+    await verifyEditor(req);
+    try {
+      const reply = await withinDailyLimit(req, () =>
+        answerFollowUp(completeAI, followUp.data),
+      );
+      res.json({ reply });
+    } catch (error) {
+      throw toAppError(error, "AI answers are temporarily unavailable");
     }
   }),
 );
@@ -245,7 +289,7 @@ router.post(
             "Prompt must be 1 to 4000 characters",
             "INVALID_PROMPT",
           );
-        await verifyRequiredRoomAccess(req);
+        await verifyEditor(req);
         const image = req.file ? validateImage(req) : undefined;
         try {
           return await withinDailyLimit(req, () =>
@@ -282,17 +326,23 @@ router.post(
             "Prompt must not exceed 4000 characters",
             "INVALID_PROMPT",
           );
-        await verifyRequiredRoomAccess(req);
+        await verifyEditor(req);
         const rawContext = req.body?.context;
-        if (typeof rawContext !== "string" || rawContext.length > 60_000)
+        if (
+          typeof rawContext !== "string" ||
+          rawContext.length > MAX_CONTEXT_LENGTH
+        )
           throw new AppError(
             400,
             "Selected element context is invalid or too large",
             "INVALID_CONTEXT",
           );
-        let context: unknown;
+        let problem: string | null;
         try {
-          context = JSON.parse(rawContext);
+          const selected = readContext(rawContext);
+          problem = selected.length
+            ? editProblem(selected)
+            : "Select what to improve first.";
         } catch {
           throw new AppError(
             400,
@@ -300,22 +350,13 @@ router.post(
             "INVALID_CONTEXT",
           );
         }
-        if (
-          !Array.isArray(context) ||
-          context.length < 1 ||
-          context.length > 50
-        )
-          throw new AppError(
-            400,
-            "Select between 1 and 50 elements to improve",
-            "INVALID_CONTEXT",
-          );
+        if (problem) throw new AppError(400, problem, "INVALID_CONTEXT");
         const image = req.file ? validateImage(req) : undefined;
         try {
           return await withinDailyLimit(req, () =>
             generateVector(completeAI, {
               prompt,
-              context: JSON.stringify(context),
+              context: rawContext,
               image,
               signal,
               log,

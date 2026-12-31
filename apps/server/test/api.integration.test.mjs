@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createApp } from "../dist/app.js";
-import { client } from "@repo/db/client";
+import { client, joinRoomWithCode } from "@repo/db/client";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { auth } from "@repo/auth";
@@ -468,5 +468,80 @@ test("passwords from before Better Auth work, and logging out ends the session",
     assert.equal(await rooms(), 401);
   } finally {
     await client.user.delete({ where: { id: user.id } });
+  }
+});
+
+test("chat history comes in pages, for members only, with an unread count", async () => {
+  const [owner, late, stranger] = await Promise.all(
+    ["Chat owner", "Chat late", "Chat stranger"].map(person),
+  );
+  const room = await client.room.create({
+    data: {
+      name: "Chat",
+      adminId: owner.id,
+      members: { create: { userId: owner.id, role: "OWNER" } },
+      canvas: { create: {} },
+      invites: { create: { role: "VIEWER", code: randomUUID().slice(0, 8) } },
+    },
+    include: { invites: true },
+  });
+  try {
+    const page = async ({ cookie }, query = "") => {
+      const response = await fetch(
+        `${baseUrl}/api/room/${room.id}/chat${query}`,
+        { headers: { cookie } },
+      );
+      return { status: response.status, ...(await response.json()) };
+    };
+    const write = (count, from = 0) =>
+      client.chatMessage.createMany({
+        data: Array.from({ length: count }, (_, i) => ({
+          roomId: room.id,
+          userId: owner.id,
+          clientId: randomUUID(),
+          text: `message ${from + i}`,
+        })),
+      });
+    await write(120);
+    const first = await page(owner);
+    assert.equal(first.messages.length, 50);
+    assert.equal(first.messages.at(-1).text, "message 119");
+    assert.equal(first.hasMore, true);
+    // Your own messages are never unread.
+    assert.equal(first.unread, 0);
+    const second = await page(owner, `?before=${first.messages[0].id}`);
+    assert.equal(second.messages.at(-1).text, "message 69");
+    const last = await page(owner, `?before=${second.messages[0].id}`);
+    assert.equal(last.messages.length, 20);
+    assert.equal(last.hasMore, false);
+    assert.equal((await page(owner, "?before=nope")).status, 400);
+    assert.equal((await page(stranger)).status, 404);
+
+    // Someone new can read everything, but starts with nothing unread.
+    await joinRoomWithCode(room.invites[0].code, late.id);
+    assert.equal((await page(late)).messages.length, 50);
+    assert.equal((await page(late)).unread, 0);
+    await write(3, 120);
+    assert.equal((await page(late)).unread, 3);
+
+    // Clearing the drawing keeps the conversation.
+    await fetch(`${baseUrl}/api/room/delete/content/${room.id}`, {
+      method: "DELETE",
+      headers: { cookie: owner.cookie, origin: ORIGIN },
+    });
+    assert.equal((await page(owner)).messages.at(-1).text, "message 122");
+    await fetch(`${baseUrl}/api/room/delete/${room.id}`, {
+      method: "DELETE",
+      headers: { cookie: owner.cookie, origin: ORIGIN },
+    });
+    assert.equal(
+      await client.chatMessage.count({ where: { roomId: room.id } }),
+      0,
+    );
+  } finally {
+    await client.room.deleteMany({ where: { id: room.id } });
+    await client.user.deleteMany({
+      where: { id: { in: [owner.id, late.id, stranger.id] } },
+    });
   }
 });
