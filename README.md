@@ -269,7 +269,7 @@ For example, with the web app on `penparty.app`, and the API and the WebSocket s
 
 ### On Vercel, Azure and Neon
 
-The web app runs on Vercel, the database on Neon, and one small Azure server runs the API and the WebSocket service together. GitHub Actions checks every push to `main`, then updates that server. If a new version does not start, the server goes back to the one before.
+The web app runs on Vercel, the database on Neon, and one small Azure server runs the API and the WebSocket service together. GitHub Actions checks every push to `main`, and updates that server when something it runs has changed. If a new version does not start, the server goes back to the one before.
 
 **1. Azure.** Open [Azure Cloud Shell](https://shell.azure.com), choose Bash, and run:
 
@@ -299,10 +299,10 @@ Run `bash settings.sh` again after every change.
 **5. GitHub.** In the settings of the repository:
 
 - **Environments:** create `production`, allow only the branch `main`, and add the three `AZURE_…` values as secrets.
-- **Packages:** the first run of the workflow creates the package `pen-party-api`. Make it public, so that the server can download it. It holds only the code, no settings.
+- **Packages:** the first run of the workflow "Server" creates the package `pen-party-api`. Make it public, so that the server can download it. It holds only the code, no settings.
 - **Actions variables:** add the repository variable `API_DOMAIN` with `api.penparty.app`. This turns deploying on.
 
-Then open **Actions → CI → Run workflow**.
+Then open **Actions → Server → Run workflow**.
 
 **6. Vercel.** Import the repository, set the root directory to `apps/web`, and add `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_WS_URL` and `ENABLE_EXPERIMENTAL_COREPACK=1`, which makes Vercel use the pnpm version of this project. Then add the domain `penparty.app`.
 

@@ -1,0 +1,48 @@
+# The web app. This only checks it: Vercel builds and deploys it by itself.
+name: Web
+
+on:
+  pull_request:
+    paths: &paths
+      - apps/web/**
+      - packages/ai/**
+      - packages/canvas-engine/**
+      - packages/common/**
+      - packages/math-engine/**
+      - packages/typescript-config/**
+      - .github/workflows/web.yml
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:5001
+      NEXT_PUBLIC_WS_URL: ws://localhost:8000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm --filter "web..." build
+      - run: pnpm --filter web check-types
+      - run: pnpm --filter "web..." test

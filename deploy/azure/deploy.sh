@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the server, sent there by .github/workflows/ci.yml with IMAGE and
+# Runs on the server, sent there by .github/workflows/server.yml with IMAGE and
 # DOMAIN set. Goes back to the version before if the new one does not start.
 set -euo pipefail
 : "${IMAGE:?}" "${DOMAIN:?}"
