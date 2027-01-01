@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { Check, ChevronDown } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { isSignedOutError } from "../axios";
@@ -18,30 +20,9 @@ import {
   type Member,
   type Room,
 } from "./api";
+import { CodeBoxes } from "./CodeBoxes";
 import { inviteQuery, membersQuery, update } from "./queries";
 import { isRefusal } from "../QueryProvider";
-
-/** The code, one box for each letter. The second half is highlighted. */
-function CodeBoxes({ code }: { code: string }) {
-  return (
-    <div>
-      <span className="sr-only">{formatCode(code)}</span>
-      <div aria-hidden className="canvas-hand grid grid-cols-4 gap-1">
-        {[...code].map((letter, i) => (
-          <span
-            key={i}
-            className={cn(
-              "flex aspect-[7/6] items-center justify-center border-2 border-(--line) text-4xl max-md:aspect-[83/78] max-md:text-5xl",
-              i >= 4 && "bg-(--mark) text-(--on-mark)",
-            )}
-          >
-            {letter}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function CopyButton({
   label,
@@ -50,13 +31,15 @@ function CopyButton({
   className,
 }: {
   label: string;
-  value: string;
+  /** Not there while it is still loading. */
+  value: string | undefined;
   primary?: boolean;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const { addNotification } = useNotification();
   const copy = async () => {
+    if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
@@ -70,10 +53,67 @@ function CopyButton({
     <Button
       tone={primary ? "primary" : "default"}
       className={cn("h-11 flex-1", className)}
+      disabled={!value}
       onClick={copy}
     >
       {copied ? "Copied" : label}
     </Button>
+  );
+}
+
+function RoleMenu({
+  member,
+  disabled,
+  onChoose,
+}: {
+  member: Member;
+  disabled: boolean;
+  onChoose: (choice: string) => void;
+}) {
+  const item =
+    "flex h-9 cursor-pointer items-center gap-2 px-2.5 text-sm font-bold outline-none data-[highlighted]:bg-(--mark) data-[highlighted]:text-(--on-mark) max-md:h-12";
+  return (
+    <Dropdown.Root modal={false}>
+      <Dropdown.Trigger
+        aria-label={`What ${member.name} can do`}
+        disabled={disabled}
+        className="canvas-press flex h-8 items-center gap-1 pl-2 text-(--hint) hover:text-(--ink) data-[state=open]:text-(--ink) max-md:h-11"
+      >
+        {JOIN_ROLES.find(({ value }) => value === member.role)?.label}
+        <ChevronDown size={14} aria-hidden />
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          align="end"
+          sideOffset={4}
+          collisionPadding={8}
+          style={
+            {
+              "--from": "var(--radix-dropdown-menu-content-transform-origin)",
+            } as CSSProperties
+          }
+          className="canvas-panel canvas-pop z-[60] min-w-40 p-1"
+        >
+          <Dropdown.RadioGroup value={member.role} onValueChange={onChoose}>
+            {JOIN_ROLES.map(({ value, label }) => (
+              <Dropdown.RadioItem key={value} value={value} className={item}>
+                <span className="flex-1">{label}</span>
+                <Dropdown.ItemIndicator>
+                  <Check size={15} aria-hidden />
+                </Dropdown.ItemIndicator>
+              </Dropdown.RadioItem>
+            ))}
+          </Dropdown.RadioGroup>
+          <Dropdown.Separator className="mx-2 my-1 h-px bg-(--soft)" />
+          <Dropdown.Item
+            onSelect={() => onChoose("REMOVE")}
+            className={cn(item, "text-(--danger)")}
+          >
+            Remove…
+          </Dropdown.Item>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
   );
 }
 
@@ -99,6 +139,7 @@ export function SharePanel({
     problem && apiErrorMessage(problem, "The invite could not be loaded.");
   /** Which of the two codes is shown. */
   const [inviteRole, setInviteRole] = useState<JoinRole>("EDITOR");
+  const code = codes?.[inviteRole];
   const [busy, setBusy] = useState(false);
   /**
    * Someone who lost access could get it back with a code they still have.
@@ -205,12 +246,7 @@ export function SharePanel({
               {error}
             </p>
           )}
-          {!codes && !error && (
-            <p role="status" className="text-(--hint)">
-              Loading…
-            </p>
-          )}
-          {codes && (
+          {!error && (
             <>
               <div>
                 <p className="mb-2 text-(--hint)">People who join with this</p>
@@ -223,11 +259,11 @@ export function SharePanel({
                   onChange={setInviteRole}
                 />
               </div>
-              <CodeBoxes code={codes[inviteRole]} />
+              <CodeBoxes code={code} />
               {isOwner && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !code}
                   onClick={newCode}
                   className="cursor-pointer self-start text-(--hint) underline underline-offset-4 max-md:hidden"
                 >
@@ -235,20 +271,22 @@ export function SharePanel({
                 </button>
               )}
               {/* New buttons for each code, so "Copied" never carries over. */}
-              <div key={codes[inviteRole]} className="flex gap-2">
+              <div key={code} className="flex gap-2">
                 <CopyButton
                   primary
                   label="Copy link"
-                  value={`${window.location.origin}/join/${formatCode(codes[inviteRole])}`}
+                  value={
+                    code && `${window.location.origin}/join/${formatCode(code)}`
+                  }
                 />
                 <CopyButton
                   label="Copy code"
-                  value={formatCode(codes[inviteRole])}
+                  value={code && formatCode(code)}
                   className={isOwner ? "max-md:hidden" : ""}
                 />
                 {isOwner && (
                   <Button
-                    disabled={busy}
+                    disabled={busy || !code}
                     onClick={newCode}
                     className="h-11 flex-1 md:hidden"
                   >
@@ -296,22 +334,11 @@ export function SharePanel({
                   {member.role === "OWNER" ? (
                     <span className="text-(--hint)">Owner</span>
                   ) : (
-                    <select
-                      aria-label={`What ${member.name} can do`}
-                      className="field-sizing-content cursor-pointer appearance-none bg-(--panel) text-right text-(--hint) hover:underline"
+                    <RoleMenu
+                      member={member}
                       disabled={busy}
-                      value={member.role}
-                      onChange={(event) =>
-                        void changeMember(member, event.target.value)
-                      }
-                    >
-                      {JOIN_ROLES.map(({ value, label }) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                      <option value="REMOVE">Remove…</option>
-                    </select>
+                      onChoose={(choice) => void changeMember(member, choice)}
+                    />
                   )}
                 </li>
               ))}

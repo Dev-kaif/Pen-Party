@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "../canvas-ui/controls";
 import { useNotification } from "../notification/notification";
 import {
@@ -12,6 +11,7 @@ import {
   takeSignedOut,
   useUser,
 } from "./session";
+import { Opening } from "@/Component/Loader";
 
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
@@ -59,7 +59,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
   return (
     <main
       aria-busy={!error}
-      className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#0d0d12] px-6 text-center text-sm text-zinc-400"
+      className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-(--paper) px-6 text-center text-sm text-(--hint)"
     >
       {error ? (
         <>
@@ -67,11 +67,7 @@ export function SessionGuard({ children }: { children: ReactNode }) {
           <Button onClick={() => void checkSession()}>Try again</Button>
         </>
       ) : (
-        <LoaderCircle
-          aria-label="Loading"
-          size={20}
-          className="animate-spin text-zinc-600"
-        />
+        <Opening className="opening-wait">Getting your pens…</Opening>
       )}
     </main>
   );

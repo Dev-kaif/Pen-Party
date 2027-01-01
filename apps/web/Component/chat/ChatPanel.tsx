@@ -36,6 +36,7 @@ import {
   commandQuery,
   type CommandOption,
 } from "./commands";
+import { Scribble } from "@/Component/Loader";
 
 export type ChatPanelProps = SelectionProps & {
   chat: Chat;
@@ -226,10 +227,8 @@ function TaskStatus({ ai, onOwnKey }: { ai: AiCommand; onOwnKey: () => void }) {
   if (task.status === "running")
     return (
       <div className="flex min-h-11 items-center gap-3 text-(--hint)">
-        <span aria-hidden className="chat-dots flex gap-[7px]">
-          <span className="size-[7px] bg-(--mark) outline-(--frame) [[data-canvas=light]_&]:outline" />
-          <span className="size-[7px] bg-(--mark) outline-(--frame) [[data-canvas=light]_&]:outline" />
-          <span className="size-[7px] bg-(--mark) outline-(--frame) [[data-canvas=light]_&]:outline" />
+        <span className="bg-(--mark) px-2 py-1.5 text-(--on-mark)">
+          <Scribble size={20} />
         </span>
         <span role="status">{taskLabel(task)}</span>
         <button
@@ -488,7 +487,8 @@ function Messages(props: ChatPanelProps) {
         className="flex-1 overflow-y-auto overscroll-contain px-3.5 pt-4 pb-1 [overflow-anchor:none] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-(--ink)"
       >
         {hasMore && (
-          <p className="pb-4 text-center text-sm text-(--hint)">
+          <p className="flex items-center justify-center gap-2 pb-4 text-sm text-(--hint)">
+            <Scribble size={14} />
             Loading older messages…
           </p>
         )}
@@ -591,7 +591,10 @@ function Messages(props: ChatPanelProps) {
         {!messages.length && !unsent.length && !stuck && (
           <div className="flex h-full flex-col items-center justify-center text-center text-(--hint)">
             {state === "loading" ? (
-              "Loading messages…"
+              <>
+                <Scribble size={34} className="mb-3 text-(--ink)" />
+                Loading messages…
+              </>
             ) : state === "failed" ? (
               <>
                 Messages could not be loaded.

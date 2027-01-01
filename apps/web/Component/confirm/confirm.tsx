@@ -10,9 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "../canvas-ui/controls";
 import { Fold } from "../Fold";
+import { Scribble } from "@/Component/Loader";
 
 type Question = {
   title: string;
@@ -120,13 +120,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               disabled={checking}
               onClick={() => settle(true)}
             >
-              {checking && (
-                <LoaderCircle
-                  aria-label="Checking who is there"
-                  size={14}
-                  className="animate-spin"
-                />
-              )}
+              {checking && <Scribble size={13} label="Checking who is there" />}
               {question?.action}
             </Button>
           </div>

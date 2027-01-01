@@ -14,6 +14,7 @@ import { useCanvasQuery } from "../rooms/queries";
 import { order } from "../landing/order";
 import { useTheme } from "../theme/theme";
 import { describe, timeAgo } from "./format";
+import { Sketching } from "@/Component/Loader";
 
 const initial = (name: string) => [...name.trim()][0]?.toUpperCase() ?? "?";
 
@@ -92,7 +93,7 @@ export function Preview({
       aria-busy={src === undefined}
     >
       {src === undefined ? (
-        <Skeleton className="h-full w-full" />
+        <Sketching label="Loading the preview" className="max-h-28 w-36" />
       ) : src ? (
         // A data address of our own drawing. There is nothing to optimize.
         <img

@@ -4,7 +4,7 @@ import { Logo } from "@/Component/Logo";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { useState } from "react";
 import { order } from "../landing/order";
-import { LoaderCircle, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CodeButton, EmptyDashboard, StartButton } from "./EmptyDashboard";
@@ -20,6 +20,7 @@ import {
   status,
   type LayoutProps,
 } from "./shared";
+import { Scribble } from "@/Component/Loader";
 
 function JoinField({ board }: Pick<LayoutProps, "board">) {
   const [code, setCode] = useState("");
@@ -47,7 +48,7 @@ function JoinField({ board }: Pick<LayoutProps, "board">) {
         className="-ml-0.5 h-[52px] w-[77px] px-0"
       >
         {board.busy === "join" ? (
-          <LoaderCircle aria-label="Joining" className="size-5 animate-spin" />
+          <Scribble size={18} label="Joining" />
         ) : (
           "Join"
         )}

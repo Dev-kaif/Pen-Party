@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { CanvasMenu, type MenuActions } from "./CanvasMenu";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import type { Collaborator } from "./Collaborators";
+import { Scribble } from "@/Component/Loader";
 
 type HeaderProps = {
   title: string;
@@ -24,12 +25,15 @@ type HeaderProps = {
 function Status({
   connected,
   pending,
+  ready,
   icon,
-}: Pick<HeaderProps, "connected" | "pending"> & { icon?: boolean }) {
+}: Pick<HeaderProps, "connected" | "pending" | "ready"> & { icon?: boolean }) {
   const text = !connected
     ? pending
       ? `Offline, ${pending} unsaved`
-      : "Reconnecting…"
+      : ready
+        ? "Reconnecting…"
+        : "Connecting…"
     : pending
       ? "Saving…"
       : "Saved";
@@ -38,10 +42,15 @@ function Status({
       role="status"
       className={cn(
         "flex shrink-0 items-center gap-1 text-[13px]",
-        connected ? "text-(--hint)" : "bg-(--mark) px-1 text-(--on-mark)",
+        connected || !ready
+          ? "text-(--hint)"
+          : "bg-(--mark) px-1 text-(--on-mark)",
       )}
     >
-      {icon && connected && !pending && <Check size={14} aria-hidden />}
+      {icon && connected && !pending && (
+        <Check size={14} aria-hidden className="canvas-badge" />
+      )}
+      {pending > 0 && connected && <Scribble size={12} />}
       {text}
     </span>
   );

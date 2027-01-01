@@ -197,7 +197,13 @@ export function ListNote({ board }: { board: Dashboard }) {
         className="flex flex-col gap-4 p-5"
       >
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-14 w-full" />
+          <div key={i} className="flex h-14 items-center gap-4">
+            <Skeleton className="size-11 shrink-0" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className={cn("h-4", ["w-3/5", "w-2/5", "w-1/2"][i])} />
+              <Skeleton className="h-3 w-1/4" />
+            </div>
+          </div>
         ))}
       </div>
     );

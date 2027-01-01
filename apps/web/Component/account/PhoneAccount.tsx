@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/Component/Logo";
 import { AccountMenu } from "../dashboard/shared";
 import { Avatar } from "../dashboard/parts";
@@ -9,6 +9,7 @@ import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { Joined, menuLink } from "./Joined";
 import { Sections } from "./sections";
 import type { LayoutProps } from "./useAccount";
+import { Scribble } from "@/Component/Loader";
 
 /** From edge to edge, with saving in reach of a thumb once it is needed. */
 export function PhoneAccount({ board }: LayoutProps) {
@@ -55,9 +56,7 @@ export function PhoneAccount({ board }: LayoutProps) {
           onClick={() => void board.saveName()}
           className="canvas-press flex h-14 w-full items-center justify-center gap-2 bg-(--mark) text-[19px] font-bold text-(--on-mark)"
         >
-          {board.busy === "name" && (
-            <LoaderCircle aria-hidden className="size-5 animate-spin" />
-          )}
+          {board.busy === "name" && <Scribble size={18} />}
           Save changes
         </button>
       </div>

@@ -1362,10 +1362,6 @@
   .canvas-paper[data-ready] {
     opacity: 1;
   }
-  /* Only for those who really have to wait. */
-  .canvas-wait {
-    animation: canvas-fade 200ms ease 400ms backwards;
-  }
   @keyframes canvas-fade {
     from {
       opacity: 0;
@@ -1537,25 +1533,6 @@
       var(--paper);
     --grid: color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .chat-dots > span {
-    animation: chat-dots 1200ms ease-in-out infinite;
-  }
-  .chat-dots > :nth-child(2) {
-    animation-delay: 150ms;
-  }
-  .chat-dots > :nth-child(3) {
-    animation-delay: 300ms;
-  }
-  @keyframes chat-dots {
-    50% {
-      opacity: 0.25;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chat-dots > span {
-      animation: none;
-    }
-  }
   .ink-mark {
     background: var(--mark);
     color: var(--on-mark);
@@ -1574,5 +1551,164 @@
       1% 60%,
       0 34%
     );
+  }
+}
+
+/* While something is on its way. */
+@layer components {
+  .scribble path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1 1.1;
+    animation: scribble 1100ms cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+  @keyframes scribble {
+    from {
+      stroke-dashoffset: 1.05;
+    }
+    55%,
+    65% {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: -1.05;
+    }
+  }
+  /* Three figures take turns. Each is drawn, filled and wiped away. */
+  .sketching g {
+    --delay: calc(var(--turn) * 1700ms);
+    opacity: 0;
+    animation: sketch-turn 5100ms linear var(--delay) infinite;
+  }
+  .sketching path:first-child {
+    fill: var(--mark);
+    fill-rule: evenodd;
+    stroke: var(--ink);
+    stroke-width: 3;
+    stroke-linejoin: round;
+    stroke-dasharray: 1 1.1;
+    animation: sketch-line 5100ms linear var(--delay) infinite;
+  }
+  .sketching-pen {
+    fill: var(--ink);
+    stroke: var(--paper);
+    stroke-width: 1.5;
+    offset-rotate: 0deg;
+    offset-anchor: 0 0;
+    transform-box: view-box;
+    animation: sketch-pen 5100ms linear var(--delay) infinite;
+  }
+  @keyframes sketch-turn {
+    from,
+    30% {
+      opacity: 1;
+    }
+    33.3%,
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes sketch-line {
+    from {
+      stroke-dashoffset: 1;
+      fill-opacity: 0;
+      animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+    }
+    20% {
+      stroke-dashoffset: 0;
+      fill-opacity: 0;
+    }
+    24%,
+    to {
+      stroke-dashoffset: 0;
+      fill-opacity: 1;
+    }
+  }
+  @keyframes sketch-pen {
+    from {
+      offset-distance: 0%;
+      animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+    }
+    20%,
+    to {
+      offset-distance: 100%;
+    }
+  }
+  /* Only for those who really have to wait. */
+  .opening-wait {
+    animation: canvas-fade 240ms ease 250ms backwards;
+  }
+  [data-leaving] .opening-wait {
+    opacity: 0;
+    transition: opacity 180ms ease;
+  }
+  /* A highlighter runs over what is not there yet. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--mark);
+    transform-origin: left;
+    animation: skeleton 1500ms cubic-bezier(0.77, 0, 0.175, 1) infinite;
+  }
+  @keyframes skeleton {
+    from {
+      transform: scaleX(0);
+    }
+    45%,
+    55% {
+      transform: none;
+    }
+    56% {
+      transform: none;
+    }
+    to {
+      transform: translateX(101%);
+    }
+  }
+  .code-box > span {
+    opacity: 0.35;
+  }
+  .code-box[data-settled] > span {
+    opacity: 1;
+    animation: code-box 260ms cubic-bezier(0.34, 1.5, 0.64, 1);
+  }
+  @keyframes code-box {
+    from {
+      transform: translateY(-35%) scale(1.15);
+    }
+  }
+  .math-picture path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scribble path,
+    .sketching path:first-child,
+    .skeleton::after,
+    .code-box[data-settled] > span {
+      animation: none;
+    }
+    .scribble path,
+    .sketching path:first-child {
+      stroke-dasharray: none;
+    }
+    .skeleton::after,
+    .sketching-pen {
+      display: none;
+    }
+    .scribble {
+      animation: canvas-fade 900ms ease infinite alternate;
+    }
   }
 }

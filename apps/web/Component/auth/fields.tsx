@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
 import { Fold } from "../Fold";
+import { Scribble } from "@/Component/Loader";
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const isEmail = (text: string) => /^\S+@\S+\.\S+$/.test(text);
@@ -165,12 +165,7 @@ export function SubmitButton({
       className="landing-button -mt-0.5 h-[calc(48px+14*var(--roomy))]! w-full cursor-pointer justify-center gap-2 bg-(--ink) text-(--paper) disabled:cursor-wait disabled:opacity-70"
       {...props}
     >
-      {busy && (
-        <LoaderCircle
-          size={20}
-          className="animate-spin [animation-duration:600ms]"
-        />
-      )}
+      {busy && <Scribble size={18} />}
       <span key={children} className="auth-swap">
         {children}
       </span>

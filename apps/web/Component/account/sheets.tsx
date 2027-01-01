@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PASSWORD_MIN_LENGTH } from "../auth/fields";
 import { Sheet, type SheetProps } from "../dashboard/dialogs";
@@ -10,6 +9,7 @@ import { roomsQuery } from "../rooms/queries";
 import type { Account } from "./api";
 import { PasswordInput, TextInput } from "./parts";
 import type { AccountBoard } from "./useAccount";
+import { Scribble } from "@/Component/Loader";
 
 type Props = SheetProps & { board: AccountBoard };
 
@@ -106,7 +106,7 @@ export function ReplaceGoogleSheet({
           disabled={busy}
           className="mt-1 text-[17px] min-[400px]:text-lg"
         >
-          {busy && <LoaderCircle aria-hidden className="size-5 animate-spin" />}
+          {busy && <Scribble size={18} />}
           Set password and disconnect
         </Button>
       </form>
@@ -188,7 +188,7 @@ export function DeleteSheet({
           disabled={busy}
           className="mt-1 bg-(--danger)"
         >
-          {busy && <LoaderCircle aria-hidden className="size-5 animate-spin" />}
+          {busy && <Scribble size={18} />}
           Delete my account
         </Button>
       </form>

@@ -4,15 +4,7 @@ function Skeleton({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        "animate-pulse bg-(--ink)/10 motion-reduce:animate-none",
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <div className={cn("skeleton", className)} {...props} />;
 }
 
 export { Skeleton };

@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
 import { isSignedOutError } from "../axios";
 import { Button } from "../canvas-ui/controls";
 import { apiErrorMessage } from "../canvas-ui/errors";
 import { joinRoom } from "./api";
+import { Scribble } from "@/Component/Loader";
 
 /** A whole page in place of a canvas. It asks for the code of a room. */
 export function JoinScreen({
@@ -76,7 +76,7 @@ export function JoinScreen({
             </p>
           )}
           <Button type="submit" tone="primary" disabled={busy || !code.trim()}>
-            {busy && <LoaderCircle size={14} className="animate-spin" />}
+            {busy && <Scribble size={14} />}
             Join room
           </Button>
           {back}

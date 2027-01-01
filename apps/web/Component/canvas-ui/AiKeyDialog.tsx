@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   forgetOwnKey,
   KEY_PROVIDERS,
@@ -13,6 +13,7 @@ import { checkOwnKey } from "../ai/requests";
 import { useNotification } from "../notification/notification";
 import { Button, Choices } from "./controls";
 import { apiErrorMessage } from "./errors";
+import { Scribble } from "@/Component/Loader";
 
 export function AiKeyDialog({
   reason,
@@ -184,7 +185,7 @@ export function AiKeyDialog({
             className="flex-1"
             disabled={busy || (!key.trim() && !current)}
           >
-            {busy && <LoaderCircle size={14} className="animate-spin" />}
+            {busy && <Scribble size={14} />}
             {busy ? "Checking…" : "Check and save"}
           </Button>
           {saved && !busy && (

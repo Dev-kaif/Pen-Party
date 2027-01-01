@@ -2,21 +2,17 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPSlot } from "@/components/ui/input-otp";
 import { apiErrorMessage } from "../canvas-ui/errors";
-import {
-  JOIN_ROLES,
-  formatCode,
-  type JoinRole,
-  type RoomEntry,
-} from "../rooms/api";
+import { JOIN_ROLES, type JoinRole, type RoomEntry } from "../rooms/api";
 import { inviteQuery } from "../rooms/queries";
 import { isRefusal } from "../QueryProvider";
+import { Scribble } from "@/Component/Loader";
+import { useSettlingText } from "@/Component/rooms/CodeBoxes";
 
 export type SheetProps = { open: boolean; onClose: () => void };
 
@@ -39,7 +35,7 @@ export function Sheet({
 function Submit({ busy, label }: { busy?: boolean; label: string }) {
   return (
     <Button type="submit" size="lg" disabled={busy} className="mt-5">
-      {busy && <LoaderCircle aria-hidden className="size-5 animate-spin" />}
+      {busy && <Scribble size={18} />}
       {label}
     </Button>
   );
@@ -166,7 +162,18 @@ export function NameSheet({
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+/** A link has an address in front of the code. */
+function CopyRow({
+  label,
+  code,
+  prefix = "",
+}: {
+  label: string;
+  code: string | undefined;
+  prefix?: string;
+}) {
+  const shown = useSettlingText(code);
+  const value = prefix + (code && prefix ? code : shown);
   const [state, setState] = useState<"Copy" | "Copied" | "Select it">("Copy");
   const text = useRef<HTMLInputElement>(null);
   const copy = async () => {
@@ -193,6 +200,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
         />
         <Button
           aria-label={`Copy ${label.toLowerCase()}`}
+          disabled={!code}
           onClick={copy}
           className="-ml-0.5 h-14 min-w-24 px-3"
         >
@@ -223,8 +231,7 @@ export function ShareSheet({
     <Sheet title="Share canvas" {...sheet}>
       <p className="mb-5 truncate text-(--hint)">{room.name}</p>
       {error && <p role="alert">{error}</p>}
-      {!codes && !error && <p className="text-(--hint)">Loading…</p>}
-      {codes && (
+      {!error && (
         <div className="flex flex-col gap-4">
           <div>
             <p className="mb-2 font-bold">People who join with this</p>
@@ -245,12 +252,13 @@ export function ShareSheet({
           <CopyRow
             key={`code ${role}`}
             label="Room code"
-            value={formatCode(codes[role])}
+            code={codes?.[role]}
           />
           <CopyRow
             key={`link ${role}`}
             label="Invite link"
-            value={`${window.location.origin}/join/${codes[role]}`}
+            prefix={`${window.location.origin}/join/`}
+            code={codes?.[role]}
           />
           {room.role === "OWNER" && (
             <p className="text-[15px] text-(--hint)">

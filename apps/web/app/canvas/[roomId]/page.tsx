@@ -76,6 +76,7 @@ import { roomQuery, roomsQuery } from "../../../Component/rooms/queries";
 import { JoinScreen } from "../../../Component/rooms/JoinScreen";
 import { SharePanel } from "../../../Component/rooms/SharePanel";
 import useSocket from "../../../Component/socket/useSocket";
+import { Opening } from "@/Component/Loader";
 
 /** What was asked about a solution before, for the AI to go on from. */
 const earlierQuestions = (messages: ChatMessage[], solution: number) =>
@@ -652,14 +653,13 @@ export default function CanvasPage({
         />
         <CollaboratorCursors people={people} />
         {!phone && <OwnQuickMessage userId={userId} pointer={pointer} />}
-        {!controls && (
-          <p
-            role="status"
-            className="canvas-wait pointer-events-none fixed inset-0 flex items-center justify-center text-sm text-(--hint)"
-          >
-            Opening canvas…
-          </p>
-        )}
+        <Leaving ms={200}>
+          {!controls && (
+            <Opening className="opening-wait pointer-events-none fixed inset-0">
+              {`Opening ${room?.name ?? knownName ?? "your canvas"}…`}
+            </Opening>
+          )}
+        </Leaving>
         {phone ? (
           <PhoneHeader {...header} onBack={() => void back()} />
         ) : (

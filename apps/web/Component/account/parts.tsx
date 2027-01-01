@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Check, LoaderCircle } from "lucide-react";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Fold } from "../Fold";
 import { order } from "../landing/order";
+import { Scribble } from "@/Component/Loader";
 
 /** A box with its title in a strip on top. Boxes come in one after another. */
 export function Card({
@@ -181,12 +182,7 @@ export function SmallButton({
       {...props}
     >
       <span className={cn(busy && "opacity-0")}>{children}</span>
-      {busy && (
-        <LoaderCircle
-          aria-label="One moment"
-          className="absolute size-5 animate-spin [animation-duration:600ms]"
-        />
-      )}
+      {busy && <Scribble size={18} label="One moment" className="absolute" />}
     </button>
   );
 }
