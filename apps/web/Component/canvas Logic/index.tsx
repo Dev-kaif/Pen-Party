@@ -226,6 +226,8 @@ export default async function initDraw(
     {
       trace: PlotTrace;
       element: MathElement;
+      /** What its curve follows from. */
+      traced: string;
       startedAt: number;
       speed: number;
       own: boolean;
@@ -383,6 +385,20 @@ export default async function initDraw(
     ctx.globalAlpha = 1;
   }
 
+  /** In a fixed order, as the database returns the fields in its own. */
+  const tracedPart = (element: CanvasElement | undefined) =>
+    element?.type === "mathematical"
+      ? JSON.stringify(
+          [element.x, element.y, element.definition],
+          (_, value) =>
+            value && typeof value === "object" && !Array.isArray(value)
+              ? Object.fromEntries(
+                  Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+                )
+              : value,
+        )
+      : "";
+
   /** Elapsed time of every live drawing, ending those that are finished. */
   function currentTraces() {
     const frames = new Map<string, { trace: PlotTrace; elapsed: number }>();
@@ -392,10 +408,11 @@ export default async function initDraw(
         trace: item.trace,
         elapsed: (performance.now() - item.startedAt) * item.speed,
       };
-      // Any change to the plot, by anyone, ends the drawing.
+      // Another curve or place, by anyone, ends the drawing. It goes on in a
+      // new color or width.
       const changed =
-        element !== item.element &&
-        JSON.stringify(element) !== JSON.stringify(item.element);
+        element !== item.element && tracedPart(element) !== item.traced;
+      if (element?.type === "mathematical") item.element = element;
       if (changed || transformPreviews.has(id) || plotTraceDone(frame))
         finishTrace(id);
       else frames.set(id, frame);
@@ -410,6 +427,7 @@ export default async function initDraw(
     plotTraces.set(id, {
       trace: createPlotTrace(element),
       element,
+      traced: tracedPart(element),
       startedAt: performance.now(),
       speed,
       own,
