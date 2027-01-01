@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   exportSvg,
+  Scene,
   usesDefaultFont,
   type CanvasElement,
 } from "@repo/canvas-engine";
@@ -75,8 +76,11 @@ export function Preview({
   const src = useMemo(() => {
     if (!elements?.length) return elements && "";
     try {
+      // They come in the order they were saved. This puts them in layers.
+      const scene = new Scene();
+      for (const element of elements) scene.set(element);
       return `data:image/svg+xml,${encodeURIComponent(
-        exportSvg(elements, {
+        exportSvg(scene.all(), {
           background: dark ? "#111110" : "#ffffff",
           padding: 40,
           fontFace,
