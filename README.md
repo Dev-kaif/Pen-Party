@@ -1,5 +1,9 @@
 # Pen Party
 
+[![The Pen Party landing page: "Everyone on the same page"](docs/images/landing.jpeg)](https://www.penparty.app)
+
+**[Try it at penparty.app](https://www.penparty.app)** · **[Watch the demo](https://youtu.be/7gk5XheAn1w)**
+
 Pen Party is a shared whiteboard with an AI that works on the drawing itself. Sketch a physics problem and it writes the answer next to it. Describe a diagram and you get real boxes and arrows, which you can move, restyle and connect like the ones you draw yourself. Everyone in the room sees it happen live.
 
 - **Solve:** select a handwritten or typed problem. The answer lands beside it on the canvas and the steps go in the chat. If a value is missing, Pen Party tells you which one.
@@ -21,8 +25,6 @@ Pen Party is a shared whiteboard with an AI that works on the drawing itself. Sk
 /draw a login flow           → connected boxes you can edit
 /improve add the forces      → arrows and labels on your sketch
 ```
-
-[Watch the demo on YouTube](https://youtu.be/UU-s-GS0FT8)
 
 **Contents:** [Getting started](#getting-started) · [Using it](#using-it) · [Architecture](#architecture) · [Project layout](#project-layout) · [Checking and formatting](#checking-and-formatting-code) · [Deploying](#deploying) · [Known limits](#known-limits)
 
