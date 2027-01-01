@@ -1536,7 +1536,8 @@
   .ink-mark {
     background: var(--mark);
     color: var(--on-mark);
-    padding-inline: 0.18em;
+    /* Room for letters that hang below the line. */
+    padding: 0 0.18em 0.1em;
     clip-path: polygon(
       0 6%,
       34% 0,
