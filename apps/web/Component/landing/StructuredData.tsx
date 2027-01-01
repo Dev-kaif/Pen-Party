@@ -1,4 +1,5 @@
 import {
+  DEMO,
   FEATURES,
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -37,6 +38,19 @@ const data = {
       operatingSystem: "Any",
       browserRequirements: "Requires JavaScript",
       featureList: FEATURES,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      subjectOf: { "@id": `${SITE_URL}/#demo` },
+    },
+    {
+      "@type": "VideoObject",
+      "@id": `${SITE_URL}/#demo`,
+      name: DEMO.title,
+      description: DEMO.description,
+      url: DEMO.url,
+      embedUrl: DEMO.player,
+      thumbnailUrl: DEMO.thumbnail,
+      uploadDate: DEMO.published,
+      duration: `PT${DEMO.seconds}S`,
       publisher: { "@id": `${SITE_URL}/#organization` },
     },
     {

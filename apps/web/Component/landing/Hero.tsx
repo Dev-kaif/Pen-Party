@@ -1,6 +1,7 @@
 "use client";
 
 import { Logo } from "@/Component/Logo";
+import { DEMO } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import Link from "next/link";
@@ -8,8 +9,6 @@ import { useUser } from "../auth/session";
 import { links } from "./links";
 import { order } from "./order";
 import { StartButton } from "./StartButton";
-
-const DEMO_URL = "https://www.youtube.com/watch?v=UU-s-GS0FT8";
 
 export function Hero() {
   const user = useUser();
@@ -91,7 +90,7 @@ export function Hero() {
         >
           <StartButton className="bg-(--ink) text-(--paper)" />
           <a
-            href={DEMO_URL}
+            href={DEMO.url}
             target="_blank"
             rel="noreferrer"
             className="landing-button border-3 border-(--ink) px-6.75!"

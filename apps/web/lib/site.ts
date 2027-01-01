@@ -47,3 +47,16 @@ export const sharedAs = (title: string, description: string) =>
       images: [image],
     },
   }) satisfies Metadata;
+
+const DEMO_ID = "7gk5XheAn1w";
+/** The film of the app on YouTube. */
+export const DEMO = {
+  url: `https://youtu.be/${DEMO_ID}`,
+  player: `https://www.youtube.com/embed/${DEMO_ID}`,
+  thumbnail: `https://i.ytimg.com/vi/${DEMO_ID}/hqdefault.jpg`,
+  title: "Pen Party: Draw, Plan and Chat Together on One Live Canvas",
+  description:
+    "Four friends plan a music night on a live canvas: drawing together, inviting people with a code, asking the AI, plotting math designs and chatting.",
+  seconds: 118,
+  published: "2026-12-31T22:03:06-08:00",
+};
