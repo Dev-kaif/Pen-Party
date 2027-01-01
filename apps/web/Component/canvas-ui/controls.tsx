@@ -2,8 +2,9 @@
 
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { LoaderCircle, X } from "lucide-react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Scribble } from "@/Component/Loader";
 
 export const TooltipProvider = Tooltip.Provider;
 
@@ -90,6 +91,7 @@ export function Panel({
   from,
   className,
   plain = false,
+  footer,
   children,
 }: {
   title: string;
@@ -98,6 +100,8 @@ export function Panel({
   className?: string;
   /** Without a line under the title. */
   plain?: boolean;
+  /** Always in view, below what scrolls. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -127,7 +131,12 @@ export function Panel({
           <X size={16} />
         </IconButton>
       </header>
-      <div className="overflow-y-auto overscroll-contain p-4">{children}</div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
+        {children}
+      </div>
+      {footer && (
+        <div className="shrink-0 border-t-2 border-(--soft) p-4">{footer}</div>
+      )}
     </section>
   );
 }
@@ -184,7 +193,7 @@ export function StatusBar({
       role="status"
       className="canvas-panel canvas-pop pointer-events-auto flex items-center gap-2 py-1.5 pr-1.5 pl-3 text-sm font-bold whitespace-nowrap"
     >
-      {busy && <LoaderCircle size={14} className="animate-spin" />}
+      {busy && <Scribble size={15} />}
       {children}
       <Button tone={highlight ? "primary" : "default"} onClick={onShow}>
         Show
