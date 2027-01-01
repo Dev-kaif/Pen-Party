@@ -31,7 +31,7 @@ export default function DashboardPage() {
 
   return (
     <div className={`${landingTheme} dash-page min-h-dvh`}>
-      <h1 className="sr-only">Your canvases</h1>
+      <h1 className="sr-only">Dashboard</h1>
       {phone !== null && <Layout board={board} onDialog={show} />}
 
       {dialog?.kind === "create" && (

@@ -11,7 +11,7 @@ export function StartButton({ className }: { className?: string }) {
       href={user ? "/Dashboard" : "/auth"}
       className={cn("landing-button", className)}
     >
-      {user ? "Open your canvases" : "Start a canvas for free"}
+      {user ? "Open dashboard" : "Start a canvas for free"}
     </Link>
   );
 }

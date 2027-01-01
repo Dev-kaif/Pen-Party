@@ -132,7 +132,7 @@ export function PhoneHeader(props: HeaderProps & { onBack: () => void }) {
     <header className="canvas-from-top fixed inset-x-0 top-0 z-30 flex h-[61px] items-center gap-2 border-b-2 border-(--line) bg-(--paper) pr-2.5 pl-1.5 text-(--ink)">
       <button
         type="button"
-        aria-label="Back to all canvases"
+        aria-label="Back to dashboard"
         onClick={props.onBack}
         className="canvas-press flex size-11 shrink-0 items-center justify-center"
       >

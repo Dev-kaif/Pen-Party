@@ -41,7 +41,7 @@ export function JoinScreen({
       tone={asksCode ? "default" : "primary"}
       onClick={() => router.push("/Dashboard")}
     >
-      Back to your canvases
+      Back to dashboard
     </Button>
   );
   return (

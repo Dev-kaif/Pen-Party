@@ -85,7 +85,7 @@ export function CanvasMenu(actions: MenuActions) {
             className="canvas-panel canvas-pop z-[60] min-w-60 p-1"
           >
             <MenuItem icon={<ArrowLeft size={15} />} onSelect={actions.onBack}>
-              Back to all canvases
+              Back to dashboard
             </MenuItem>
             <Divider />
             {!readOnly && (

@@ -1,6 +1,6 @@
 import type { AccountBoard } from "./useAccount";
 
-export const menuLink = { href: "/Dashboard", label: "Your canvases" };
+export const menuLink = { href: "/Dashboard", label: "Dashboard" };
 
 export function Joined({
   board: { user },
