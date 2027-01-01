@@ -43,3 +43,9 @@ design/
 
 # Own helper scripts
 /scripts/
+.claude/
+.agents/
+skills-lock.json
+
+# Demo video, for now
+/video/
