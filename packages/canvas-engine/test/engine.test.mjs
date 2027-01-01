@@ -7,6 +7,7 @@ import {
   compileSvg,
   createPlotTrace,
   cutElement,
+  freehandPathData,
   exportSvg,
   geometryBoundsOf,
   frameHandles,
@@ -264,6 +265,45 @@ function plot(mode, expressions, domain = [-10, 10]) {
     },
   };
 }
+
+test("a pen stroke that goes back over itself has no hole", () => {
+  // How often the outlines go around a point. It is filled unless that is 0.
+  const winding = (path, x, y) => {
+    let sum = 0;
+    for (const part of path.split("M").slice(1)) {
+      const arc = part.match(/^([-\d.]+) ([-\d.]+)A([-\d.]+)/)?.slice(1);
+      if (arc) {
+        const [right, middle, radius] = arc.map(Number);
+        sum -= Math.hypot(x - right + radius, y - middle) < radius ? 1 : 0;
+        continue;
+      }
+      const points = [...part.matchAll(/([-\d.]+) ([-\d.]+)(?=[LQZ])/g)].map(
+        ([, px, py]) => [Number(px), Number(py)],
+      );
+      points.forEach(([ax, ay], i) => {
+        const [bx, by] = points[(i + 1) % points.length];
+        const side = (bx - ax) * (y - ay) - (x - ax) * (by - ay);
+        if (ay <= y && by > y && side > 0) sum++;
+        else if (ay > y && by <= y && side < 0) sum--;
+      });
+    }
+    return sum;
+  };
+  const down = Array.from({ length: 21 }, (_, i) => ({ x: 0, y: i * 3 }));
+  const narrow = [0, 1, 2, 3, 4].map((i) => ({
+    x: 1.5 - 1.5 * Math.cos((i * Math.PI) / 4),
+    y: 60 + 1.5 * Math.sin((i * Math.PI) / 4),
+  }));
+  for (const turn of [[], [down.at(-1)], narrow]) {
+    const up = down.map(({ y }) => ({ x: 3 + y / 30, y: 60 - y }));
+    const stroke = [...down, ...turn, ...up];
+    const path = freehandPathData(stroke, 8);
+    // Everything that is well within half the width of the stroke.
+    for (const { x, y } of stroke)
+      for (const dx of [-2, -1, 0.01, 1, 2])
+        assert.notEqual(winding(path, x + dx, y + 0.01), 0, `${x + dx}, ${y}`);
+  }
+});
 
 test("a plot is traced in order, from nothing to the whole curve", () => {
   const trace = createPlotTrace(plot("cartesian", ["sin(x)"]));

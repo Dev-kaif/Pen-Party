@@ -140,34 +140,64 @@ function traceFreehandOutline(points: Point[], width: number, sink: PathSink) {
     sink.circle(points[0]!.x, points[0]!.y, radiusAt(points[0]!));
     return;
   }
-  const left: Point[] = [],
-    right: Point[] = [];
-  const joins: Point[] = [points[0]!, points.at(-1)!];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i]!,
-      before = points[Math.max(0, i - 1)]!,
-      after = points[Math.min(points.length - 1, i + 1)]!,
-      dx = after.x - before.x,
-      dy = after.y - before.y,
-      len = Math.hypot(dx, dy) || 1,
-      r = radiusAt(p);
-    left.push({ x: p.x - (dy / len) * r, y: p.y + (dx / len) * r });
-    right.push({ x: p.x + (dy / len) * r, y: p.y - (dx / len) * r });
-    // Offsetting thins the stroke at sharp turns, so those get a round join.
-    if (straightness(before, p, after) < 0.7) joins.push(p);
+  const tracePart = (points: Point[]) => {
+    const left: Point[] = [],
+      right: Point[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!,
+        before = points[Math.max(0, i - 1)]!,
+        after = points[Math.min(points.length - 1, i + 1)]!,
+        dx = after.x - before.x,
+        dy = after.y - before.y,
+        len = Math.hypot(dx, dy) || 1,
+        r = radiusAt(p);
+      left.push({ x: p.x - (dy / len) * r, y: p.y + (dx / len) * r });
+      right.push({ x: p.x + (dy / len) * r, y: p.y - (dx / len) * r });
+    }
+    const outline = [...left, ...right.reverse()];
+    const count = outline.length;
+    const start = towards(outline, 0, 1, width);
+    sink.moveTo(start.x, start.y);
+    for (let i = 1; i <= count; i++) {
+      const index = i % count;
+      const enter = towards(outline, index, index - 1, width);
+      const exit = towards(outline, index, index + 1, width);
+      sink.lineTo(enter.x, enter.y);
+      sink.quadraticCurveTo(
+        outline[index]!.x,
+        outline[index]!.y,
+        exit.x,
+        exit.y,
+      );
+    }
+    sink.closePath();
+  };
+  // Offsetting thins the stroke at sharp turns, so those get a round join.
+  // A narrow bend can also turn back in small steps.
+  const turns: number[] = [];
+  let first: Point | null = null;
+  let last: Point | null = null;
+  for (let i = 0; i < points.length - 1; i++) {
+    const x = points[i + 1]!.x - points[i]!.x,
+      y = points[i + 1]!.y - points[i]!.y,
+      length = Math.hypot(x, y);
+    if (!length) continue;
+    const heading = { x: x / length, y: y / length };
+    const along = (other: Point) => heading.x * other.x + heading.y * other.y;
+    if (first && last && (along(last) < 0.7 || along(first) < 0)) {
+      turns.push(i);
+      first = null;
+    }
+    first ??= heading;
+    last = heading;
   }
-  const outline = [...left, ...right.reverse()];
-  const count = outline.length;
-  const start = towards(outline, 0, 1, width);
-  sink.moveTo(start.x, start.y);
-  for (let i = 1; i <= count; i++) {
-    const index = i % count;
-    const enter = towards(outline, index, index - 1, width);
-    const exit = towards(outline, index, index + 1, width);
-    sink.lineTo(enter.x, enter.y);
-    sink.quadraticCurveTo(outline[index]!.x, outline[index]!.y, exit.x, exit.y);
-  }
-  sink.closePath();
+  // One outline around a stroke that turns back over itself would cancel
+  // itself out there and leave a hole, so each part gets its own.
+  const ends = [0, ...turns, points.length - 1];
+  for (let part = 1; part < ends.length; part++)
+    tracePart(points.slice(ends[part - 1]!, ends[part]! + 1));
+  const joins = ends.map((index) => points[index]!);
+
   for (const p of joins) sink.circle(p.x, p.y, radiusAt(p));
 }
 
