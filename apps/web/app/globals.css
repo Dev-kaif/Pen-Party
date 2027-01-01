@@ -1021,6 +1021,11 @@
     font-weight: 700;
     letter-spacing: -0.06em;
   }
+  /* Tight letters reach past their box, where a long name is cut off. */
+  .dash-title.truncate {
+    margin-bottom: -0.16em;
+    padding: 0 0.08em 0.16em 0;
+  }
   @media (max-width: 767px) {
     .dash-title {
       font-size: 38px;

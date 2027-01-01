@@ -123,7 +123,7 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
                       {board.isNamesake(room) && <SharedTag />}
                     </span>
                     <Faces members={room.members} />
-                    <span className="w-[136px] shrink-0 text-right text-[17px] max-[1000px]:hidden">
+                    <span className="w-[150px] shrink-0 text-right whitespace-nowrap text-[17px] max-[1000px]:hidden">
                       {status(room)}
                     </span>
                   </button>
@@ -144,7 +144,7 @@ export function DesktopDashboard({ board, onDialog }: LayoutProps) {
               <div className="px-5 pt-7 min-[1000px]:px-8 pb-[30px]">
                 <h2
                   key={`name ${picked.id}`}
-                  className="dash-swap truncate text-[31px] leading-9 font-bold tracking-[-0.05em]"
+                  className="dash-swap truncate pr-1 text-[31px] leading-9 font-bold tracking-[-0.05em]"
                 >
                   {picked.name}
                 </h2>
