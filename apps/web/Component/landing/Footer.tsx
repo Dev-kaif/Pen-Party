@@ -68,7 +68,7 @@ export function Footer() {
           </a>
         </div>
         <div className="flex h-[66px] items-center justify-between gap-6 text-sm text-(--foot-text)">
-          <p>© 2026 Pen Party</p>
+          <p>© 2027 Pen Party</p>
           <a
             href={AUTHOR_URL}
             target="_blank"
