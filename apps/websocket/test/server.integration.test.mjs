@@ -731,6 +731,48 @@ test("people can change one element at the same time, and deleting it wins", asy
   assert.deepEqual(await elements(), []);
 });
 
+test("many elements can change at once", async () => {
+  const { room, open, elements } = await pair();
+  const a = await open(user);
+  const all = Array.from({ length: 100 }, (_, i) =>
+    box({ id: `box-${i}`, content: `It's "${i}" \\ 😀` }),
+  );
+  a.save(...all.map((element) => ({ kind: "create", element })));
+  await settle(300);
+  const rows = () =>
+    client.canvasElement.findMany({ where: { canvas: { roomId: room.id } } });
+  const before = await rows();
+  const filled = all.map((element) => ({ ...element, fillColor: "#ffeb3b" }));
+  const ids = a.save(
+    ...filled.map((element) => ({
+      kind: "update",
+      element,
+      changed: ["fillColor"],
+    })),
+  );
+  await settle(300);
+  const byId = (list) => list.toSorted((x, y) => x.id.localeCompare(y.id));
+  assert.deepEqual(byId(await elements()), byId(filled));
+  const after = await rows();
+  assert.equal(new Set(after.map(({ revision }) => revision)).size, 100);
+  for (const old of before) {
+    const now = after.find(({ id }) => id === old.id);
+    assert.ok(now.revision > old.revision);
+    assert.ok(now.updatedAt > old.updatedAt);
+    assert.ok(Math.abs(now.updatedAt - Date.now()) < 60_000);
+  }
+  assert.ok(ids.every((id) => a.answer(id) && !a.answer(id).error));
+
+  // One that cannot be stored: none of them change, and it is said.
+  const [bad] = a.save(
+    { kind: "update", element: { ...all[0], content: "\ud83d" } },
+    { kind: "update", element: { ...all[1], x: 9 } },
+  );
+  await settle(150);
+  assert.equal(a.answer(bad).error, "operation_rejected");
+  assert.deepEqual(byId(await elements()), byId(filled));
+});
+
 test("whoever joins while something is being saved gets it", async () => {
   const { editor, open, holdSaves } = await pair();
   const a = await open(user);

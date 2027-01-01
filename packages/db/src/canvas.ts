@@ -260,12 +260,18 @@ async function persistOnce(input: PersistInput) {
     }
     if (toCreate.length > 0)
       await tx.canvasElement.createMany({ data: toCreate });
-    for (const element of toUpdate) {
-      await tx.canvasElement.update({
-        where: { id: element.id },
-        data: { revision: element.revision, properties: element.properties },
-      });
-    }
+    // All at once. One by one, filling a drawing of 60 shapes would wait for the
+    // database 60 times, which takes longer than a transaction may.
+    if (toUpdate.length > 0)
+      await tx.$executeRaw`
+        UPDATE "CanvasElement" element
+        SET "revision" = next."revision",
+            "properties" = next."properties",
+            "updatedAt" = ${new Date()}
+        FROM jsonb_to_recordset(${JSON.stringify(
+          toUpdate.map((row) => ({ ...row, revision: Number(row.revision) })),
+        )}::jsonb) AS next("id" text, "revision" bigint, "properties" jsonb)
+        WHERE element."id" = next."id"`;
     await tx.canvasOperation.createMany({
       data: writes.map((operation) => ({
         ...operation,
